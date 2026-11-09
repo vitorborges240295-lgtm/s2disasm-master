@@ -25625,7 +25625,7 @@ Obj26_Init:
 	move.b	#$46,collision_flags(a0)
 	move.b	subtype(a0),anim(a0)	; subtype = icon to display
 	tst.w	(Two_player_mode).w	; is it two player mode?
-	beq.s	Obj26_Main		; if not, branch
+	bra.s	Obj26_Main		; TESTE 08: preserve original monitor icon in 2P
 	move.b	#9,anim(a0)		; use '?' icon
 ; loc_12A00: obj_26_sub_2:
 Obj26_Main:
@@ -25806,7 +25806,7 @@ Obj2E_Init:
 	move.b	anim(a0),d0
 
 	tst.w	(Two_player_mode).w	; is it two player mode?
-	beq.s	loc_128C6		; if not, branch
+	bra.s	loc_128C6		; TESTE 08: use original monitor subtype in 2P
 	; give 'random' item in two player mode
 	move.w	(Level_frame_counter).w,d0	; use the timer to determine which item
 	andi.w	#7,d0	; and 7 means there are 8 different items
@@ -25826,6 +25826,25 @@ Obj2E_Init:
 	move.b	d0,anim(a0)
 
 loc_128C6:			; Determine correct mappings offset.
+	; TESTE 10: no 2P, o 1UP pertence apenas a quem quebrou o monitor.
+	; Mantem os subtipos de todos os outros monitores intactos.
+	cmpi.w	#0,(Two_player_mode).w
+	beq.s	.oneup_done
+	cmpi.b	#1,d0
+	beq.s	.oneup_checkowner
+	cmpi.b	#2,d0
+	bne.s	.oneup_done
+.oneup_checkowner:
+	movea.w	parent(a0),a1
+	cmpa.w	#MainCharacter,a1
+	beq.s	.oneup_sonic
+	moveq	#2,d0		; Tails 1UP
+	bra.s	.oneup_store
+.oneup_sonic:
+	moveq	#1,d0		; Sonic 1UP
+.oneup_store:
+	move.b	d0,anim(a0)
+.oneup_done:
 	addq.b	#1,d0
 	move.b	d0,mapping_frame(a0)
 	movea.l	#Obj26_MapUnc_12D36,a1
@@ -31098,7 +31117,7 @@ BuildSprites_P1_ObjLoop:
 	move.w	d3,d1
 	sub.w	d0,d1
 	cmpi.w	#screen_width,d1
-	bge.s	BuildSprites_P1_NextObj
+	bge.w	BuildSprites_P1_NextObj
 	addi.w	#spriteScreenPositionX(0),d3
 	btst	#render_flags.explicit_height,d4
 	beq.s	BuildSprites_P1_ApproxYCheck
@@ -31108,11 +31127,11 @@ BuildSprites_P1_ObjLoop:
 	sub.w	4(a1),d2
 	move.w	d2,d1
 	add.w	d0,d1
-	bmi.s	BuildSprites_P1_NextObj
+	bmi.w	BuildSprites_P1_NextObj
 	move.w	d2,d1
 	sub.w	d0,d1
 	cmpi.w	#screen_height,d1
-	bge.s	BuildSprites_P1_NextObj
+	bge.w	BuildSprites_P1_NextObj
 	addi.w	#spriteScreenPositionY2P(0),d2
 	bra.s	BuildSprites_P1_DrawSprite
 ; ===========================================================================
@@ -31129,9 +31148,9 @@ BuildSprites_P1_ApproxYCheck:
 	sub.w	4(a1),d2
 	addi.w	#spriteScreenPositionY(0),d2
 	cmpi.w	#spriteScreenPositionY(0-32),d2
-	blo.s	BuildSprites_P1_NextObj
+	blo.w	BuildSprites_P1_NextObj
 	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
-	bhs.s	BuildSprites_P1_NextObj
+	bhs.w	BuildSprites_P1_NextObj
 	addi.w	#spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
 ; loc_16A2A:
 BuildSprites_P1_DrawSprite:
@@ -31140,6 +31159,22 @@ BuildSprites_P1_DrawSprite:
 	btst	#render_flags.static_mappings,d4
 	bne.s	+
 	move.b	mapping_frame(a0),d1
+	; TESTE 10: cada camera mostra seu proprio rosto no monitor 1UP.
+	; Apenas frames 2/3 (icone), sem afetar borda piscando ou monitor quebrado.
+	cmpi.b	#ObjID_Monitor,id(a0)
+	bne.s	.oneup_done
+	cmpi.b	#1,subtype(a0)
+	beq.s	.oneup_checkframe
+	cmpi.b	#2,subtype(a0)
+	bne.s	.oneup_done
+.oneup_checkframe:
+	cmpi.b	#2,d1
+	beq.s	.oneup_show
+	cmpi.b	#3,d1
+	bne.s	.oneup_done
+.oneup_show:
+	moveq	#2,d1
+.oneup_done:
 	add.w	d1,d1
 	adda.w	(a1,d1.w),a1
 	move.w	(a1)+,d1
@@ -31235,7 +31270,7 @@ BuildSprites_P2_ObjLoop:
 	move.w	d3,d1
 	sub.w	d0,d1
 	cmpi.w	#screen_width,d1
-	bge.s	BuildSprites_P2_NextObj
+	bge.w	BuildSprites_P2_NextObj
 	addi.w	#spriteScreenPositionX(0),d3
 	btst	#render_flags.explicit_height,d4
 	beq.s	BuildSprites_P2_ApproxYCheck
@@ -31245,11 +31280,11 @@ BuildSprites_P2_ObjLoop:
 	sub.w	4(a1),d2
 	move.w	d2,d1
 	add.w	d0,d1
-	bmi.s	BuildSprites_P2_NextObj
+	bmi.w	BuildSprites_P2_NextObj
 	move.w	d2,d1
 	sub.w	d0,d1
 	cmpi.w	#screen_height,d1
-	bge.s	BuildSprites_P2_NextObj
+	bge.w	BuildSprites_P2_NextObj
 	addi.w	#spriteScreenPositionY2P(screen_height),d2
 	bra.s	BuildSprites_P2_DrawSprite
 ; ===========================================================================
@@ -31266,9 +31301,9 @@ BuildSprites_P2_ApproxYCheck:
 	sub.w	4(a1),d2
 	addi.w	#spriteScreenPositionY(0),d2
 	cmpi.w	#spriteScreenPositionY(0-32),d2
-	blo.s	BuildSprites_P2_NextObj
+	blo.w	BuildSprites_P2_NextObj
 	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
-	bhs.s	BuildSprites_P2_NextObj
+	bhs.w	BuildSprites_P2_NextObj
 	addi.w	#spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
 ; loc_16B3E:
 BuildSprites_P2_DrawSprite:
@@ -31277,6 +31312,22 @@ BuildSprites_P2_DrawSprite:
 	btst	#render_flags.static_mappings,d4
 	bne.s	+
 	move.b	mapping_frame(a0),d1
+	; TESTE 10: cada camera mostra seu proprio rosto no monitor 1UP.
+	; Apenas frames 2/3 (icone), sem afetar borda piscando ou monitor quebrado.
+	cmpi.b	#ObjID_Monitor,id(a0)
+	bne.s	.oneup_done
+	cmpi.b	#1,subtype(a0)
+	beq.s	.oneup_checkframe
+	cmpi.b	#2,subtype(a0)
+	bne.s	.oneup_done
+.oneup_checkframe:
+	cmpi.b	#2,d1
+	beq.s	.oneup_show
+	cmpi.b	#3,d1
+	bne.s	.oneup_done
+.oneup_show:
+	moveq	#3,d1
+.oneup_done:
 	add.w	d1,d1
 	adda.w	(a1,d1.w),a1
 	move.w	(a1)+,d1
