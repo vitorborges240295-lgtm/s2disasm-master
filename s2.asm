@@ -4570,8 +4570,15 @@ TitleScreen_CheckIfChose2P:
 	move.l	d0,(Got_Emeralds_array).w
 	move.l	d0,(Got_Emeralds_array+4).w
 
-	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w ; => LevelSelectMenu2P
-	move.b	#0,(Current_Zone_2P).w
+	; COOP TEST 01: start Emerald Hill Act 1 directly in split-screen 2P.
+	; Keep Two_player_mode and Two_player_mode_copy enabled above.
+	move.w	#emerald_hill_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	clr.w	(Player_mode).w
+	move.b	#GameModeID_Level,(Game_Mode).w ; => Emerald Hill Zone Act 1
 	rts
 ; ---------------------------------------------------------------------------
 ; loc_3D20:
@@ -4728,7 +4735,7 @@ MusicList: zoneOrderedTable 1,1
 ;----------------------------------------------------------------------------
 ; byte_3EB2:
 MusicList2: zoneOrderedTable 1,1
-	zoneTableEntry.b MusID_EHZ_2P	; EHZ
+	zoneTableEntry.b MusID_EHZ	; EHZ (COOP TEST 02: 1P music)
 	zoneTableEntry.b MusID_EHZ	; Zone 1
 	zoneTableEntry.b MusID_MTZ	; WZ
 	zoneTableEntry.b MusID_OOZ	; Zone 3
