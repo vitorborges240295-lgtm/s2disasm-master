@@ -87618,7 +87618,7 @@ BuildHUD_P1_Continued:
 	subq.w	#1,d1
 	jsrto	JmpTo_DrawSprite_2P_Loop
 	move.w	#spriteScreenPositionX(56),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-104),d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-88),d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.b	(Timer_minute).w,d7
@@ -87628,11 +87628,12 @@ BuildHUD_P1_Continued:
 	move.b	(Timer_second).w,d7
 	bsr.w	loc_40938
 	move.w	#spriteScreenPositionX(64),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-88),d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-72),d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.w	(Ring_count).w,d7
 	bsr.w	sub_40984
+	bsr.w	BuildHUD_ScoreP1
 	tst.b	(Update_HUD_timer_2P).w
 	bne.s	+
 	tst.b	(Update_HUD_timer).w
@@ -87795,7 +87796,7 @@ BuildHUD_P2_Continued:
 	subq.w	#1,d1
 	jsrto	JmpTo_DrawSprite_2P_Loop
 	move.w	#spriteScreenPositionX(56),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-104)+screen_height,d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-88)+screen_height,d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.b	(Timer_minute_2P).w,d7
@@ -87805,11 +87806,12 @@ BuildHUD_P2_Continued:
 	move.b	(Timer_second_2P).w,d7
 	bsr.w	loc_40938
 	move.w	#spriteScreenPositionX(64),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-88)+screen_height,d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-72)+screen_height,d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.w	(Ring_count_2P).w,d7
 	bsr.w	sub_40984
+	bsr.w	BuildHUD_ScoreP2
 	tst.b	(Update_HUD_timer).w
 	bne.s	+
 	tst.b	(Update_HUD_timer_2P).w
@@ -87834,6 +87836,30 @@ BuildHUD_P2_Continued:
 	moveq	#0,d4
 	rts
 ; ===========================================================================
+
+; ---------------------------------------------------------------------------
+; TESTE 03 - Score individual no HUD de 2 jogadores
+; Utiliza os mesmos digitos do HUD 2P, sem alterar AddPoints/AddPoints2.
+; P1: area superior, linha abaixo de TIME/RINGS.
+; P2: mesma posicao relativa, na metade inferior da tela.
+; ---------------------------------------------------------------------------
+BuildHUD_ScoreP1:
+	move.w	#spriteScreenPositionX(56),d3
+	move.w	#spriteScreenPositionY2P(screen_height/2-104),d2
+	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
+	move.l	(Score).w,d7
+	lea	(Hud_100000).l,a4
+	moveq	#Hud_100000.loop_counter,d6
+	bra.w	loc_4098C
+
+BuildHUD_ScoreP2:
+	move.w	#spriteScreenPositionX(56),d3
+	move.w	#spriteScreenPositionY2P(screen_height/2-104)+screen_height,d2
+	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
+	move.l	(Score_2P).w,d7
+	lea	(Hud_100000).l,a4
+	moveq	#Hud_100000.loop_counter,d6
+	bra.w	loc_4098C
 
 ; sprite mappings for the HUD
 ; uses the art in VRAM from $D940 - $FC00
@@ -88246,7 +88272,7 @@ loc_410B0:
 
 loc_410BC:
 	bsr.w	Hud_Lives2
-	move.l	#Art_Hud,d1 ; source addreses
+	move.l	#Art_Hud,d1 ; source addresses
 	move.w	#tiles_to_bytes(ArtTile_Art_HUD_Numbers_2P),d2 ; destination VRAM address
 	move.w	#tiles_to_words(22),d3 ; DMA transfer length (in words)
 	jmp	(QueueDMATransfer).l
