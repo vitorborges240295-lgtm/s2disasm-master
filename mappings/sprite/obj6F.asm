@@ -28,6 +28,7 @@ Map_obj6F:	mappingsTable
 	mappingsTableEntry.w	Map_obj6F_05B6
 	mappingsTableEntry.w	Map_obj6F_0610
 	mappingsTableEntry.w	Map_obj6F_0662
+	mappingsTableEntry.w	Map_obj6F_SonicZero16Y
 
 Map_obj6F_003A:	spriteHeader
 	spritePiece	-$60, 0, 2, 2, $2A, 0, 0, 0, 1
@@ -124,11 +125,20 @@ Map_obj6F_0218:	spriteHeader
 Map_obj6F_0218_End
 
 Map_obj6F_0222:	spriteHeader
-	spritePiece	-$60, 0, 4, 2, $6CA, 0, 0, 1, 1
-	spritePiece	-$40, 0, 1, 2, $6E0, 0, 0, 1, 1
-	spritePiece	-$44, 0, 2, 2, $5A0, 0, 0, 0, 1
-	spritePiece	$28, 0, 3, 2, $6E4, 0, 0, 0, 1
-	spritePiece	$40, 0, 4, 2, $6EA, 0, 0, 0, 1
+	; TESTE 16J: coordenadas copiadas de SONIC RINGS (Map_obj6F_024C).
+	; SONIC (S+ONIC) alinha exatamente com a coluna esquerda original.
+	spritePiece	-$60, 0, 1, 2, $6CA, 0, 0, 1, 1
+	spritePiece	-$58, 0, 4, 2, $5B0, 0, 0, 1, 1
+	; SCORE na mesma coluna ocupada por RINGS no mapeamento original.
+	spritePiece	-$30, 0, 4, 2, $6CA, 0, 0, 1, 1
+	spritePiece	-$10, 0, 1, 2, $6E0, 0, 0, 1, 1
+	; Sombra vermelha na posicao original das demais linhas.
+	spritePiece	-$14, 0, 2, 2, $5A0, 0, 0, 0, 1
+	; TESTE 16X: o score original gera seis digitos em $6E4-$6EF.
+	; Nao incluir $6F0: seria um setimo digito/zero espurio.
+	; Mesmas posicoes visuais do score do Tails: x=48..88.
+	spritePiece	$30, 0, 3, 2, $6E4, 0, 0, 0, 1
+	spritePiece	$48, 0, 3, 2, $6EA, 0, 0, 0, 1
 Map_obj6F_0222_End
 
 Map_obj6F_024C:	spriteHeader
@@ -315,5 +325,24 @@ Map_obj6F_0662:	spriteHeader
 	spritePiece	$38, 0, 1, 2, $16, 0, 0, 0, 1
 	spritePiece	$40, 0, 2, 2, 6, 0, 0, 0, 1
 Map_obj6F_0662_End
+
+Map_obj6F_SonicZero16Y:	spriteHeader
+	; Quando o valor e zero, desenhar o zero original somente na ultima casa.
+	; TESTE 16J: coordenadas copiadas de SONIC RINGS (Map_obj6F_024C).
+	; SONIC (S+ONIC) alinha exatamente com a coluna esquerda original.
+	spritePiece	-$60, 0, 1, 2, $6CA, 0, 0, 1, 1
+	spritePiece	-$58, 0, 4, 2, $5B0, 0, 0, 1, 1
+	; SCORE na mesma coluna ocupada por RINGS no mapeamento original.
+	spritePiece	-$30, 0, 4, 2, $6CA, 0, 0, 1, 1
+	spritePiece	-$10, 0, 1, 2, $6E0, 0, 0, 1, 1
+	; Sombra vermelha na posicao original das demais linhas.
+	spritePiece	-$14, 0, 2, 2, $5A0, 0, 0, 0, 1
+	; TESTE 16X: o score original gera seis digitos em $6E4-$6EF.
+	; Nao incluir $6F0: seria um setimo digito/zero espurio.
+	; Mesmas posicoes visuais do score do Tails: x=48..88.
+	spritePiece	$30, 0, 3, 2, $6E4, 0, 0, 0, 1
+	spritePiece	$48, 0, 3, 2, $6EA, 0, 0, 0, 1
+	spritePiece	$58, 0, 1, 2, $6F0, 0, 0, 0, 1
+Map_obj6F_SonicZero16Y_End
 
 	even

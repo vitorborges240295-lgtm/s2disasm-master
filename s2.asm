@@ -4530,6 +4530,30 @@ TitleScreen_Loop:
 	move.b	#MusID_FadeOut,d0 ; prepare to stop music (fade out)
 	bsr.w	PlaySound
 
+	; TESTE 16E: atalho temporario para testar Special Stage cooperativo.
+	; Na tela de titulo, manter A+B+C pressionados e apertar START.
+	; Os tres botoes sao exigidos para nao interferir com o menu comum.
+	btst	#button_A,(Ctrl_1_Held).w
+	beq.s	.normalTitleStart16E
+	btst	#button_B,(Ctrl_1_Held).w
+	beq.s	.normalTitleStart16E
+	btst	#button_C,(Ctrl_1_Held).w
+	beq.s	.normalTitleStart16E
+	move.b	#1,($FFFFFF6F).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF6E).w
+	clr.w	(Two_player_mode).w
+	move.w	#1,(Two_player_mode_copy).w
+	clr.w	(Player_mode).w
+	clr.w	(Current_ZoneAndAct).w
+	clr.b	(Current_Act_2P).w
+	clr.b	(Current_Special_Stage).w
+	clr.b	(Emerald_count).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	move.b	#GameModeID_SpecialStage,(Game_Mode).w
+	rts
+.normalTitleStart16E:
 	moveq	#0,d0
 	move.b	(Title_screen_option).w,d0
 	bne.s	TitleScreen_CheckIfChose2P	; branch if not a 1-player game
@@ -4569,6 +4593,10 @@ TitleScreen_CheckIfChose2P:
 	move.w	d0,(Got_Emerald).w
 	move.l	d0,(Got_Emeralds_array).w
 	move.l	d0,(Got_Emeralds_array+4).w
+	; TESTE 15Y: cada partida cooperativa comeca sem esmeraldas.
+	clr.w	(Current_Special_StageAndAct).w
+	clr.b	(Emerald_count).w
+	clr.b	($FFFFFF6F).w	; flag de special stage cooperativo
 
 	; COOP TEST 01: start Emerald Hill Act 1 directly in split-screen 2P.
 	; TESTE 15G: reinicia estado da arena e do atalho de desenvolvimento.
@@ -6833,8 +6861,12 @@ SpecialStage:
 	st.b	(Perfect_rings_flag).w
 +
 	bsr.w	Pal_FadeToWhite
+	; TESTE 15Y: campanha coop usa o Special Stage ORIGINAL (sem tela VS).
+	tst.b	($FFFFFF6F).w
+	bne.s	.coopOriginalResults15Y
 	tst.w	(Two_player_mode_copy).w
 	bne.w	loc_540C
+.coopOriginalResults15Y:
 	move	#$2700,sr
 	lea	(VDP_control_port).l,a6
 	move.w	#$8200|(VRAM_Menu_Plane_A_Name_Table/$400),(a6)		; PNT A base: $C000
@@ -6888,6 +6920,17 @@ SpecialStage:
 	jsr	(RunObjects).l
 	jsr	(BuildSprites).l
 	bsr.w	RunPLC_RAM
+	; TESTE 16W: manter os seis digitos do Tails intactos apos a PLC.
+	; Na tela de resultado, a PLC pode sobrescrever a VRAM $502-$50D,
+	; onde fica a fonte numerica privada do Tails.
+	; Atualizar DEPOIS do carregamento garante que o digito desenhado
+	; corresponda ao valor completo em Score_2P, sem alterar a soma.
+	tst.b	($FFFFFF6F).w
+	beq.s	SSResults_NoTailsRefresh16W
+	tst.l	(Score_2P).w
+	beq.s	SSResults_NoTailsRefresh16W
+	jsr	(CoopSSDrawTailScore16K).l
+SSResults_NoTailsRefresh16W:
 	tst.w	(Level_Inactive_flag).w
 	beq.s	-
 	tst.l	(Plc_Buffer).w
@@ -6895,6 +6938,12 @@ SpecialStage:
 	move.w	#SndID_SpecStageEntry,d0
 	bsr.w	PlaySound
 	bsr.w	Pal_FadeToWhite
+	; TESTE 15Y: nao encaminhar a conquista da esmeralda para o placar VS.
+	tst.b	($FFFFFF6F).w
+	beq.s	.normalSSReturn15Y
+	jsr	(CoopAdvanceAfterResults15Y).l
+	rts
+.normalSSReturn15Y:
 	tst.w	(Two_player_mode_copy).w
 	bne.s	loc_540C
 	move.b	#GameModeID_Level,(Game_Mode).w ; => Level (Zone play mode)
@@ -10909,6 +10958,12 @@ TwoPlayerResults_Original:
 	andi.b	#button_start_mask,d0
 	beq.s	-			; stay on that screen until either player presses start
 
+	; TESTE 15Y: sempre que a equipe termina um ato, nao comparar vitórias
+	; entre os jogadores. Entrar no original Special Stage com 50+ aneis.
+	tst.w	(Results_Screen_2P).w
+	bne.s	.originalOtherResults15Y
+	bra.w	CoopCheckSpecialAfterResults15Y
+.originalOtherResults15Y:
 	move.w	(Results_Screen_2P).w,d0 ; were we at the act results screen? (VsRSID_Act)
 	bne.w	TwoPlayerResultsDone_Zone ; if not, branch
 	tst.b	(Current_Act).w		; did we just finish act 1?
@@ -10931,8 +10986,8 @@ TwoPlayerResults_Original:
 	bsr.w	sub_84A4
 	lea	(SS_Total_Won).w,a4
 	clr.w	(a4)
-	bsr.s	sub_7F9A
-	bsr.s	sub_7F9A
+	bsr.w	sub_7F9A
+	bsr.w	sub_7F9A
 	move.b	(a4),d1
 	sub.b	1(a4),d1
 	beq.s	+		; if there's a tie, branch
@@ -10955,6 +11010,58 @@ TwoPlayerResults_Original:
 	rts
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
+
+
+ ; ---------------------------------------------------------------------------
+; TESTE 15Y - Special Stage cooperativo original apos o placar do ato.
+; Soma os aneis dos dois personagens. Nao usa desempate nem resultados VS.
+; O premio e as esmeraldas sao geridos pelas rotinas originais do Special Stage.
+; FF6F = 1 indica que o Special Stage deve voltar para a campanha coop.
+; ---------------------------------------------------------------------------
+CoopCheckSpecialAfterResults15Y:
+	moveq	#0,d0
+	moveq	#0,d1
+	move.w	(Ring_count).w,d0
+	move.w	(Ring_count_2P).w,d1
+	add.l	d1,d0
+	cmpi.l	#50,d0
+	blo.s	.noSpecial15Y
+	cmpi.b	#7,(Emerald_count).w
+	bhs.s	.noSpecial15Y
+	; Somatorio atingiu 50 ou mais: Special Stage original, 1P grafico,
+	; Sonic e Tails, com controles originais e resultados de esmeralda.
+	move.b	#1,($FFFFFF6F).w
+	clr.b	($FFFFFF60).w	; nao preservar tela de boss no retorno
+	clr.b	($FFFFFF6E).w
+	clr.w	(Two_player_mode).w
+	clr.w	(Player_mode).w	; Sonic e Tails (Special Stage original)
+	move.b	#GameModeID_SpecialStage,(Game_Mode).w
+	rts
+.noSpecial15Y:
+	; cair diretamente na rotina de progressao, sem branch de 0 bytes
+
+; Reutilizada apos o resultado do Special Stage, com ou sem esmeralda.
+CoopAdvanceAfterResults15Y:
+	clr.b	($FFFFFF6F).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF6E).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	move.w	#1,(Two_player_mode).w
+	move.w	#1,(Two_player_mode_copy).w
+	tst.b	(Current_Act).w
+	bne.s	.completeZone15Y
+	addq.b	#1,(Current_Act).w	; Act 1 -> Act 2
+	move.b	#1,(Current_Act_2P).w
+	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
+.completeZone15Y:
+	; Act 2 concluido: retornar ao seletor, sem tela competitiva da zona.
+	move.b	#2,(Current_Act_2P).w
+	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
+	rts
+
+; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||||||
 
 
 sub_7F9A:
@@ -11283,6 +11390,8 @@ CoopApplyActBonuses:
 	move.w	(Ring_count).w,d1
 	mulu.w	#10,d1
 	add.l	d1,d0
+	; 16AE: bonus de resultado ja chega em pontos completos (100 por anel).
+	jsr	(CoopMultiplyPoints16AE).l
 	jsr	(AddPoints).l
 	; Tails: cronometro individual, mesmas regras
 	moveq	#0,d0
@@ -11296,6 +11405,8 @@ CoopApplyActBonuses:
 	move.w	(Ring_count_2P).w,d1
 	mulu.w	#10,d1
 	add.l	d1,d0
+	; 16AE: escala completa aplicada somente aqui, sem duplicar em AddPoints2.
+	jsr	(CoopMultiplyPoints16AE).l
 	lea	(Sidekick).w,a3	; necessario para AddPoints2 identificar P2
 	jsr	(AddPoints2).l
 	rts
@@ -11343,19 +11454,17 @@ Setup2PResults_Act:
 	move.b	(Current_Act_2P).w,d1
 	addq.b	#1,d1
 	bsr.w	sub_86B0
-	; TESTE 13L: alinhar SCORE a direita com TIME/RINGS.
-	; Fonte: os seis digitos de SCORE ocupavam colunas 15-20 e 25-30.
-	; RINGS/TIME terminam nas colunas 21 e 31: deslocar SCORE 1 tile.
-	; Apagar somente a posicao inicial antiga; o ultimo digito agora ocupa
-	; o tile que antes continha o zero fixo do placar competitivo.
+	; TESTE 16N: escrever sempre os SEIS digitos completos de cada
+	; personagem. Limpar o campo impede residuos de outros resultados.
+	; A unidade permanece no sexto tile: 10200 nao vira 1020.
 	clr.w	(Chunk_Table+$33E).l
 	clr.w	(Chunk_Table+$352).l
 	move.w	#$340,d2
 	move.l	(Score).w,d1
-	bsr.w	sub_86F6
+	bsr.w	CoopResultScore6Digits16N
 	move.w	#$354,d2
 	move.l	(Score_2P).w,d1
-	bsr.w	sub_86F6
+	bsr.w	CoopResultScore6Digits16N
 	; TIME individual
 	move.w	#$3DA,d2
 	moveq	#0,d0
@@ -11452,6 +11561,22 @@ Setup2PResults_Act:
 	bsr.w	sub_8476
 	clr.w	(SS_Total_Won).w
 	rts
+; ===========================================================================
+; TESTE 16N: campo de seis casas dos scores no resultado do ato.
+; d1 = score completo (0..999999), d2 = deslocamento da primeira casa.
+; Reutiliza a conversao decimal original, sem escalas / 10 ou * 10.
+CoopResultScore6Digits16N:
+	movem.l	d0/d2/d7/a2,-(sp)
+	lea	(Chunk_Table).l,a2
+	adda.w	d2,a2
+	moveq	#0,d0
+	moveq	#6-1,d7
+.clear16N:
+	move.w	d0,(a2)+
+	dbf	d7,.clear16N
+	movem.l	(sp)+,d0/d2/d7/a2
+	bra.w	sub_86F6
+
 ; ===========================================================================
 ; Teste 13E: limpa a linha inteira (40 tiles), removendo residuos do mapa ENI.
 CoopClearResultRow:
@@ -13507,7 +13632,7 @@ EndgameCredits:
 -
 	jsrto	JmpTo_ClearScreen
 	bsr.w	ShowCreditsScreen
-	bsr.w	Pal_FadeFromBlack
+	jsr	(Pal_FadeFromBlack).l
 
 	; Here's how to calculate new duration values for the below instructions.
 	; Each slide of the credits is displayed for $18E frames at 60 FPS, or $144 frames at 50 FPS.
@@ -28525,6 +28650,12 @@ loc_141E6:
 	move.w	#$B4,anim_frame_duration(a0)
 	cmpi.w	#1000,(Total_Bonus_Countdown).w
 	blo.s	return_14254
+	; TESTE 16AG: continue de fim de ato apenas no modo 1 jogador.
+	; Nunca criar o objeto de continue nem incrementar Continue_count no coop.
+	tst.w	(Two_player_mode).w
+	bne.s	return_14254
+	tst.b	($FFFFFF60).w	; arena cooperativa em tela unica
+	bne.s	return_14254
 	move.w	#$12C,anim_frame_duration(a0)
 	lea	next_object(a0),a1 ; a1=object
 
@@ -28757,6 +28888,44 @@ Obj3A_SubObjectMetadata_End:
 Obj6F: ; (note: screen-space obj)
 	moveq	#0,d0
 	moveq	#0,d6
+	; TESTE 16Q: escrever os digitos Tails apenas quando o valor muda.
+	; Evitar limpar/recriar os tiles na VRAM em todos os frames.
+	tst.b	($FFFFFF6F).w
+	beq.s	Obj6F_NoCoopTailScore16K
+	cmpi.l	#CoopSSTailsScoreMap16K,mappings(a0)
+	bne.s	Obj6F_NoCoopTailScore16K
+	; TESTE 16R: para valor zero, mostrar o tile de zero original dos
+	; resultados, como a linha SONIC RINGS, sem desenhar em VRAM.
+	move.l	(Score_2P).w,d0
+	bne.s	Obj6F_TailsNonZero16R
+	move.b	#1,mapping_frame(a0)
+	bra.s	Obj6F_TailsFrameSet16R
+Obj6F_TailsNonZero16R:
+	clr.b	mapping_frame(a0)
+Obj6F_TailsFrameSet16R:
+	cmp.l	objoff_3C(a0),d0
+	beq.s	Obj6F_NoCoopTailScore16K
+	move.l	d0,objoff_3C(a0)
+	jsr	(CoopSSDrawTailScore16K).l
+Obj6F_NoCoopTailScore16K:
+	; TESTE 16Y: o zero do Sonic so aparece quando o score vale zero.
+	; Evita tanto o campo vazio inicial quanto o zero extra no fim.
+	tst.b	($FFFFFF6F).w
+	beq.s	Obj6F_SonicZeroDone16Y
+	move.b	mapping_frame(a0),d0
+	cmpi.b	#$C,d0
+	beq.s	Obj6F_CheckSonicZero16Y
+	cmpi.b	#$1D,d0
+	bne.s	Obj6F_SonicZeroDone16Y
+Obj6F_CheckSonicZero16Y:
+	tst.l	(Score).w
+	bne.s	Obj6F_SonicNonZero16Y
+	move.b	#$1D,mapping_frame(a0)
+	bra.s	Obj6F_SonicZeroDone16Y
+Obj6F_SonicNonZero16Y:
+	move.b	#$C,mapping_frame(a0)
+Obj6F_SonicZeroDone16Y:
+	moveq	#0,d0	; restaurar indice limpo apos comparar score de 32 bits
 	move.b	routine(a0),d0
 	move.w	Obj6F_Index(pc,d0.w),d1
 	jmp	Obj6F_Index(pc,d1.w)
@@ -28790,6 +28959,7 @@ Obj6F_Index:	offsetTable
 		offsetTableEntry.w Obj6F_InitAndMoveSuperMsg	; $30
 		offsetTableEntry.w Obj6F_MoveTowardsSourcePosition	; $32
 		offsetTableEntry.w Obj6F_MoveAndDisplay	; $34
+		offsetTableEntry.w Obj6F_CoopScoreStay16K	; $36: linha extra TAILS SCORE
 ; ===========================================================================
 ;loc_14406
 Obj6F_Init:
@@ -28812,8 +28982,34 @@ Obj6F_Init:
 	move.l	#Obj6F_MapUnc_14ED0,mappings(a1)
 	move.b	#$78,width_pixels(a1)
 	move.b	#0,render_flags(a1)
+	; TESTE 16K: abrir espaco para a nova linha TAILS SCORE.
+	tst.b	($FFFFFF6F).w
+	beq.s	Obj6F_Init_Normal16K
+	cmpi.b	#$D,mapping_frame(a1)
+	blo.s	Obj6F_Init_Normal16K
+	cmpi.b	#$10,mapping_frame(a1)
+	bhi.s	Obj6F_Init_Normal16K
+	addi.w	#16,y_pixel(a1)
+Obj6F_Init_Normal16K:
 	lea	next_object(a1),a1 ; go to next object ; a1=object
 	dbf	d1,- ; loop
+
+	; Objeto extra: TAILS SCORE logo abaixo de SONIC SCORE,
+	; agora com a mesma entrada animada das outras labels.
+	tst.b	($FFFFFF6F).w
+	beq.s	Obj6F_Init_NoExtraTailScore16K
+	move.b	#ObjID_SSResults,id(a1)
+	move.w	#spriteScreenPositionX(screen_width+384),x_pixel(a1)
+	move.w	#spriteScreenPositionX(screen_width+384),titlecard_x_source(a1)
+	move.w	#spriteScreenPositionXCentered(0),titlecard_x_target(a1)
+	move.w	#spriteScreenPositionYCentered(40),y_pixel(a1)
+	move.b	#$14,routine(a1)
+	move.b	#1,mapping_frame(a1)	; tile zero nativo ate surgir pontuacao
+	move.l	#CoopSSTailsScoreMap16K,mappings(a1)
+	move.l	#-1,objoff_3C(a1)	; forcar desenho do zero antes do primeiro score
+	move.b	#$78,width_pixels(a1)
+	clr.b	render_flags(a1)
+Obj6F_Init_NoExtraTailScore16K:
 
 ;loc_14450
 Obj6F_InitEmeraldText:
@@ -28825,6 +29021,15 @@ Obj6F_InitEmeraldText:
 	bne.s	+
 	move.b	#$19,mapping_frame(a0)		; "Chaos Emeralds"
 +
+	; TESTE 16C: uma unica linha GOT A CHAOS EMERALD.
+	; O alvo do objeto continua na grade de 16 pixels: sem tremor/travamento.
+	tst.b	($FFFFFF6F).w
+	beq.s	.normalEmeraldText16C
+	tst.b	(Got_Emerald).w
+	beq.s	.normalEmeraldText16C
+	move.l	#CoopSSSecondLineMap16C,mappings(a0)
+	clr.b	mapping_frame(a0)
+.normalEmeraldText16C:
 	move.w	titlecard_x_target(a0),d0
 	cmp.w	x_pixel(a0),d0
 	bne.s	BranchTo2_Obj34_MoveTowardsTargetPosition
@@ -28836,6 +29041,15 @@ BranchTo2_Obj34_MoveTowardsTargetPosition ; BranchTo
 ; ===========================================================================
 ;loc_14484
 Obj6F_InitResultTitle:
+	; Substituir SONIC GOT A por SONIC AND TAILS somente no coop.
+	tst.b	($FFFFFF6F).w
+	beq.s	.originalSSResultTitle16A
+	tst.b	(Got_Emerald).w
+	beq.w	DeleteObject
+	move.l	#CoopSSTitleMap16A,mappings(a0)
+	clr.b	mapping_frame(a0)
+	bra.w	Obj34_MoveTowardsTargetPosition
+.originalSSResultTitle16A:
 	cmpi.b	#7,(Emerald_count).w
 	bne.s	+
 	moveq	#$16,d0		; "Sonic has all the"
@@ -28906,6 +29120,10 @@ Obj6F_P1Rings:
 	move.w	#5000,(Bonus_Countdown_1).w				; Perfect bonus
 	move.b	#$2A,routine(a0)	; => Obj6F_PerfectBonus
 	move.w	#spriteScreenPositionYCentered(48),y_pixel(a0)
+	tst.b	($FFFFFF6F).w
+	beq.s	Obj6F_P1Rings_NoCoopY16K
+	move.w	#spriteScreenPositionYCentered(64),y_pixel(a0)
+Obj6F_P1Rings_NoCoopY16K:
 	st.b	(Update_Bonus_score).w	; set to -1 (update)
 	move.w	#SndID_Signpost,d0
 	jsr	(PlaySound).l
@@ -28957,6 +29175,8 @@ BranchTo19_DisplaySprite ; BranchTo
 ; ===========================================================================
 ;loc_14580
 Obj6F_TallyScore:
+	tst.b	($FFFFFF6F).w
+	bne.w	CoopSSTallyScore16K
 	bsr.w	DisplaySprite
 	move.b	#1,(Update_Bonus_score).w
 	moveq	#0,d0
@@ -29007,12 +29227,18 @@ Obj6F_TallyScore:
 	jmp	(PlaySound).l
 ; ===========================================================================
 ;loc_1461C
+; TESTE 16K: a linha auxiliar de TAILS SCORE nao pode encerrar o resultado.
+Obj6F_CoopScoreStay16K:
+	bra.w	DisplaySprite
+
 Obj6F_DisplayOnly:
 	move.w	#1,(Level_Inactive_flag).w
 	bra.w	DisplaySprite
 ; ===========================================================================
 ;loc_14626
 Obj6F_TallyPerfect:
+	tst.b	($FFFFFF6F).w
+	bne.w	CoopSSTallyPerfect16K
 	bsr.w	DisplaySprite
 	move.b	#1,(Update_Bonus_score).w
 	moveq	#0,d0
@@ -34398,6 +34624,173 @@ AllocateObject_2P:
 return_18028:
 	rts
 ; ===========================================================================
+
+; ---------------------------------------------------------------------------
+; TESTE 16K: desenhar apenas os digitos de TAILS SCORE em VRAM livre.
+; Usa a mesma fonte numerica da HUD, 6 digitos em $500-$50B.
+; ---------------------------------------------------------------------------
+CoopSSDrawTailScore16K:
+	movem.l	d0-d7/a0-a3/a6,-(sp)
+	; Limpar os tiles privados do Tails quando o valor realmente mudar.
+	; Nunca desenhar o zero por aqui: o frame 1 usa $6F0 original.
+	move.l	#vdpComm(tiles_to_bytes($500),VRAM,WRITE),(VDP_control_port).l
+	moveq	#0,d0
+	move.w	#((7*hud_letter_num_tiles*8)-1),d7
+CoopSSDrawTailScore16K_ClearLoop:
+	move.l	d0,(VDP_data_port).l
+	dbf	d7,CoopSSDrawTailScore16K_ClearLoop
+	move.l	(Score_2P).w,d1
+	beq.s	CoopSSDrawTailScore16K_Done
+	lea	(VDP_data_port).l,a6
+	move.l	#vdpComm(tiles_to_bytes($502),VRAM,WRITE),d0
+	jsr	(Hud_Score).l
+CoopSSDrawTailScore16K_Done:
+	movem.l	(sp)+,d0-d7/a0-a3/a6
+	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 16K: pontuacao cooperativa separada.
+; Aneis do Sonic -> Score. Aneis do Tails -> Score_2P.
+; Bonus de esmeralda e perfect contam para os dois.
+; ---------------------------------------------------------------------------
+; TESTE 16Z: cooperativo com 100 pontos por anel do proprio personagem.
+; GEMS BONUS = 10000 a ambos (100 passos de 100 pontos).
+; O bonus de gemas e debitado 10 por frame de um contador iniciado
+; em 1000, logo 100 frames x 100 pontos = 10000 para cada personagem.
+CoopSSTallyScore16K:
+	bsr.w	DisplaySprite
+	move.b	#1,(Update_Bonus_score).w
+	moveq	#0,d4
+	moveq	#0,d5
+	tst.w	(Bonus_Countdown_1).w
+	beq.s	CoopSSTallyScore16K_NoSonicRings
+	addi.w	#100,d4
+	subq.w	#1,(Bonus_Countdown_1).w
+CoopSSTallyScore16K_NoSonicRings:
+	tst.w	(Bonus_Countdown_2).w
+	beq.s	CoopSSTallyScore16K_NoTailsRings
+	addi.w	#100,d5
+	subq.w	#1,(Bonus_Countdown_2).w
+CoopSSTallyScore16K_NoTailsRings:
+	tst.w	(Total_Bonus_Countdown).w
+	beq.s	CoopSSTallyScore16K_NoEmeraldBonus
+	addi.w	#100,d4
+	addi.w	#100,d5
+	subi.w	#10,(Total_Bonus_Countdown).w
+CoopSSTallyScore16K_NoEmeraldBonus:
+	move.w	d4,d6
+	or.w	d5,d6
+	beq.s	CoopSSTallyScore16K_Done
+	tst.w	d4
+	beq.s	CoopSSTallyScore16K_NoSonicAdd
+	moveq	#0,d0
+	move.w	d4,d0
+	jsr	(AddPoints).l
+CoopSSTallyScore16K_NoSonicAdd:
+	tst.w	d5
+	beq.s	CoopSSTallyScore16K_NoTailsAdd
+	moveq	#0,d0
+	move.w	d5,d0
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+CoopSSTallyScore16K_NoTailsAdd:
+	move.b	(Vint_runcount+3).w,d0
+	andi.b	#3,d0
+	bne.s	CoopSSTallyScore16K_Return
+	move.w	#SndID_Blip,d0
+	jsr	(PlaySound).l
+CoopSSTallyScore16K_Return:
+	rts
+CoopSSTallyScore16K_Done:
+	move.w	#SndID_TallyEnd,d0
+	jsr	(PlaySound).l
+	addq.b	#2,routine(a0)
+	move.w	#$78,anim_frame_duration(a0)
+	tst.w	(Perfect_rings_flag).w
+	beq.s	CoopSSTallyScore16K_Normal
+	move.b	#$24,routine(a0)
+	move.w	#$5A,anim_frame_duration(a0)
+CoopSSTallyScore16K_Normal:
+	rts
+
+; Perfect usa a mesma regra para Sonic e Tails: 20 pontos por
+; passo, com contador debitado 20 por quadro.
+CoopSSTallyPerfect16K:
+	bsr.w	DisplaySprite
+	move.b	#1,(Update_Bonus_score).w
+	tst.w	(Bonus_Countdown_1).w
+	beq.s	CoopSSTallyPerfect16K_Done
+	subi.w	#20,(Bonus_Countdown_1).w
+	moveq	#20,d0	; Sonic: restaurar escala original
+	jsr	(AddPoints).l
+	moveq	#20,d0	; Tails: mesmo bonus original do Sonic
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+	move.b	(Vint_runcount+3).w,d0
+	andi.b	#3,d0
+	bne.s	CoopSSTallyPerfect16K_Return
+	move.w	#SndID_Blip,d0
+	jsr	(PlaySound).l
+CoopSSTallyPerfect16K_Return:
+	rts
+CoopSSTallyPerfect16K_Done:
+	move.w	#SndID_TallyEnd,d0
+	jsr	(PlaySound).l
+	addq.b	#4,routine(a0)
+	move.w	#$78,anim_frame_duration(a0)
+	rts
+
+; TESTE 16M: TAILS SCORE com o bloco real de TAILS e digitos no
+; mesmo comportamento do SONIC SCORE (casas vazias em branco).
+CoopSSTailsScoreMap16K:	mappingsTable
+	mappingsTableEntry.w	CoopSSTailsScoreFrame16K
+	mappingsTableEntry.w	CoopSSTailsScoreZero16R
+CoopSSTailsScoreFrame16K:	spriteHeader
+	spritePiece	-$60, 0, 3, 2, $5CE, 0, 0, 1, 1	; TAI
+	spritePiece	-$48, 0, 2, 2, $5D4, 0, 0, 1, 1	; LS
+	spritePiece	-$30, 0, 4, 2, $6CA, 0, 0, 1, 1	; SCOR
+	spritePiece	-$10, 0, 1, 2, $6E0, 0, 0, 1, 1	; E
+	spritePiece	-$14, 0, 2, 2, $5A0, 0, 0, 0, 1	; detalhe vermelho
+	; TESTE 16S: seis digitos efetivos, alinhados a direita como Sonic.
+	; O renderizador grava nos tiles $502-$50C (nao escreve $500).
+	; $500 permanece reservado e nao deve ser mapeado como digito.
+	spritePiece	48, 0, 1, 2, $502, 0, 0, 0, 1
+	spritePiece	56, 0, 1, 2, $504, 0, 0, 0, 1
+	spritePiece	64, 0, 1, 2, $506, 0, 0, 0, 1
+	spritePiece	72, 0, 1, 2, $508, 0, 0, 0, 1
+	spritePiece	80, 0, 1, 2, $50A, 0, 0, 0, 1
+	spritePiece	88, 0, 1, 2, $50C, 0, 0, 0, 1
+CoopSSTailsScoreFrame16K_End
+
+CoopSSTailsScoreZero16R:	spriteHeader
+	spritePiece	-$60, 0, 3, 2, $5CE, 0, 0, 1, 1	; TAI
+	spritePiece	-$48, 0, 2, 2, $5D4, 0, 0, 1, 1	; LS
+	spritePiece	-$30, 0, 4, 2, $6CA, 0, 0, 1, 1	; SCOR
+	spritePiece	-$10, 0, 1, 2, $6E0, 0, 0, 1, 1	; E
+	spritePiece	-$14, 0, 2, 2, $5A0, 0, 0, 0, 1	; detalhe vermelho
+	; Zero original do jogo, usado nas linhas RINGS quando estao zeradas.
+	spritePiece	$58, 0, 1, 2, $6F0, 0, 0, 0, 1
+CoopSSTailsScoreZero16R_End
+
+; Texto superior cooperativo preservado.
+CoopSSTitleMap16A:	mappingsTable
+	mappingsTableEntry.w	CoopSSTitleFrame16A
+CoopSSTitleFrame16A:	spriteHeader
+	spritePiece	-112,0,2,2,$2A,0,0,0,1	; S
+	spritePiece	-96,0,2,2,$588,0,0,0,1	; O
+	spritePiece	-80,0,2,2,$584,0,0,0,1	; N
+	spritePiece	-64,0,1,2,$16,0,0,0,1	; I
+	spritePiece	-56,0,2,2,6,0,0,0,1	; C
+	spritePiece	-24,0,2,2,2,0,0,0,1	; A
+	spritePiece	-8,0,2,2,$584,0,0,0,1	; N
+	spritePiece	8,0,2,2,$A,0,0,0,1	; D
+	spritePiece	40,0,2,2,$2E,0,0,0,1	; T
+	spritePiece	56,0,2,2,2,0,0,0,1	; A
+	spritePiece	72,0,1,2,$16,0,0,0,1	; I
+	spritePiece	80,0,2,2,$18,0,0,0,1	; L
+	spritePiece	96,0,2,2,$2A,0,0,0,1	; S
+
+CoopSSTitleFrame16A_End
 
 ;---------------------------------------------------------------------------------------
 ; CNZ object layouts for 2-player mode (various objects were deleted)
@@ -45355,6 +45748,9 @@ Obj79_CheckActivation:
 	move.w	#$20,objoff_36(a1)
 	move.w	a0,parent(a1)
 	tst.w	(Two_player_mode).w
+	bne.s	loc_1F206
+	; TESTE 15Y: checkpoint nao abre SS no boss cooperativo.
+	tst.w	(Two_player_mode_copy).w
 	bne.s	loc_1F206
 	cmpi.b	#7,(Emerald_count).w
 	beq.s	loc_1F206
@@ -71299,6 +71695,10 @@ Obj10_Hurt:
 ; ===========================================================================
 
 SSTailsCPU_Control:
+	; TESTE 15Z: no Special Stage cooperativo, Tails e controlado
+	; exclusivamente pelo controle 2. O modo 1 PLAYER e intocado.
+	tst.b	($FFFFFF6F).w	; flag exclusivo do Special Stage cooperativo 15Y
+	bne.s	+			; sem IA para Tails na campanha cooperativa
 	tst.b	(SS_2p_Flag).w
 	bne.s	+
 	tst.w	(Player_mode).w
@@ -88294,6 +88694,15 @@ BuildHUD:
 ; ===========================================================================
 
 BuildHUD_P1:
+	; TESTE 16AF: restauracao periodica da fonte numerica em tela dividida.
+	; As PLCs do proximo ato podem terminar DEPOIS do HUD_Base.
+	; Fazer a restauracao durante o ato, nao so na inicializacao.
+	btst	#0,(Level_frame_counter+1).w
+	bne.s	.noDigitsRefresh16AF
+	btst	#1,(Level_frame_counter+1).w
+	bne.s	.noDigitsRefresh16AF
+	bsr.w	CoopHUDRefreshDigits16AF
+.noDigitsRefresh16AF:
 	tst.w	(Ring_count).w
 	beq.s	BuildHUD_P1_NoRings
 	moveq	#0,d1
@@ -88544,6 +88953,21 @@ BuildHUD_P2_Continued:
 	moveq	#0,d4
 	rts
 ; ===========================================================================
+
+; ---------------------------------------------------------------------------
+; TESTE 16AF: reintegrar os 22 tiles ORIGINAIS da fonte do HUD 2P
+; a cada 4 quadros. Usa o mesmo DMA de Hud_Base ($6E2..$6F7),
+; mas apos PLCs/eventos que podem sobrescrever VRAM entre atos.
+; Sem alterar Score, Score_2P, bonus ou selecao de personagem.
+; ---------------------------------------------------------------------------
+CoopHUDRefreshDigits16AF:
+	movem.l	d0-d3/a1,-(sp)
+	move.l	#Art_Hud,d1
+	move.w	#tiles_to_bytes(ArtTile_Art_HUD_Numbers_2P),d2
+	move.w	#tiles_to_words(22),d3
+	jsr	(QueueDMATransfer).l
+	movem.l	(sp)+,d0-d3/a1
+	rts
 
 ; ---------------------------------------------------------------------------
 ; TESTE 03 - Score individual no HUD de 2 jogadores
@@ -88974,6 +89398,17 @@ HUD_MapUnc_40C82:	include "mappings/sprite/hud_c.asm"
 ; sub_40D06:
 AddPoints:
 	move.b	#1,(Update_HUD_score).w
+	; TESTE 16AE: multiplicar apenas premios conquistados em atos COOP.
+	; O modo atual, e nao a flag temporaria do Special Stage, e a referencia.
+	cmpi.b	#GameModeID_Level,(Game_Mode).w
+	bne.s	.noLevelScale16AE
+	tst.w	(Two_player_mode).w
+	bne.s	.scaleLevel16AE
+	tst.b	($FFFFFF60).w
+	beq.s	.noLevelScale16AE
+.scaleLevel16AE:
+	bsr.w	CoopMultiplyPoints16AE
+.noLevelScale16AE:
 	lea	(Score).w,a3
 	add.l	d0,(a3)	; add d0*10 to the score
 	move.l	#999999,d1
@@ -88982,6 +89417,13 @@ AddPoints:
 	move.l	d1,(a3)	; set score to #999999
 +
 	move.l	(a3),d0
+	; TESTE 16AG: pontos continuam somando, mas o resultado cooperativo
+	; nao concede vidas extras por atingir faixas de SCORE.
+	; 1P (inclusive seus resultados) conserva as regras originais.
+	cmpi.b	#GameModeID_2PResults,(Game_Mode).w
+	beq.s	.noScoreLife16AG
+	tst.b	($FFFFFF6F).w	; Special Stage cooperativo
+	bne.s	.noScoreLife16AG
 	cmp.l	(Next_Extra_life_score).w,d0
 	blo.s	+	; rts
 	addi.l	#5000,(Next_Extra_life_score).w
@@ -88990,7 +89432,21 @@ AddPoints:
 	move.w	#MusID_ExtraLife,d0
 	jmp	(PlayMusic).l
 ; ===========================================================================
-+	rts
++
+.noScoreLife16AG:
+	; Acompanhar os marcos de 5000 pontos sem entregar vidas.
+	; Se nao avancarmos o proximo marco, o primeiro Badnik do ato
+	; seguinte acabaria entregando a vida que foi bloqueada aqui.
+	cmp.l	(Next_Extra_life_score).w,d0
+	blo.s	.doneNoLife16AG
+	move.l	d0,d1
+	divu.w	#5000,d1
+	andi.l	#$0000FFFF,d1
+	addq.w	#1,d1
+	mulu.w	#5000,d1
+	move.l	d1,(Next_Extra_life_score).w
+.doneNoLife16AG:
+	rts
 ; End of function AddPoints
 
 
@@ -89004,15 +89460,29 @@ AddPoints:
 
 ; sub_40D42:
 AddPoints2:
+	; TESTE 16A: Special Stage cooperativo usa o 2o placar apesar
+	; do modo grafico 1P. Sem o sinalizador, fluxo original inalterado.
+	tst.b	($FFFFFF6F).w
+	bne.s	.coop
 	tst.w	(Two_player_mode).w
 	bne.s	.coop
 	; Em tela unica, os dois jogadores continuam com scores separados.
 	tst.b	($FFFFFF60).w
-	beq.s	AddPoints
+	beq.w	AddPoints
 .coop:
 	cmpa.w	#MainCharacter,a3
-	beq.s	AddPoints
+	beq.w	AddPoints
 	move.b	#1,(Update_HUD_score_2P).w
+	; TESTE 16AE: mesma escala para Tails, apenas durante os atos.
+	cmpi.b	#GameModeID_Level,(Game_Mode).w
+	bne.s	.noLevelScale16AE
+	tst.w	(Two_player_mode).w
+	bne.s	.scaleLevel16AE
+	tst.b	($FFFFFF60).w
+	beq.s	.noLevelScale16AE
+.scaleLevel16AE:
+	bsr.w	CoopMultiplyPoints16AE
+.noLevelScale16AE:
 	lea	(Score_2P).w,a3
 	add.l	d0,(a3)	; add d0*10 to the score
 	move.l	#999999,d1
@@ -89021,6 +89491,13 @@ AddPoints2:
 	move.l	d1,(a3)	; set score to #999999
 +
 	move.l	(a3),d0
+	; TESTE 16AG: pontos continuam somando, mas o resultado cooperativo
+	; nao concede vidas extras por atingir faixas de SCORE.
+	; 1P (inclusive seus resultados) conserva as regras originais.
+	cmpi.b	#GameModeID_2PResults,(Game_Mode).w
+	beq.s	.noScoreLife16AG
+	tst.b	($FFFFFF6F).w	; Special Stage cooperativo
+	bne.s	.noScoreLife16AG
 	cmp.l	(Next_Extra_life_score_2P).w,d0
 	blo.s	+	; rts
 	addi.l	#5000,(Next_Extra_life_score_2P).w
@@ -89029,8 +89506,35 @@ AddPoints2:
 	move.w	#MusID_ExtraLife,d0
 	jmp	(PlayMusic).l
 ; ===========================================================================
-+	rts
++
+.noScoreLife16AG:
+	; Acompanhar os marcos de 5000 pontos sem entregar vidas.
+	; Se nao avancarmos o proximo marco, o primeiro Badnik do ato
+	; seguinte acabaria entregando a vida que foi bloqueada aqui.
+	cmp.l	(Next_Extra_life_score_2P).w,d0
+	blo.s	.doneNoLife16AG
+	move.l	d0,d1
+	divu.w	#5000,d1
+	andi.l	#$0000FFFF,d1
+	addq.w	#1,d1
+	mulu.w	#5000,d1
+	move.l	d1,(Next_Extra_life_score_2P).w
+.doneNoLife16AG:
+	rts
 ; End of function AddPoints2
+
+; ---------------------------------------------------------------------------
+; TESTE 16AE: d0 = d0*10 para converter pontuacao interna para HUD completo.
+; Preserva d1 e nao altera flags/scores diretamente.
+; ---------------------------------------------------------------------------
+CoopMultiplyPoints16AE:
+	move.l	d1,-(sp)
+	move.l	d0,d1
+	lsl.l	#3,d0
+	add.l	d1,d0
+	add.l	d1,d0
+	move.l	(sp)+,d1
+	rts
 
 ; ---------------------------------------------------------------------------
 ; Subroutine to update the HUD
@@ -93163,6 +93667,29 @@ Sound6F:	include "sound/sfx/EF - Large Laser.asm"
 Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 
 	finishBank
+
+; Segunda linha completa no mesmo objeto animado que CHAOS EMERALD.
+; Mantem alvo original x=centro, evitando oscilacoes/infinite loop.
+CoopSSSecondLineMap16C:	mappingsTable
+	mappingsTableEntry.w	CoopSSSecondLine16C
+CoopSSSecondLine16C:	spriteHeader
+	spritePiece	-144,0,2,2,$E,0,0,0,1	; G
+	spritePiece	-128,0,2,2,$588,0,0,0,1	; O
+	spritePiece	-112,0,2,2,$2E,0,0,0,1	; T
+	spritePiece	-88,0,2,2,2,0,0,0,1	; A
+	spritePiece	-64,0,2,2,6,0,0,0,1	; C
+	spritePiece	-48,0,2,2,$12,0,0,0,1	; H
+	spritePiece	-32,0,2,2,2,0,0,0,1	; A
+	spritePiece	-16,0,2,2,$588,0,0,0,1	; O
+	spritePiece	0,0,2,2,$2A,0,0,0,1	; S
+	spritePiece	27,0,2,2,$580,0,0,0,1	; E
+	spritePiece	40,0,3,2,$1C,0,0,0,1	; M
+	spritePiece	64,0,2,2,$580,0,0,0,1	; E
+	spritePiece	80,0,2,2,$26,0,0,0,1	; R
+	spritePiece	96,0,2,2,2,0,0,0,1	; A
+	spritePiece	112,0,2,2,$18,0,0,0,1	; L
+	spritePiece	128,0,2,2,$A,0,0,0,1	; D
+CoopSSSecondLine16C_End
 
 ; end of 'ROM'
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
