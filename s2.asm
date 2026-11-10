@@ -67287,7 +67287,9 @@ Obj57_Main_Sub0: ; boss just moving up
 	cmpi.w	#$560,(Boss_Y_pos).w		; a little above top screen boundary
 	bgt.s	Obj57_Main_Sub0_Continue	; if below that, branch
 	move.w	#$100,(Boss_Y_vel).w
-	move.w	(MainCharacter+x_pos).w,d3
+	; 16AS: mirar o jogador vivo mais proximo na arena 2P.
+	bsr.w	CoopBossSelectTarget16AS
+	move.w	x_pos(a1),d3
 	cmpi.w	#$2190,d3
 	bhs.s	+
 	move.w	#$2200,d3
@@ -67299,7 +67301,7 @@ Obj57_Main_Sub0: ; boss just moving up
 	move.w	d3,(Boss_X_pos).w
 	addq.b	#2,boss_routine(a0)	; stuff falling down
 	bclr	#render_flags.x_flip,render_flags(a0)
-	move.w	(MainCharacter+x_pos).w,d0
+	move.w	x_pos(a1),d0
 	sub.w	(Boss_X_pos).w,d0
 	bmi.s	Obj57_Main_Sub0_Continue
 	bset	#render_flags.x_flip,render_flags(a0)
@@ -67377,7 +67379,9 @@ Obj57_Main_Sub4: ; moving down, stop stuff falling down
 	move.w	#$64,(Boss_Countdown).w
 	move.b	#$30,1(a1)	; hover thingies fire off
 	bclr	#render_flags.x_flip,render_flags(a0)
-	move.w	(MainCharacter+x_pos).w,d0
+	; 16AS: escolher alvo na retomada do movimento horizontal.
+	bsr.w	CoopBossSelectTarget16AS
+	move.w	x_pos(a1),d0
 	sub.w	(Boss_X_pos).w,d0
 	bmi.s	+
 	bset	#render_flags.x_flip,render_flags(a0)
@@ -67635,6 +67639,14 @@ return_314B6:
 Obj57_FinalDefeat:
 	moveq	#100,d0
 	jsrto	JmpTo6_AddPoints
+	; TESTE 16AR: recompensa do chefe MCZ2 para ambos, somente na arena coop.
+	; Emerald Hill ja usa a mesma verificacao, sem duplicar o premio.
+	tst.b	($FFFFFF60).w
+	beq.s	.bossBonusDone16AR
+	moveq	#100,d0
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+.bossBonusDone16AR:
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#8,boss_routine(a0)	; routine boss defeated
 	moveq	#PLCID_Capsule,d0
@@ -67848,6 +67860,61 @@ Obj57_MapUnc_316EC:	include "mappings/sprite/obj57.asm"
 
 
 ; ===========================================================================
+; ---------------------------------------------------------------------------
+; TESTE 16AS - Alvo dos chefes CNZ e MCZ na arena cooperativa.
+; Entrada: a0 = objeto do chefe.
+; Saida: a1 = personagem vivo mais proximo (distancia |dx|+|dy|).
+; Fora da arena 2P, retorna sempre o Sonic, como no jogo original.
+; Respeita FF6E (bit 0 Sonic morto, bit 1 Tails morto).
+; Destroi d0/d1, preserva d2.
+; ---------------------------------------------------------------------------
+CoopBossSelectTarget16AS:
+	lea	(MainCharacter).w,a1
+	tst.b	($FFFFFF60).w
+	beq.s	.done16AS
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.done16AS
+	btst	#0,($FFFFFF6E).w
+	bne.s	.onlyTails16AS
+	btst	#1,($FFFFFF6E).w
+	bne.s	.done16AS
+	; Ambos vivos: comparar a distancia horizontal e vertical ao chefe.
+	move.l	d2,-(sp)
+	move.w	x_pos(a1),d0
+	sub.w	x_pos(a0),d0
+	bpl.s	.sonicX16AS
+	neg.w	d0
+.sonicX16AS:
+	move.w	y_pos(a1),d2
+	sub.w	y_pos(a0),d2
+	bpl.s	.sonicY16AS
+	neg.w	d2
+.sonicY16AS:
+	add.w	d2,d0
+	lea	(Sidekick).w,a1
+	move.w	x_pos(a1),d1
+	sub.w	x_pos(a0),d1
+	bpl.s	.tailsX16AS
+	neg.w	d1
+.tailsX16AS:
+	move.w	y_pos(a1),d2
+	sub.w	y_pos(a0),d2
+	bpl.s	.tailsY16AS
+	neg.w	d2
+.tailsY16AS:
+	add.w	d2,d1
+	cmp.w	d0,d1
+	blt.s	.keepTails16AS
+	; Em empate, manter Sonic como alvo.
+	lea	(MainCharacter).w,a1
+.keepTails16AS:
+	move.l	(sp)+,d2
+.done16AS:
+	rts
+.onlyTails16AS:
+	lea	(Sidekick).w,a1
+	rts
+
 ; ----------------------------------------------------------------------------
 ; Object 51 - CNZ boss
 ; ----------------------------------------------------------------------------
@@ -67999,12 +68066,14 @@ loc_31AA4:
 ; ===========================================================================
 
 loc_31AB6:
-	move.w	(MainCharacter+x_pos).w,d0
+	; 16AS: proximidade e altura do jogador vivo mais proximo.
+	bsr.w	CoopBossSelectTarget16AS
+	move.w	x_pos(a1),d0
 	sub.w	x_pos(a0),d0
 	addi.w	#$10,d0
 	cmpi.w	#$20,d0
 	bhs.s	loc_31B46
-	cmpi.w	#$6B0,(MainCharacter+y_pos).w
+	cmpi.w	#$6B0,y_pos(a1)
 	blo.s	loc_31B06
 	cmpi.b	#3,objoff_2D(a0)
 	bhs.s	loc_31B46
@@ -68020,7 +68089,7 @@ loc_31AB6:
 ; ===========================================================================
 
 loc_31B06:
-	cmpi.w	#$67C,(MainCharacter+y_pos).w
+	cmpi.w	#$67C,y_pos(a1)
 	blo.s	loc_31B46
 	move.b	#$F,mainspr_mapframe(a0)
 	move.b	#2,(Boss_CollisionRoutine).w
@@ -68207,6 +68276,13 @@ return_31D40:
 loc_31D42:
 	moveq	#100,d0
 	jsrto	JmpTo7_AddPoints
+	; TESTE 16AR: recompensa do chefe CNZ2 para ambos, somente na arena coop.
+	tst.b	($FFFFFF60).w
+	beq.s	.bossBonusDone16AR
+	moveq	#100,d0
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+.bossBonusDone16AR:
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#6,boss_routine(a0)
 	moveq	#PLCID_Capsule,d0
