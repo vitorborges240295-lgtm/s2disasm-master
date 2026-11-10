@@ -4561,6 +4561,7 @@ TitleScreen_Loop:
 	moveq	#0,d0
 	move.w	d0,(Two_player_mode_copy).w
 	move.w	d0,(Two_player_mode).w
+	clr.b	($FFFFFF7E).w	; 16AM: Sky Chase coop jamais afeta 1P
     if emerald_hill_zone_act_1=0
 	move.w	d0,(Current_ZoneAndAct).w ; emerald_hill_zone_act_1
     else
@@ -4602,6 +4603,7 @@ TitleScreen_CheckIfChose2P:
 	; TESTE 15G: reinicia estado da arena e do atalho de desenvolvimento.
 	clr.b	($FFFFFF60).w
 	clr.b	($FFFFFF61).w
+	clr.b	($FFFFFF7E).w	; TESTE 16AM: Sky Chase coop desativado por padrao
 	; Sem A, jogo normal desde Emerald Hill Act 1.
 	move.w	#emerald_hill_zone_act_1,(Current_ZoneAndAct).w
 	clr.b	(Current_Zone_2P).w
@@ -5174,7 +5176,10 @@ Level_Demo:
 	bclr	#GameModeFlag_TitleCard,(Game_Mode).w		; subtract $80 from mode to end pre-level stuff
 	; TESTE 15J: instalacao dos 24 tiles fora das name tables apos o titulo.
 	tst.b	($FFFFFF60).w
+	bne.s	.installArenaHud16AM
+	tst.b	($FFFFFF7E).w
 	beq.s	.noArenaHudInstall15J
+.installArenaHud16AM:
 	jsr	(CoopArenaHudInstall15H).l
 .noArenaHudInstall15J:
 	; enter main loop...
@@ -5272,7 +5277,10 @@ Level_FDLoop_NoDim:
 Level_SetPlayerMode:
 	; Arena cooperativa em modo 1P grafico precisa dos dois objetos.
 	tst.b	($FFFFFF60).w
+	bne.s	.forceSonicAndTails16AM
+	tst.b	($FFFFFF7E).w
 	beq.s	.normal
+.forceSonicAndTails16AM:
 	clr.w	(Player_mode).w
 	rts
 .normal:
@@ -11031,14 +11039,20 @@ CoopCheckSpecialAfterResults15Y:
 	moveq	#0,d0
 	moveq	#0,d1
 	move.w	(Ring_count).w,d0
+	; TESTE 16AO: Sky Chase espelha os aneis em ambos os contadores.
+	; Contar uma vez so; 25 aneis nao podem abrir SS como se fossem 50.
+	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	beq.s	.countReady16AO
 	move.w	(Ring_count_2P).w,d1
 	add.l	d1,d0
+.countReady16AO:
 	cmpi.l	#50,d0
 	blo.s	.noSpecial15Y
 	cmpi.b	#7,(Emerald_count).w
 	bhs.s	.noSpecial15Y
-	; Somatorio atingiu 50 ou mais: Special Stage original, 1P grafico,
-	; Sonic e Tails, com controles originais e resultados de esmeralda.
+	; Atingiu 50 ou mais: Special Stage original, com resultado cooperativo.
+	; O marcador exclusivo de Sky Chase nao deve permanecer no Special Stage.
+	clr.b	($FFFFFF7E).w
 	move.b	#1,($FFFFFF6F).w
 	clr.b	($FFFFFF60).w	; nao preservar tela de boss no retorno
 	clr.b	($FFFFFF6E).w
@@ -11545,8 +11559,12 @@ Setup2PResults_Act:
 	moveq	#0,d1
 	moveq	#0,d0
 	move.w	(Ring_count).w,d1
+	; Em Sky Chase os aneis pertencem a ambos: TOTAL RINGS nao duplica.
+	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	beq.s	.sharedRings16AO
 	move.w	(Ring_count_2P).w,d0
 	add.l	d0,d1
+.sharedRings16AO:
 	move.w	#$668,d2 ; linha 20, colunas 20-25 (seis casas)
 	bsr.w	sub_86F6
 	; compatibilidade com logica interna
@@ -11891,7 +11909,7 @@ sub_85CE:
 	addi.w	#$14,d6
 	move.w	d6,d2
 	lea	(Text2P_Blank).l,a1
-	bsr.s	loc_8698
+	bsr.w	loc_8698
 	addq.w	#2,a5
 	rts
 ; ===========================================================================
@@ -11900,7 +11918,7 @@ loc_862C:
 	moveq	#0,d0
 	lea	(Text2P_GameOver).l,a1
 	move.w	d6,d2
-	bsr.s	loc_8698
+	bsr.w	loc_8698
 	addi.w	#$14,d6
 	move.w	d6,d2
 	move.w	#$6000,d0
@@ -11936,6 +11954,12 @@ sub_8652:
 
 
 sub_8672:
+	; TESTE 16AO: nome correto para o resultado de Sky Chase 2P.
+	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.otherZones16AO
+	lea	(Text2P_SkyChase16AO).l,a1
+	bra.s	loc_8698
+.otherZones16AO:
 	lea	(Text2P_EmeraldHill).l,a1
 	move.b	(Current_Zone_2P).w,d1
 	beq.s	loc_8698
@@ -12063,6 +12087,7 @@ dword_8732:
 Text2P_EmeraldHill:	menutxt	"EMERALD HILL"	; byte_874A:
 Text2P_MysticCave:	menutxt	" MYSTIC CAVE"	; byte_8757:
 Text2P_CasinoNight:	menutxt	"CASINO NIGHT"	; byte_8764:
+Text2P_SkyChase16AO:	menutxt	"SKY CHASE"
 Text2P_SpecialStage:	menutxt	"SPECIAL STAGE"	; byte_8771:
 Text2P_Special:		menutxt	"   SPECIAL  "	; byte_877F:
 Text2P_Zone:		menutxt	"ZONE "		; byte_878C:
@@ -39417,6 +39442,26 @@ CheckGameOver:
 	move.w	#60,restart_countdown(a0)
 	addq.b	#1,(Update_HUD_lives).w	; update lives counter
 	subq.b	#1,(Life_count).w	; subtract 1 from number of lives
+	; 16AM: na Sky Chase coop a morte do Sonic custa uma vida dos dois.
+	tst.b	($FFFFFF7E).w
+	beq.s	.checkNormalDeath16AM
+	tst.b	(Life_count_2P).w
+	beq.s	.coopGameOverSonic15Q
+	subq.b	#1,(Life_count_2P).w
+	move.b	#1,(Update_HUD_lives_2P).w
+	tst.b	(Life_count).w
+	beq.s	.coopGameOverSonic15Q
+	tst.b	(Life_count_2P).w
+	beq.s	.coopGameOverSonic15Q
+	clr.w	(Ring_count).w
+	clr.w	(Ring_count_2P).w
+	clr.l	(Timer).w
+	clr.l	(Timer_2P).w
+	clr.b	(Last_star_pole_hit).w
+	move.w	#1,(Level_Inactive_flag).w
+	rts
+.checkNormalDeath16AM:
+	tst.b	(Life_count).w	; preserva a condicao original apos o teste FF7E
 	beq.s	.coopGameOverSonic15Q
 	; TESTE 15Q: na arena, o Sonic fica fora ate o fim da tentativa.
 	tst.b	($FFFFFF60).w
@@ -80172,14 +80217,23 @@ ObjB2_Main_SCZ:
 	or.w	d0,d1
 	move.w	d1,art_tile(a0)
 	move.w	x_pos(a0),-(sp)
+	tst.b	($FFFFFF7E).w
+	beq.s	.vanillaFlight16AN
+	jsr	(CoopSkyPlaneDrive16AN).l
+	bra.s	.movedFlight16AN
+.vanillaFlight16AN:
 	bsr.w	ObjB2_Move_with_player
+.movedFlight16AN:
 	move.b	status(a0),objoff_2E(a0)
 	move.w	#$1B,d1
 	move.w	#8,d2
 	move.w	#9,d3
 	move.w	(sp)+,d4
 	jsrto	JmpTo27_SolidObject
+	tst.b	($FFFFFF7E).w
+	bne.s	.skipVanillaFollow16AN
 	bsr.w	ObjB2_Move_obbey_player
+.skipVanillaFollow16AN:
 	move.b	objoff_2E(a0),d0
 	move.b	status(a0),d1
 	andi.b	#p1_standing,d0	; 'on object' bit
@@ -80199,10 +80253,23 @@ ObjB2_Main_SCZ:
 + ; loc_3A85E:
 	cmpi.w	#$1400,d0
 	blo.s	loc_3A878
+	; TESTE 16AQ: em Sky Chase 2P, o Sonic nao deve correr sozinho.
+	; O Tornado avanca automaticamente e encerra a fase pela posicao dele.
+	tst.b	($FFFFFF7E).w
+	bne.s	.coopFinal16AQ
 	cmpi.w	#$1568,d1
 	bhs.s	ObjB2_SCZ_Finished
 	st.b	(Control_Locked).w
 	move.w	#(button_right_mask<<8)|button_right_mask,(Ctrl_1_Logical).w
+	bra.w	loc_3A87C
+.coopFinal16AQ:
+	st.b	(Control_Locked).w
+	clr.w	(Ctrl_1_Logical).w
+	; Parar a corrida/inercia do Sonic, mantendo-o sobre o Tornado.
+	clr.w	inertia(a1)
+	clr.w	x_vel(a1)
+	cmpi.w	#$1568,x_pos(a0)
+	bhs.w	ObjB2_SCZ_Finished
 	bra.w	loc_3A87C
 ; ===========================================================================
 
@@ -80219,6 +80286,17 @@ ObjB2_animate:
 ; ===========================================================================
 ; loc_3A88E:
 ObjB2_SCZ_Finished:
+	; TESTE 16AO: Sky Chase 2P encerra com o placar cooperativo.
+	; Nao passar por Wing Fortress e nao recarregar a fase.
+	tst.b	($FFFFFF7E).w
+	beq.s	.normalSCZEnd16AO
+	clr.b	(Update_HUD_timer).w
+	clr.b	(Update_HUD_timer_2P).w
+	move.w	#1,(Two_player_mode_copy).w
+	move.w	#VsRSID_Act,(Results_Screen_2P).w
+	move.b	#GameModeID_2PResults,(Game_Mode).w
+	bra.s	ObjB2_animate
+.normalSCZEnd16AO:
 	bsr.w	ObjB2_Deactivate_level
 	move.w	#wing_fortress_zone_act_1,(Current_ZoneAndAct).w
 	bra.s	ObjB2_animate
@@ -80762,6 +80840,10 @@ ObjB2_Move_obbey_player:
 	bne.s	loc_3AE72
 	clr.w	y_vel(a0)
 	move.w	(Ctrl_1).w,d2
+	tst.b	($FFFFFF7E).w
+	beq.s	.planeInputDone16AM
+	move.w	(Ctrl_2).w,d2	; Tails pilota o Tornado
+.planeInputDone16AM:
 	move.w	#$80,d3
 	andi.w	#(button_up_mask|button_down_mask)<<8,d2
 	beq.s	loc_3AE72
@@ -88751,6 +88833,8 @@ hud_letter_vdp_delta = vdpCommDelta(tiles_to_bytes(hud_letter_num_tiles))
 BuildHUD:
 	tst.b	($FFFFFF60).w
 	bne.w	BuildHUD_Arena15H
+	tst.b	($FFFFFF7E).w
+	bne.w	BuildHUD_Arena15H
 	tst.w	(Ring_count).w
 	beq.s	++	; blink ring count if it's 0
 	moveq	#0,d1
@@ -89379,6 +89463,12 @@ CoopArenaHUD_Lives2Frame15L_End
 ; rotinas originais de conversao numeral->arte da HUD (Art_Hud/Art_LivesNums).
 ; O TIME a partir daqui e copiado integralmente do 15J.
 CoopArenaHudUpdate15H:
+	; 16AM: em Sky Chase ambos veem e compartilham os mesmos aneis.
+	tst.b	($FFFFFF7E).w
+	beq.s	.ringsDone16AM
+	move.w	(Ring_count).w,(Ring_count_2P).w
+	move.b	#1,(Update_HUD_rings_2P).w
+.ringsDone16AM:
 	lea	(VDP_data_port).l,a6
 	tst.w	(Game_paused).w
 	bne.s	.skipTime15I
@@ -89491,6 +89581,24 @@ HUD_MapUnc_40C82:	include "mappings/sprite/hud_c.asm"
 ; sub_40D06:
 AddPoints:
 	move.b	#1,(Update_HUD_score).w
+	; TESTE 16AP: toda pontuacao conquistada DURANTE Sky Chase cooperativo
+	; (incluindo Badniks) vai para Sonic e Tails, sem misturar os
+	; calculos do resultado do ato e sem alterar o modo 1 PLAYER.
+	; Nao copiar o score total: somar apenas os pontos conquistados,
+	; preservando scores diferentes acumulados em atos anteriores.
+	tst.b	($FFFFFF7E).w
+	beq.s	.noSkyShare16AP
+	cmpi.b	#GameModeID_Level,(Game_Mode).w
+	bne.s	.noSkyShare16AP
+	move.b	#1,(Update_HUD_score_2P).w
+	move.l	(Score_2P).w,d1
+	add.l	d0,d1
+	cmpi.l	#999999,d1
+	bls.s	.saveSkyP2_16AP
+	move.l	#999999,d1
+.saveSkyP2_16AP:
+	move.l	d1,(Score_2P).w
+.noSkyShare16AP:
 	; TESTE 16AE: multiplicar apenas premios conquistados em atos COOP.
 	; O modo atual, e nao a flag temporaria do Special Stage, e a referencia.
 	cmpi.b	#GameModeID_Level,(Game_Mode).w
@@ -89553,9 +89661,20 @@ AddPoints:
 
 ; sub_40D42:
 AddPoints2:
+	; TESTE 16AP: em Sky Chase 2P, qualquer premio da fase passa pela
+	; rotina compartilhada, independentemente de quem e o atacante.
+	; Fora do ato, AddPoints2 conserva seu fluxo de resultados normal.
+	tst.b	($FFFFFF7E).w
+	beq.s	.normalScore2_16AP
+	cmpi.b	#GameModeID_Level,(Game_Mode).w
+	beq.w	AddPoints
+.normalScore2_16AP:
 	; TESTE 16A: Special Stage cooperativo usa o 2o placar apesar
 	; do modo grafico 1P. Sem o sinalizador, fluxo original inalterado.
 	tst.b	($FFFFFF6F).w
+	bne.s	.coop
+	; TESTE 16AO: Sky Chase 2P usa tela unica sem Two_player_mode.
+	tst.b	($FFFFFF7E).w
 	bne.s	.coop
 	tst.w	(Two_player_mode).w
 	bne.s	.coop
@@ -89638,6 +89757,8 @@ CoopMultiplyPoints16AE:
 ; sub_40D8A:
 HudUpdate:
 	tst.b	($FFFFFF60).w
+	bne.w	CoopArenaHudUpdate15H
+	tst.b	($FFFFFF7E).w
 	bne.w	CoopArenaHudUpdate15H
 	nop
 	lea	(VDP_data_port).l,a6
@@ -93762,6 +93883,15 @@ Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 	finishBank
 
 CoopTitleBossShortcuts16AI:
+	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
+	; Verificar a combinacao ANTES dos atalhos individuais A e B.
+	btst	#button_A,(Ctrl_1_Held).w
+	beq.s	.checkBoss16AM
+	btst	#button_B,(Ctrl_1_Held).w
+	beq.s	.checkBoss16AM
+	jsr	(CoopSkyChaseEnter16AM).l
+	rts
+.checkBoss16AM:
 	; TESTE 16AJ: os tres atalhos iniciam em duas cameras.
 	; A+START = EHZ2, B+START = CNZ2, C+START = MCZ2.
 	; Somente ao avancar AMBOS jogadores o modo troca para tela unica.
@@ -93816,7 +93946,11 @@ CoopProgression16AH:
 	beq.w	.nextMCZ1_16AH
 	cmpi.w	#mystic_cave_zone_act_1,d0
 	beq.w	.nextMCZ2_16AH
-	; Mystic Cave Act 2 finaliza a lista provisoria.
+	cmpi.w	#mystic_cave_zone_act_2,d0
+	beq.w	.nextSCZ16AM
+	cmpi.w	#sky_chase_zone_act_1,d0
+	beq.w	.skyFinished16AO
+	; Sky Chase agora sucede Mystic Cave 2 na campanha 2P.
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
 	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
@@ -93844,6 +93978,99 @@ CoopProgression16AH:
 	move.b	#1,(Current_Act_2P).w
 .startNext16AH:
 	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
+.nextSCZ16AM:
+	jsr	(CoopSkyChaseEnter16AM).l
+	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
+
+.skyFinished16AO:
+	; Resultado do ato, seguido ou nao pelo Special Stage: voltar ao menu.
+	clr.b	($FFFFFF7E).w
+	clr.b	($FFFFFF6F).w
+	clr.w	(Two_player_mode).w
+	clr.w	(Two_player_mode_copy).w
+	move.b	#GameModeID_TitleScreen,(Game_Mode).w
+	rts
+
+; TESTE 16AM: Sky Chase em tela unica com Sonic no controle 1 e Tornado no 2.
+; FF7E exclusivo do Sky Chase cooperativo (nao ativar a arena de chefe FF60).
+CoopSkyChaseEnter16AM:
+	move.b	#1,($FFFFFF7E).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF61).w
+	clr.b	($FFFFFF6E).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	clr.w	(Two_player_mode).w	; Sky Chase usa graficos e camera do modo unico
+	move.w	#1,(Two_player_mode_copy).w	; guarda a identidade 2P
+	clr.w	(Player_mode).w	; Sonic e Tornado pilotado por Tails
+	move.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Act_2P).w
+	rts
+
+; TESTE 16AN: Tornado cooperativo: controle 2 pilota nos dois eixos.
+; A camera do SCZ continua automatica para carregar tiles/objetos, mas o
+; aviao acompanha o deslocamento basal da camera e recebe comandos P2.
+; Os limites garantem que o aviao fique na parte visivel da tela.
+; a0 = Tornado (o Sonic e transportado pelo SolidObject chamado em ObjB2).
+CoopSkyPlaneDrive16AN:
+	; TESTE 16AQ: apos a camera chegar ao final, ignorar direcional P2.
+	; O aviao deve atravessar a saida; Sonic acompanha pelo SolidObject.
+	cmpi.w	#$1400,(Camera_X_pos).w
+	bhs.s	.autoFinal16AQ
+	move.w	(Ctrl_2).w,d2
+	move.w	(Tornado_Velocity_X).w,d3
+	move.w	(Tornado_Velocity_Y).w,d1
+	btst	#(button_left+8),d2
+	beq.s	.checkRight16AN
+	subq.w	#2,d3
+.checkRight16AN:
+	btst	#(button_right+8),d2
+	beq.s	.checkUp16AN
+	addq.w	#2,d3
+.checkUp16AN:
+	btst	#(button_up+8),d2
+	beq.s	.checkDown16AN
+	subq.w	#2,d1
+.checkDown16AN:
+	btst	#(button_down+8),d2
+	beq.s	.movePlane16AN
+	addq.w	#2,d1
+.movePlane16AN:
+	move.w	x_pos(a0),d0
+	add.w	d3,d0
+	move.w	(Camera_X_pos).w,d3
+	addi.w	#$38,d3
+	cmp.w	d3,d0
+	bhs.s	.xMinOK16AN
+	move.w	d3,d0
+.xMinOK16AN:
+	move.w	(Camera_X_pos).w,d3
+	addi.w	#(screen_width-$38),d3
+	cmp.w	d3,d0
+	bls.s	.xMaxOK16AN
+	move.w	d3,d0
+.xMaxOK16AN:
+	move.w	d0,x_pos(a0)
+	move.w	y_pos(a0),d0
+	add.w	d1,d0
+	move.w	(Camera_Y_pos).w,d3
+	addi.w	#$34,d3
+	cmp.w	d3,d0
+	bhs.s	.yMinOK16AN
+	move.w	d3,d0
+.yMinOK16AN:
+	move.w	(Camera_Y_pos).w,d3
+	addi.w	#$A8,d3
+	cmp.w	d3,d0
+	bls.s	.yMaxOK16AN
+	move.w	d3,d0
+.yMaxOK16AN:
+	move.w	d0,y_pos(a0)
+	rts
+.autoFinal16AQ:
+	addq.w	#4,x_pos(a0)
 	rts
 
 ; Segunda linha completa no mesmo objeto animado que CHAOS EMERALD.
