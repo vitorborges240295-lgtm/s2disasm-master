@@ -15571,7 +15571,10 @@ DeformBgLayer:
 	beq.w	loc_C4D0
 +
 	tst.b	(Scroll_lock).w
-	bne.s	DeformBgLayerAfterScrollVert
+	bne.w	DeformBgLayerAfterScrollVert
+	; 16AU: limites invisiveis SOMENTE durante o combate coop.
+	; Aplica apos a fisica dos jogadores e antes de atualizar a camera.
+	jsr	(CoopBossArenaClamp16AU).l
 	lea	(MainCharacter).w,a0 ; a0=character
 	lea	(Camera_X_pos).w,a1
 	lea	(Camera_Boundaries).w,a2
@@ -15584,9 +15587,38 @@ DeformBgLayer:
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
 +
-	; TESTE 15E: camera da arena acompanha o centro dos 2 jogadores.
+	; 16AU: congelar a camera SOMENTE quando o chefe cooperativo
+	; estiver ativo. Antes/depois: camera compartilhada normal.
 	tst.b	($FFFFFF60).w
 	beq.s	.normalCamera15E
+	bsr.w	CoopBossArenaLockActive16AU
+	tst.b	d0
+	beq.s	.coopMovingCamera16AU
+	; 16AV: camera de Casino Night centraliza a arena (boss X=$28C0-$29C0).
+	; Evita congelar a imagem contra uma das paredes laterais.
+	; Move ate 8 px/quadro no inicio do combate e fica fixa no centro.
+	; Outros chefes continuam exatamente como no 16AU.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.coopLockNormal16AV
+	move.w	(a1),d4	; valor anterior para SetHorizScrollFlags
+	move.w	#$28A0,d0	; centro do percurso do boss em 320px
+	sub.w	d4,d0
+	cmpi.w	#8,d0
+	ble.s	.coopCheckNegative16AV
+	moveq	#8,d0
+.coopCheckNegative16AV:
+	cmpi.w	#-8,d0
+	bge.s	.coopApplyCenter16AV
+	moveq	#-8,d0
+.coopApplyCenter16AV:
+	add.w	d0,(a1)
+	lsl.w	#8,d0
+	move.w	d0,(a4)
+	bra.s	.cameraFinished15E
+.coopLockNormal16AV:
+	move.w	(a1),d4	; SetHorizScrollFlags espera a posicao anterior
+	bra.s	.cameraFinished15E
+.coopMovingCamera16AU:
 	bsr.w	CoopArenaScrollHoriz
 	bra.s	.cameraFinished15E
 .normalCamera15E:
@@ -15609,7 +15641,14 @@ DeformBgLayer:
 	beq.s	.coopVertReady15Q
 	lea	(Sidekick).w,a0
 .coopVertReady15Q:
+	bsr.w	CoopBossArenaLockActive16AU
+	tst.b	d0
+	beq.s	.coopNormalVert16AU
+	move.w	(a1),d4	; impedir movimento vertical durante combate
+	bra.s	.coopVertDone16AU
+.coopNormalVert16AU:
 	bsr.w	ScrollVerti
+.coopVertDone16AU:
 	lea	(Verti_block_crossed_flag).w,a2
 	bsr.w	SetVertiScrollFlags
 
@@ -21087,6 +21126,105 @@ CoopArenaScrollHoriz:
 	add.w	d0,(a1)
 	lsl.w	#8,d0
 	move.w	d0,(a4)
+	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 16AU - ARENA COOPERATIVA COM CAMERA FIXA DURANTE O COMBATE.
+; EHZ2/CNZ2/MCZ2: somente tela unica FF60, boss ja criado (estado 6)
+; e nao derrotado. Antes e depois: camera normal acompanha os jogadores.
+; Saida: d0.b=1 quando a camera deve ficar fixa, senao 0.
+; Nenhum flag permanente de RAM: restart e transicoes nao ficam travados.
+; ---------------------------------------------------------------------------
+CoopBossArenaLockActive16AU:
+	moveq	#0,d0
+	tst.b	($FFFFFF60).w
+	beq.s	.done16AU
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16AU
+	cmpi.b	#6,(Dynamic_Resize_Routine).w
+	bne.s	.done16AU
+	move.w	(Current_ZoneAndAct).w,d1
+	cmpi.w	#emerald_hill_zone_act_2,d1
+	beq.s	.ehz16AU
+	cmpi.w	#casino_night_zone_act_2,d1
+	beq.s	.cnz16AU
+	cmpi.w	#mystic_cave_zone_act_2,d1
+	bne.s	.done16AU
+	cmpi.b	#5,(Current_Boss_ID).w
+	bra.s	.check16AU
+.ehz16AU:
+	cmpi.b	#2,(Current_Boss_ID).w
+	bra.s	.check16AU
+.cnz16AU:
+	cmpi.b	#6,(Current_Boss_ID).w
+.check16AU:
+	bne.s	.done16AU
+	moveq	#1,d0
+.done16AU:
+	rts
+
+; Em cada quadro de luta limita Sonic e Tails a uma janela visivel.
+; 24px nas laterais, 32px acima, 28px abaixo. Ao tocar a barreira,
+; zera a velocidade nesse eixo sem interferir no contador de pontos.
+CoopBossArenaClamp16AU:
+	bsr.w	CoopBossArenaLockActive16AU
+	tst.b	d0
+	beq.s	.done16AU
+	btst	#0,($FFFFFF6E).w
+	bne.s	.skipSonic16AU
+	lea	(MainCharacter).w,a0
+	bsr.w	CoopBossArenaClampOne16AU
+.skipSonic16AU:
+	btst	#1,($FFFFFF6E).w
+	bne.s	.done16AU
+	lea	(Sidekick).w,a0
+	bsr.w	CoopBossArenaClampOne16AU
+.done16AU:
+	rts
+
+CoopBossArenaClampOne16AU:
+	cmpi.b	#2,routine(a0)	; nao limitar mortes/respawns
+	bne.s	.done16AU
+	; TESTE 16AX: liberar ambos os lados SOMENTE em Casino Night.
+	; Conservar os limites laterais de Emerald Hill e Mystic Cave.
+	; A camera continua centralizada/fixa e os indicadores de topo
+	; permanecem iguais ao 16AW.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.xRightOK16AU
+	move.w	(Camera_X_pos).w,d2
+	addi.w	#24,d2
+	cmp.w	x_pos(a0),d2
+	ble.s	.xLeftOK16AU
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.xLeftOK16AU:
+	move.w	(Camera_X_pos).w,d2
+	addi.w	#(screen_width-24),d2
+	cmp.w	x_pos(a0),d2
+	bge.s	.xRightOK16AU
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.xRightOK16AU:
+	; TESTE 16AW: Casino Night permite subir acima do campo da camera
+	; durante o boss. EHZ e MCZ mantem limite vertical original.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.yTopOK16AU
+	move.w	(Camera_Y_pos).w,d2
+	addi.w	#32,d2
+	cmp.w	y_pos(a0),d2
+	ble.s	.yTopOK16AU
+	move.w	d2,y_pos(a0)
+	clr.w	y_vel(a0)
+.yTopOK16AU:
+	move.w	(Camera_Y_pos).w,d2
+	addi.w	#(screen_height-28),d2
+	cmp.w	y_pos(a0),d2
+	bge.s	.done16AU
+	move.w	d2,y_pos(a0)
+	clr.w	y_vel(a0)
+.done16AU:
 	rts
 
 CoopArenaRestoreTimeRings:
@@ -46316,6 +46454,19 @@ Obj44_Index:	offsetTable
 ; ===========================================================================
 ; loc_1F742:
 Obj44_Init:
+	; TESTE 16BB: remover somente as quatro bolas redondas com estrela
+	; na arena de CNZ2 cooperativa. O modo 1P e o resto da fase ficam
+	; inalterados. As bolas da arena ficam em X=$2900, $2940 e $2980.
+	tst.b	($FFFFFF60).w	; arena de chefe cooperativa em tela unica?
+	beq.s	.normal16BB
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normal16BB
+	cmpi.w	#$2900,x_pos(a0)
+	blo.s	.normal16BB
+	cmpi.w	#$2980,x_pos(a0)
+	bhi.s	.normal16BB
+	jmp	(DeleteObject).l
+.normal16BB:
 	addq.b	#2,routine(a0) ; => Obj44_Main
 	move.l	#Obj44_MapUnc_1F85A,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_CNZRoundBumper,2,0),art_tile(a0)
@@ -67646,6 +67797,8 @@ Obj57_FinalDefeat:
 	moveq	#100,d0
 	lea	(Sidekick).w,a3
 	jsr	(AddPoints2).l
+	; TESTE 16BA: sinalizar a vitoria coop para soltar camera e limites.
+	move.b	#1,(Boss_defeated_flag).w
 .bossBonusDone16AR:
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#8,boss_routine(a0)	; routine boss defeated
@@ -68282,6 +68435,8 @@ loc_31D42:
 	moveq	#100,d0
 	lea	(Sidekick).w,a3
 	jsr	(AddPoints2).l
+	; TESTE 16BA: sinalizar a vitoria coop para soltar camera e limites.
+	move.b	#1,(Boss_defeated_flag).w
 .bossBonusDone16AR:
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#6,boss_routine(a0)
@@ -89376,6 +89531,118 @@ BuildHUD_Arena15H:
 	move.w	(Ring_count_2P).w,d0
 	bsr.w	CoopArenaHudSelectRingsMap15L
 	bsr.w	CoopArenaHudDrawMap15H
+	; TESTE 16AY: indicadores de Sonic/Tails fora do topo ou laterais
+	; exclusivamente durante o boss cooperativo de Casino Night 2.
+	bsr.w	CoopCasinoOffscreenIndicators16AY
+	rts
+
+; TESTE 16AY: usar o rosto da HUD para localizar personagens fora
+; do enquadramento fixo (cima/esquerda/direita, nunca embaixo).
+; Somente com o chefe CNZ2 ativo: apos derrotado, some automaticamente.
+; A logica da camera, os limites da arena e a HUD normal nao mudam.
+CoopCasinoOffscreenIndicators16AY:
+	movem.l	d4/d6-d7/a0,-(sp)
+	moveq	#-1,d6	; X do marcador Sonic, ou -1 se nao existe
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done16AY
+	jsr	(CoopBossArenaLockActive16AU).l
+	tst.b	d0
+	beq.w	.done16AY
+	; Sonic: somente se vivo e totalmente fora do campo utilizavel.
+	btst	#0,($FFFFFF6E).w
+	bne.s	.checkTails16AY
+	lea	(MainCharacter).w,a0
+	bsr.w	CoopCasinoIndicatorPosition16AY
+	tst.b	d0
+	beq.s	.checkTails16AY
+	move.w	d3,d6
+	move.w	d2,d7
+	movea.w	#make_art_tile(ArtTile_ArtNem_HUD,0,1),a3
+	lea	(CoopArenaHUD_SonicFace15J).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+.checkTails16AY:
+	btst	#1,($FFFFFF6E).w
+	bne.w	.done16AY
+	lea	(Sidekick).w,a0
+	bsr.w	CoopCasinoIndicatorPosition16AY
+	tst.b	d0
+	beq.w	.done16AY
+	; Evitar retratos sobrepostos quando estao fora da mesma borda.
+	tst.w	d6
+	bmi.s	.drawTails16AY
+	move.w	d3,d4
+	sub.w	d6,d4
+	bpl.s	.xDistanceReady16AY
+	neg.w	d4
+.xDistanceReady16AY:
+	cmpi.w	#20,d4
+	bhs.s	.drawTails16AY
+	move.w	d2,d4
+	sub.w	d7,d4
+	bpl.s	.yDistanceReady16AY
+	neg.w	d4
+.yDistanceReady16AY:
+	cmpi.w	#20,d4
+	bhs.s	.drawTails16AY
+	addi.w	#20,d2
+	cmpi.w	#spriteScreenPositionY(screen_height-24),d2
+	ble.s	.drawTails16AY
+	subi.w	#40,d2	; perto da borda inferior, deslocar para cima
+.drawTails16AY:
+	movea.w	#make_art_tile($6EE,0,1),a3
+	lea	(CoopArenaHUD_TailsFace15J).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+.done16AY:
+	movem.l	(sp)+,d4/d6-d7/a0
+	rts
+
+; a0 = personagem; saida d0.b=1 se fora do topo/esquerda/direita;
+; d2/d3 = posicao de sprite (inclui bias de hardware 0x80).
+; Mantem os retratos na area visivel e evita cobrir a linha do HUD.
+CoopCasinoIndicatorPosition16AY:
+	move.w	x_pos(a0),d3
+	sub.w	(Camera_X_pos).w,d3
+	move.w	y_pos(a0),d2
+	sub.w	(Camera_Y_pos).w,d2
+	; Priorizar a borda superior quando tambem saiu por uma lateral.
+	cmpi.w	#16,d2
+	blt.s	.top16AY
+	tst.w	d3
+	blt.s	.left16AY
+	cmpi.w	#screen_width,d3
+	bge.s	.right16AY
+	moveq	#0,d0	; dentro da tela ou apenas abaixo: sem icone
+	rts
+.top16AY:
+	subi.w	#8,d3
+	cmpi.w	#8,d3
+	bge.s	.topLeftOK16AY
+	moveq	#8,d3
+.topLeftOK16AY:
+	cmpi.w	#(screen_width-24),d3
+	ble.s	.topRightOK16AY
+	move.w	#(screen_width-24),d3
+.topRightOK16AY:
+	move.w	#56,d2	; abaixo do texto TIME/RINGS
+	bra.s	.finish16AY
+.left16AY:
+	moveq	#8,d3
+	bra.s	.side16AY
+.right16AY:
+	move.w	#(screen_width-24),d3
+.side16AY:
+	subi.w	#8,d2
+	cmpi.w	#64,d2
+	bge.s	.sideTopOK16AY
+	move.w	#64,d2
+.sideTopOK16AY:
+	cmpi.w	#(screen_height-24),d2
+	ble.s	.finish16AY
+	move.w	#(screen_height-24),d2
+.finish16AY:
+	addi.w	#spriteScreenPositionX(0),d3
+	addi.w	#spriteScreenPositionY(0),d2
+	moveq	#1,d0
 	rts
 
 ; TESTE 15M: RINGS amarelo com aneis; com 0 aneis alterna vermelho
