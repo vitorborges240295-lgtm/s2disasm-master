@@ -4960,7 +4960,7 @@ Level_TtlCard: ; move in title cards, stay on them until PLCs have finished
 Level_SkipTtlCard:
 	moveq	#PalID_BGND,d0					; load Sonic's palette to the fade-in buffer
 	bsr.w	PalLoad_ForFade					; (basically useless since Sonic 2 doesn't fade-in into levels)
-	bsr.w	LevelSizeLoad					; load level size and set default level boundaries
+	jsr	(LevelSizeLoad).l				; load level size and set default level boundaries
 	jsrto	JmpTo_DeformBgLayer				; initialize background deformation
 	clr.w	(Vscroll_Factor_FG).w				; draw an extra column at the left side of the screen during level start
 	move.w	#-screen_height,(Vscroll_Factor_P2_FG).w	; repeat for player 2
@@ -10758,6 +10758,13 @@ ObjDA_MapUnc_7CB6:	include	"mappings/sprite/objDA.asm"
 ; ===========================================================================
 ; loc_7D50:
 TwoPlayerResults:
+TwoPlayerResults_Original:
+	; TESTE 13H: bonus aplicado somente na entrada da tela de resultado do ato.
+	; Evita contagem duplicada a cada frame do loop da tela.
+	tst.w	(Results_Screen_2P).w
+	bne.s	.skipCoopBonuses
+	bsr.w	CoopApplyActBonuses
+.skipCoopBonuses:
 	bsr.w	Pal_FadeToBlack
 	move	#$2700,sr
 	move.w	(VDP_Reg1_val).w,d0
@@ -10806,6 +10813,11 @@ TwoPlayerResults:
 	move.w	#make_art_tile(ArtTile_VRAM_Start,0,0),d0
 	bsr.w	EniDec
 	jsr	(a2)	; dynamic call! to Setup2PResults_Act, Setup2PResults_Zone, Setup2PResults_Game, Setup2PResults_SpecialAct, or Setup2PResults_SpecialZone, assuming the pointers in TwoPlayerResultsPointers have not been changed
+	; Nomear os jogadores no resultado do ato, sem alterar outros menus.
+	tst.w	(Results_Screen_2P).w
+	bne.s	.skipCoopNames
+	bsr.w	CoopSetPlayerNames
+.skipCoopNames:
 	lea	(Chunk_Table).l,a1
 	move.l	#vdpComm(tiles_to_bytes(ArtTile_TwoPlayerResults),VRAM,WRITE),d0
 	moveq	#40-1,d1
@@ -10839,7 +10851,8 @@ TwoPlayerResults:
 	clr.l	(Vscroll_Factor).w
 	clr.l	(Vscroll_Factor_P2).w
 	clr.l	(Vscroll_Factor_P2_HInt).w
-	move.b	#ObjID_2PResults,(VSResults_HUD+id).w
+	; TESTE 13C: nao exibir o objeto competitivo "1P/2P WINS"
+	clr.b	(VSResults_HUD+id).w
 	move.b	#VintID_Menu,(Vint_routine).w
 	bsr.w	WaitForVint
 	move.w	(VDP_Reg1_val).w,d0
@@ -10873,11 +10886,8 @@ TwoPlayerResults:
 	moveq	#1,d0
 	move.w	d0,(Two_player_mode).w
 	move.w	d0,(Two_player_mode_copy).w
-	moveq	#0,d0
-	move.l	d0,(Score).w
-	move.l	d0,(Score_2P).w
-	move.l	#5000,(Next_Extra_life_score).w
-	move.l	#5000,(Next_Extra_life_score_2P).w
+	; TESTE 13F: conservar Score/Score_2P e os proximos limites de vida extra
+	; ao avancar do Act 1 para o Act 2. A zeragem do inicio de um novo jogo permanece.
 	rts
 ; ===========================================================================
 +	; Displays results for the zone
@@ -11114,6 +11124,180 @@ Obj21_MapUnc_8146:	include "mappings/sprite/obj21.asm"
 ; ===========================================================================
 
 ; loc_819A:
+; ===========================================================================
+; TESTE 12 - Mensagens de conclusao cooperativa (apenas apresentacao)
+; Este modo e acessado pelo GameModeID_2PResults apenas apos os dois jogadores
+; passarem na placa. A progressao da campanha fica para o proximo teste.
+; ===========================================================================
+CoopActResults:
+	bsr.w	Pal_FadeToBlack
+	move	#$2700,sr
+	move.w	(VDP_Reg1_val).w,d0
+	andi.b	#$BF,d0
+	move.w	d0,(VDP_control_port).l
+	bsr.w	ClearScreen
+	lea	(VDP_control_port).l,a6
+	move.w	#$8004,(a6)	; disable horizontal interrupts
+	move.w	#$8200|(VRAM_Menu_Plane_A_Name_Table/$400),(a6)
+	move.w	#$8400|(VRAM_Menu_Plane_B_Name_Table/$2000),(a6)
+	move.w	#$8700,(a6)
+	move.w	#$8C81,(a6)	; standard/non-interlaced results screen
+	move.w	#$9001,(a6)	; 64x32 plane
+
+	clearRAM Object_Display_Lists,Object_Display_Lists_End
+	clearRAM Object_RAM,Object_RAM_End
+	move.l	#vdpComm(tiles_to_bytes(ArtTile_ArtNem_FontStuff),VRAM,WRITE),(VDP_control_port).l
+	lea	(ArtNem_FontStuff).l,a0
+	bsr.w	NemDec
+	moveq	#PalID_Menu,d0
+	bsr.w	PalLoad_ForFade
+
+	; Upper visual half: Sonic (17 characters centered).
+	move.l	#vdpComm(VRAM_Menu_Plane_A_Name_Table+((5*64+11)*2),VRAM,WRITE),(VDP_control_port).l
+	lea	CoopText_Sonic(pc),a0
+	moveq	#17-1,d1
+	bsr.w	CoopDrawText
+	move.l	#vdpComm(VRAM_Menu_Plane_A_Name_Table+((8*64+17)*2),VRAM,WRITE),(VDP_control_port).l
+	lea	CoopText_Act(pc),a0
+	moveq	#5-1,d1
+	bsr.w	CoopDrawText
+
+	; Lower visual half: Tails.
+	move.l	#vdpComm(VRAM_Menu_Plane_A_Name_Table+((19*64+11)*2),VRAM,WRITE),(VDP_control_port).l
+	lea	CoopText_Tails(pc),a0
+	moveq	#17-1,d1
+	bsr.w	CoopDrawText
+	move.l	#vdpComm(VRAM_Menu_Plane_A_Name_Table+((22*64+17)*2),VRAM,WRITE),(VDP_control_port).l
+	lea	CoopText_Act(pc),a0
+	moveq	#5-1,d1
+	bsr.w	CoopDrawText
+
+	clr.w	(VDP_Command_Buffer).w
+	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	move.b	#VintID_Menu,(Vint_routine).w
+	bsr.w	WaitForVint
+	move.w	(VDP_Reg1_val).w,d0
+	ori.b	#$40,d0
+	move.w	d0,(VDP_control_port).l
+	bsr.w	Pal_FadeFromBlack
+
+.waitStart:
+	move.b	#VintID_Menu,(Vint_routine).w
+	bsr.w	WaitForVint
+	move.b	(Ctrl_1_Press).w,d0
+	or.b	(Ctrl_2_Press).w,d0
+	andi.b	#button_start_mask,d0
+	beq.s	.waitStart
+	; Nesta versao, Start continua levando para o resultado VS original.
+	; A substituicao definitiva e progressao ficam para o proximo teste.
+	bra.w	TwoPlayerResults_Original
+
+CoopDrawText:
+.draw:
+	move.w	(a0)+,(VDP_data_port).l
+	dbf	d1,.draw
+	rts
+
+	charset '0','9',0
+	charset 'A','Z',$E
+CoopText_Sonic:
+	irpc chr,"SONIC GOT THROUGH"
+	if "chr"<>" "
+		dc.w make_art_tile(ArtTile_ArtNem_FontStuff + 'chr'|0,0,0)
+	else
+		dc.w make_art_tile(ArtTile_VRAM_Start,0,0)
+	endif
+	endm
+CoopText_Tails:
+	irpc chr,"TAILS GOT THROUGH"
+	if "chr"<>" "
+		dc.w make_art_tile(ArtTile_ArtNem_FontStuff + 'chr'|0,0,0)
+	else
+		dc.w make_art_tile(ArtTile_VRAM_Start,0,0)
+	endif
+	endm
+CoopText_Act:
+	irpc chr,"ACT 1"
+	if "chr"<>" "
+		dc.w make_art_tile(ArtTile_ArtNem_FontStuff + 'chr'|0,0,0)
+	else
+		dc.w make_art_tile(ArtTile_VRAM_Start,0,0)
+	endif
+	endm
+	charset
+	even
+; ===========================================================================
+
+; ===========================================================================
+; TESTE 13H: bonus de fim de ato no modo cooperativo.
+; Repete a tabela oficial de TIME BONUS do jogo original e RING BONUS=10x aneis.
+; AddPoints e AddPoints2 cuidam dos limites de vida extra de cada personagem.
+; Executada apenas uma vez ao entrar no GameMode_2PResults para o ato.
+; ===========================================================================
+CoopApplyActBonuses:
+	; Sonic: tempo total em segundos
+	moveq	#0,d0
+	move.b	(Timer_minute).w,d0
+	mulu.w	#60,d0
+	moveq	#0,d1
+	move.b	(Timer_second).w,d1
+	add.w	d1,d0
+	bsr.w	CoopTimeBonusFromSeconds
+	moveq	#0,d1
+	move.w	(Ring_count).w,d1
+	mulu.w	#10,d1
+	add.l	d1,d0
+	jsr	(AddPoints).l
+	; Tails: cronometro individual, mesmas regras
+	moveq	#0,d0
+	move.b	(Timer_minute_2P).w,d0
+	mulu.w	#60,d0
+	moveq	#0,d1
+	move.b	(Timer_second_2P).w,d1
+	add.w	d1,d0
+	bsr.w	CoopTimeBonusFromSeconds
+	moveq	#0,d1
+	move.w	(Ring_count_2P).w,d1
+	mulu.w	#10,d1
+	add.l	d1,d0
+	lea	(Sidekick).w,a3	; necessario para AddPoints2 identificar P2
+	jsr	(AddPoints2).l
+	rts
+
+; d0=segundos; retorna d0=bonus de tempo com a tabela vanilla (15 s/faixa)
+CoopTimeBonusFromSeconds:
+	divu.w	#15,d0
+	cmpi.w	#(TimeBonuses_End-TimeBonuses)/2-1,d0
+	bls.s	.inRange
+	move.w	#(TimeBonuses_End-TimeBonuses)/2-1,d0
+.inRange:
+	add.w	d0,d0
+	moveq	#0,d1
+	lea	(TimeBonuses).l,a1
+	move.w	(a1,d0.w),d1
+	move.l	d1,d0
+	rts
+
+; Substitui somente 1P/2P do cabecalho RESULT por SONIC/TAILS.
+; Procura o par de tiles de texto original, preservando a posicao original.
+; FontStuff: numeral 1=$0F, numeral 2=$10, letra P=$27.
+CoopSetPlayerNames:
+	; TESTE 13M: apaga a linha COMPLETA dos cabecalhos.
+	; O '2' original estava fora da area limpa nos testes 13K/13L.
+	; Linha 8 = 8 * 40 tiles * 2 bytes = $280.
+	lea	(Chunk_Table+$280).l,a2
+	bsr.w	CoopClearResultRow
+	; Centraliza SONIC e TAILS sobre as colunas individuais.
+	; SONIC: colunas 18..22, centro na coluna 20.
+	move.w	#$2A4,d2
+	lea	(Text2P_SonicName).l,a1
+	bsr.w	loc_8698
+	; TAILS: colunas 28..32, centro na coluna 30.
+	move.w	#$2B8,d2
+	lea	(Text2P_TailsName).l,a1
+	bsr.w	loc_8698
+	rts
+
 Setup2PResults_Act:
 	move.w	#$1F2,d2
 	moveq	#0,d0
@@ -11123,12 +11307,20 @@ Setup2PResults_Act:
 	move.b	(Current_Act_2P).w,d1
 	addq.b	#1,d1
 	bsr.w	sub_86B0
-	move.w	#$33E,d2
+	; TESTE 13L: alinhar SCORE a direita com TIME/RINGS.
+	; Fonte: os seis digitos de SCORE ocupavam colunas 15-20 e 25-30.
+	; RINGS/TIME terminam nas colunas 21 e 31: deslocar SCORE 1 tile.
+	; Apagar somente a posicao inicial antiga; o ultimo digito agora ocupa
+	; o tile que antes continha o zero fixo do placar competitivo.
+	clr.w	(Chunk_Table+$33E).l
+	clr.w	(Chunk_Table+$352).l
+	move.w	#$340,d2
 	move.l	(Score).w,d1
 	bsr.w	sub_86F6
-	move.w	#$352,d2
+	move.w	#$354,d2
 	move.l	(Score_2P).w,d1
 	bsr.w	sub_86F6
+	; TIME individual
 	move.w	#$3DA,d2
 	moveq	#0,d0
 	move.w	(Timer_minute_word).w,d1
@@ -11157,6 +11349,7 @@ Setup2PResults_Act:
 	mulu.w	#$1B0,d1
 	lsr.l	#8,d1
 	bsr.w	sub_86B0
+	; RING individual
 	move.w	#$486,d2
 	moveq	#0,d0
 	move.w	(Ring_count).w,d1
@@ -11164,56 +11357,75 @@ Setup2PResults_Act:
 	move.w	#$49A,d2
 	move.w	(Ring_count_2P).w,d1
 	bsr.w	sub_86B0
-	move.w	#$526,d2
-	moveq	#0,d0
-	move.w	(Rings_Collected).w,d1
-	bsr.w	sub_86B0
-	move.w	#$53A,d2
-	move.w	(Rings_Collected_2P).w,d1
-	bsr.w	sub_86B0
-	move.w	#$5C6,d2
-	moveq	#0,d0
-	move.w	(Monitors_Broken).w,d1
-	bsr.w	sub_86B0
-	move.w	#$5DA,d2
-	move.w	(Monitors_Broken_2P).w,d1
-	bsr.w	sub_86B0
-	bsr.w	sub_8476
+	; TESTE 13J: exibir RINGS na linha individual, sem afetar os valores.
+	move.w	#$468,d2	; linha 14, coluna 4: rotulo antigo RING
+	lea	(Text2P_Rings).l,a1
+	bsr.w	loc_8698
+	; TESTE 13E: limpar linhas completas antigas para evitar letras soltas e asteriscos.
+	; Chunk_Table usa 40 colunas (80 bytes por linha).
+	lea	(Chunk_Table+$500).l,a2	; linha 16: TOTAL RING competitivo antigo
+	bsr.w	CoopClearResultRow
+	lea	(Chunk_Table+$5A0).l,a2	; linha 18: ITEM BOX antigo
+	bsr.w	CoopClearResultRow
+	lea	(Chunk_Table+$640).l,a2	; linha 20: nova posicao TOTAL RING
+	bsr.w	CoopClearResultRow
+	lea	(Chunk_Table+$6E0).l,a2	; linha 22: TOTAL competitivo antigo
+	bsr.w	CoopClearResultRow
+	; Apagar apenas a antiga coluna de vencedores nas linhas preservadas.
+	move.w	#$2C4,d2
+	lea	(Text2P_Blank).l,a1
+	bsr.w	loc_8698
 	move.w	#$364,d2
-	move.w	#$6000,d0
-	move.l	(Score).w,d1
-	sub.l	(Score_2P).w,d1
-	bsr.w	sub_8652
+	lea	(Text2P_Blank).l,a1
+	bsr.w	loc_8698
 	move.w	#$404,d2
-	move.l	(Timer_2P).w,d1
-	sub.l	(Timer).w,d1
-	bsr.w	sub_8652
+	lea	(Text2P_Blank).l,a1
+	bsr.w	loc_8698
 	move.w	#$4A4,d2
+	lea	(Text2P_Blank).l,a1
+	bsr.w	loc_8698
+	; Colocar TOTAL SCORE e TOTAL RING duas linhas de tiles uma da outra.
+	move.w	#$5A6,d2	; linha 18, coluna 3
+	lea	(Text2P_TotalScore).l,a1
+	bsr.w	loc_8698
+	move.w	#$646,d2	; linha 20, coluna 3
+	lea	(Text2P_TotalRing).l,a1
+	bsr.w	loc_8698
+	; TESTE 13F: TOTAL SCORE = soma integral dos pontos dos dois jogadores.
+	; A rotina original sub_86F6 desenha seis casas decimais corretamente.
+	; A setima casa (milhao) e tratada separadamente para suportar 1.999.998.
+	; Ambas as linhas terminam na mesma coluna (25), alinhadas a direita.
+	move.l	(Score).w,d1
+	add.l	(Score_2P).w,d1
+	cmpi.l	#1000000,d1
+	blo.s	.noMillion
+	subi.l	#1000000,d1
+	move.w	#$11,(Chunk_Table+$5C6).l ; '1' na setima casa, coluna 19
+.noMillion:
+	move.w	#$5C8,d2 ; linha 18, colunas 20-25 (seis casas)
+	bsr.w	sub_86F6
+	; TOTAL RING = soma completa dos aneis, mesmo quando exceder 999.
 	moveq	#0,d1
-	move.w	(Ring_count).w,d1
-	sub.w	(Ring_count_2P).w,d1
-	bsr.w	sub_8652
-	move.w	#$544,d2
-	moveq	#0,d1
-	move.w	(Rings_Collected).w,d1
-	sub.w	(Rings_Collected_2P).w,d1
-	bsr.w	sub_8652
-	move.w	#$5E4,d2
-	moveq	#0,d1
-	move.w	(Monitors_Broken).w,d1
-	sub.w	(Monitors_Broken_2P).w,d1
-	bsr.w	sub_8652
-	move.w	#$706,d2
 	moveq	#0,d0
-	moveq	#0,d1
-	move.b	(a4),d1
-	bsr.w	sub_86B0
-	move.w	#$70E,d2
-	moveq	#0,d1
-	move.b	1(a4),d1
-	bsr.w	sub_86B0
-	move.w	(a4),(SS_Total_Won).w
+	move.w	(Ring_count).w,d1
+	move.w	(Ring_count_2P).w,d0
+	add.l	d0,d1
+	move.w	#$668,d2 ; linha 20, colunas 20-25 (seis casas)
+	bsr.w	sub_86F6
+	; compatibilidade com logica interna
+	bsr.w	sub_8476
+	clr.w	(SS_Total_Won).w
 	rts
+; ===========================================================================
+; Teste 13E: limpa a linha inteira (40 tiles), removendo residuos do mapa ENI.
+CoopClearResultRow:
+	moveq	#0,d0
+	moveq	#40-1,d7
+.loop:
+	move.w	d0,(a2)+
+	dbf	d7,.loop
+	rts
+
 ; ===========================================================================
 ; loc_82FA:
 Setup2PResults_Zone:
@@ -11709,6 +11921,13 @@ Text2P_Tied:		menutxt	"TIED"		; byte_87B4:
 Text2P_1P:		menutxt	" 1P"		; byte_87B9:
 Text2P_2P:		menutxt	" 2P"		; byte_87BD:
 Text2P_Blank:		menutxt	"    "		; byte_87C1:
+Text2P_8Blank:		menutxt	"        "
+Text2P_10Blank:		menutxt	"          "
+Text2P_TotalScore:	menutxt	"TOTAL SCORE"
+Text2P_TotalRing:	menutxt	"TOTAL RINGS"
+Text2P_Rings:		menutxt	"RINGS"
+Text2P_SonicName:	menutxt	"SONIC"
+Text2P_TailsName:	menutxt	"TAILS"
 
 	charset ; reset character set
 
@@ -34768,7 +34987,7 @@ loc_1922C:
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$18,width_pixels(a0)
 	move.b	#4,priority(a0)
-	move.w	#$3C3C,(Loser_Time_Left).w
+	move.w	#$3C3C,(Loser_Time_Left).w	; valor legado mantido para audio da placa; timer desativado no HUD
 
 ; loc_1924C: Obj_0D_sub_2:
 Obj0D_Main:
@@ -34803,7 +35022,7 @@ loc_192A0:
 loc_192BC:
 	tst.w	(Two_player_mode).w
 	beq.w	loc_19350
-	move.w	#$3C3C,(Loser_Time_Left).w
+	move.w	#$3C3C,(Loser_Time_Left).w	; valor legado mantido para audio da placa; timer desativado no HUD
 	move.w	#SndID_Signpost2P,d0	; play different spinning sound
 	jsr	(PlaySound).l
 	bra.s	loc_19350
@@ -34838,7 +35057,7 @@ loc_1932E:
 	move.b	#4,obj0D_finalanim(a0)
 	tst.w	(Two_player_mode).w
 	beq.s	loc_19350
-	move.w	#$3C3C,(Loser_Time_Left).w
+	move.w	#$3C3C,(Loser_Time_Left).w	; valor legado mantido para audio da placa; timer desativado no HUD
 	move.w	#SndID_Signpost2P,d0
 	jsr	(PlaySound).l
 
@@ -87685,7 +87904,7 @@ BuildHUD_P1_Continued:
 	move.w	(Ring_count).w,d7
 	bsr.w	sub_40984
 	bsr.w	BuildHUD_ScoreP1
-	tst.b	(Update_HUD_timer_2P).w
+	bra.s	+	; TESTE 11: nao desenhar contador de 60 s
 	bne.s	+
 	tst.b	(Update_HUD_timer).w
 	beq.s	+
@@ -87863,7 +88082,7 @@ BuildHUD_P2_Continued:
 	move.w	(Ring_count_2P).w,d7
 	bsr.w	sub_40984
 	bsr.w	BuildHUD_ScoreP2
-	tst.b	(Update_HUD_timer).w
+	bra.s	+	; TESTE 11: nao desenhar contador de 60 s
 	bne.s	+
 	tst.b	(Update_HUD_timer_2P).w
 	beq.s	+
@@ -88206,6 +88425,7 @@ loc_40FD6:
 	bsr.w	Hud_Lives2
 
 loc_40FE4:
+	rts	; TESTE 11: desativa o timer de espera 2P (sem TimeOver0)
 	move.b	(Update_HUD_timer).w,d0
 	or.b	(Update_HUD_timer_2P).w,d0
 	beq.s	return_4101A
