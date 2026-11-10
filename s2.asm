@@ -4606,12 +4606,8 @@ TitleScreen_CheckIfChose2P:
 	move.w	#emerald_hill_zone_act_1,(Current_ZoneAndAct).w
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
-	; Com A segurado durante START em 2 PLAYERS, testar perto do chefe.
-	btst	#button_A,(Ctrl_1_Held).w
-	beq.s	.noBossShortcut15G
-	move.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	move.b	#1,(Current_Act_2P).w
-	move.b	#1,($FFFFFF61).w
+	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
+	jsr	(CoopTitleBossShortcuts16AI).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -4784,8 +4780,8 @@ MusicList2: zoneOrderedTable 1,1
 	zoneTableEntry.b MusID_HPZ	; HPZ
 	zoneTableEntry.b MusID_SCZ	; Zone 9
 	zoneTableEntry.b MusID_OOZ	; OOZ
-	zoneTableEntry.b MusID_MCZ_2P	; MCZ
-	zoneTableEntry.b MusID_CNZ_2P	; CNZ
+	zoneTableEntry.b MusID_MCZ	; MCZ (TESTE 16AI: musica original do 1P)
+	zoneTableEntry.b MusID_CNZ	; CNZ (TESTE 16AI: musica original do 1P)
 	zoneTableEntry.b MusID_CPZ	; CPZ
 	zoneTableEntry.b MusID_DEZ	; DEZ
 	zoneTableEntry.b MusID_ARZ	; ARZ
@@ -4800,11 +4796,16 @@ MusicList2: zoneOrderedTable 1,1
 ; ---------------------------------------------------------------------------
 ; loc_3EC4:
 Level:
-	; TESTE 15D: ao carregar um ato DIFERENTE do boss EHZ2,
-	; restaurar o modo de tela dividida cooperativa.
+	; TESTE 16AI: nao limpar a arena compartilhada nos atalhos dos bosses
+	; EHZ2, CNZ2, MCZ2; fora deles o proximo ato volta ao split-screen.
+	; No 1P a flag FF60 e sempre zero, logo nenhuma regra 1P muda.
 	tst.b	($FFFFFF60).w
 	beq.s	.coop_done
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coop_done
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coop_done
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coop_done
 	clr.b	($FFFFFF60).w
 	move.w	#1,(Two_player_mode).w
@@ -5026,6 +5027,7 @@ Level_SkipTtlCard:
 	bsr.w	WaterEffects					; initialize water features
 	bsr.w	InitPlayers					; load Sonic, Tails, and related objects
 	jsr	(CoopArenaRestorePlayers).l	; TESTE 15D: restaurar ambos
+	jsr	(CoopShortcutTailsSlope16AL).l	; ajustar Tails no piso inclinado MCZ2 do atalho
 
 ; Level_ChkWater:
 	move.w	#0,(Ctrl_1_Logical).w				; clear button input states for Sonic
@@ -6243,7 +6245,14 @@ nosignpost macro actid
 SetLevelEndType:
 	move.w	#0,(Level_Has_Signpost).w	; set level type to non-signpost
 	tst.w	(Two_player_mode).w	; is it two-player competitive mode?
-	bne.s	LevelEnd_SetSignpost	; if yes, branch
+	beq.s	.normalEnding16AJ
+	; TESTE 16AJ: nao deixar a placa finalizar o atalho de boss
+	; antes da transicao de duas cameras para a arena cooperativa.
+	cmpi.b	#2,($FFFFFF61).w
+	beq.s	.normalEnding16AJ
+	cmpi.b	#3,($FFFFFF61).w
+	bne.s	LevelEnd_SetSignpost
+.normalEnding16AJ:
 	nosignpost.w emerald_hill_zone_act_2
 	nosignpost.w metropolis_zone_act_3
 	nosignpost.w wing_fortress_zone_act_1
@@ -11042,24 +11051,7 @@ CoopCheckSpecialAfterResults15Y:
 
 ; Reutilizada apos o resultado do Special Stage, com ou sem esmeralda.
 CoopAdvanceAfterResults15Y:
-	clr.b	($FFFFFF6F).w
-	clr.b	($FFFFFF60).w
-	clr.b	($FFFFFF6E).w
-	clr.b	(Last_star_pole_hit).w
-	clr.b	(Last_star_pole_hit_2P).w
-	move.w	#1,(Two_player_mode).w
-	move.w	#1,(Two_player_mode_copy).w
-	tst.b	(Current_Act).w
-	bne.s	.completeZone15Y
-	addq.b	#1,(Current_Act).w	; Act 1 -> Act 2
-	move.b	#1,(Current_Act_2P).w
-	move.b	#GameModeID_Level,(Game_Mode).w
-	rts
-.completeZone15Y:
-	; Act 2 concluido: retornar ao seletor, sem tela competitiva da zona.
-	move.b	#2,(Current_Act_2P).w
-	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
-	rts
+	jmp	(CoopProgression16AH).l
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||||||
 
@@ -20861,18 +20853,48 @@ LevEvents_EHZ2_Index:	offsetTable
 ; FF61 e RAM livre original, FF60 continua reservado para arena em 1P.
 ; ---------------------------------------------------------------------------
 CoopBossShortcutStart:
+	; TESTE 16AJ: novos atalhos permanecem em split-screen ate os
+	; dois jogadores chegarem ao fim do mapa competitivo.
 	tst.b	($FFFFFF61).w
-	beq.s	.done
+	beq.w	.done
+	tst.w	(Two_player_mode).w
+	beq.w	.clearFlag
+	cmpi.b	#2,($FFFFFF61).w
+	beq.s	.cnzShortcut16AJ
+	cmpi.b	#3,($FFFFFF61).w
+	beq.s	.mczShortcut16AJ
+	; EHZ: manter identico o atalho 15G.
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.clearFlag
-	tst.w	(Two_player_mode).w
-	beq.s	.clearFlag
-	move.w	#$27F0,d1	; entrada do chefe, proximo a X=$2770
-	move.w	#$03E9,d0	; altura do checkpoint preexistente
+	move.w	#$27F0,d1
+	move.w	#$03E9,d0
+	bra.s	.setStartAndClear16AJ
+.cnzShortcut16AJ:
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.clearFlag
+	move.w	#$26D0,d1	; camera comeca em $2630, limite 2P=$26A0
+	move.w	#$066D,d0	; TESTE 16AL: piso CNZ2 em Y=$0680 (raio Sonic=$13)
+	move.w	#$2630,d2	; impedir recuar ao mapa anterior
+	bra.s	.setStartAndLock16AJ
+.mczShortcut16AJ:
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.clearFlag
+	move.w	#$20C0,d1	; camera comeca em $2020, limite 2P=$2100
+	move.w	#$0674,d0	; TESTE 16AL: rampa MCZ2 em X=$20C0 tem piso Y=$0687
+	move.w	#$2020,d2
+.setStartAndLock16AJ:
+	move.w	d2,(Camera_Min_X_pos).w
+	move.w	d2,(Camera_Min_X_pos_target).w
+	move.w	d2,(Tails_Min_X_pos).w
+	move.w	d1,(MainCharacter+x_pos).w
+	move.w	d0,(MainCharacter+y_pos).w
+	; Manter FF61 como identificador ate a entrada efetiva na arena.
+	rts
+.setStartAndClear16AJ:
 	move.w	d1,(MainCharacter+x_pos).w
 	move.w	d0,(MainCharacter+y_pos).w
 .clearFlag:
-	clr.b	($FFFFFF61).w	; usar somente no carregamento inicial
+	clr.b	($FFFFFF61).w
 .done:
 	rts
 
@@ -20886,13 +20908,40 @@ CoopArenaEnterFullScreen:
 	move.b	#1,($FFFFFF60).w
 	; TESTE 15Q: bit 0 = Sonic fora da luta, bit 1 = Tails fora.
 	clr.b	($FFFFFF6E).w
-	; TESTE 15G: reunir os dois no mesmo ponto seguro da entrada da arena.
-	; O chefe aparece em X=$29D0: X=$2930 evita nascer em cima dele.
-	; Nao reposiciona durante a luta, apenas ao trocar para tela unica.
-	move.w	#$2930,($FFFFFF62).w	; Sonic X
-	move.w	#$0410,($FFFFFF64).w	; Sonic Y
-	move.w	#$2930,($FFFFFF66).w	; Tails X (igual)
-	move.w	#$0410,($FFFFFF68).w	; Tails Y (igual)
+	; TESTE 16AJ: pontos de transicao distintos por zona. Todos ficam
+	; antes do gatilho original de boss do modo 1P, sem entrar na luta.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.cnzArena16AJ
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.mczArena16AJ
+	; EHZ preservada como no teste 15G.
+	move.w	#$2930,d1
+	move.w	#$0410,d0
+	bra.s	.saveArenaPos16AJ
+.cnzArena16AJ:
+	move.w	#$2840,d1	; camera unica $27A0; gatilho 1P=$27C0
+	move.w	#$066D,d0	; TESTE 16AL: corredor abaixo da parede, piso Y=$0680
+	bra.s	.saveArenaPos16AJ
+.mczArena16AJ:
+	move.w	#$2120,d1	; camera unica $2080; gatilho 1P=$2080
+	move.w	#$066D,d0	; TESTE 16AL: piso plano em X=$2120, Y=$0680
+.saveArenaPos16AJ:
+	move.w	d1,($FFFFFF62).w
+	move.w	d0,($FFFFFF64).w
+	move.w	d1,($FFFFFF66).w
+	; TESTE 16AL: raio de Tails ($0F) e 4px menor que Sonic ($13).
+	; EHZ preserva comportamento antigo; CNZ/MCZ: ambos apoiados no solo.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.tailOnFloor16AL
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.tailOnFloor16AL
+	move.w	d0,($FFFFFF68).w
+	bra.s	.tailDone16AL
+.tailOnFloor16AL:
+	addq.w	#4,d0
+	move.w	d0,($FFFFFF68).w
+.tailDone16AL:
+	clr.b	($FFFFFF61).w	; atalho consumido; evitar reentrada
 	move.w	(Ring_count).w,($FFFFFF6A).w
 	move.w	(Ring_count_2P).w,($FFFFFF6C).w
 	move.l	(Timer).w,($FFFFFF76).w
@@ -20913,10 +20962,36 @@ CoopArenaRestoreCamera:
 	lsr.l	#1,d0
 	subi.w	#$A0,d0
 	move.w	d0,(Camera_X_pos).w
+	; TESTE 16AJ: limitar o recuo logo apos a troca de 2P para 1P.
+	; A rotina normal de eventos reforca o limite na arena do boss.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.lockBossEntry16AJ
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noEntryLock16AJ
+.lockBossEntry16AJ:
+	move.w	d0,(Camera_Min_X_pos).w
+	move.w	d0,(Camera_Min_X_pos_target).w
+	move.w	d0,(Tails_Min_X_pos).w
+.noEntryLock16AJ:
 	move.w	($FFFFFF64).w,d0
 	subi.w	#$70,d0
 	move.w	d0,(Camera_Y_pos).w
 .done:
+	rts
+
+; TESTE 16AL: no atalho MCZ2 em duas cameras, Sonic e Tails
+; comecam a $20 pixels de distancia horizontal em uma rampa.
+; O piso de Sonic em X=$20C0 e $0687, o de Tails em X=$20A0
+; e $0691: Tails precisa de Y proprio para nao cair ao iniciar.
+CoopShortcutTailsSlope16AL:
+	cmpi.b	#3,($FFFFFF61).w
+	bne.s	.done16AL
+	tst.w	(Two_player_mode).w
+	beq.s	.done16AL
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16AL
+	move.w	#$0682,(Sidekick+y_pos).w	; $0691 - raio Tails $0F
+.done16AL:
 	rts
 
 CoopArenaRestorePlayers:
@@ -22064,20 +22139,29 @@ LevEvents_MCZ2_Index: offsetTable
 ; loc_F15C:
 LevEvents_MCZ2_Routine1:
 	tst.w	(Two_player_mode).w
-	bne.s	++
+	beq.s	.singlePlayer16AJ
+	; TESTE 16AJ: somente atalho C+START exige ambas as cameras.
+	cmpi.b	#3,($FFFFFF61).w
+	bne.s	.splitLimit16AJ
+	cmpi.w	#$2060,(Camera_X_pos).w
+	blo.s	.splitLimit16AJ
+	cmpi.w	#$2060,(Camera_X_pos_P2).w
+	blo.s	.splitLimit16AJ
+	jsr	(CoopArenaEnterFullScreen).l
+	rts
+.splitLimit16AJ:
+	move.w	#$2100,(Camera_Max_X_pos).w
+	move.w	#$2100,(Tails_Max_X_pos).w
+	rts
+.singlePlayer16AJ:
 	cmpi.w	#$2080,(Camera_X_pos).w
-	blo.s	+	; rts
+	blo.s	.done16AJ
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
 	move.w	#$5D0,(Camera_Max_Y_pos_target).w
 	move.w	#$5D0,(Tails_Max_Y_pos).w
 	addq.b	#2,(Dynamic_Resize_Routine).w
-+
-	rts
-; ---------------------------------------------------------------------------
-+
-	move.w	#$2100,(Camera_Max_X_pos).w
-	move.w	#$2100,(Tails_Max_X_pos).w
+.done16AJ:
 	rts
 ; ===========================================================================
 ; loc_F196:
@@ -22170,21 +22254,30 @@ LevEvents_CNZ2_Index: offsetTable
 ; loc_F28E:
 LevEvents_CNZ2_Routine1:
 	tst.w	(Two_player_mode).w
-	bne.s	++
+	beq.s	.singlePlayer16AJ
+	; TESTE 16AJ: somente atalho B+START exige ambas as cameras.
+	cmpi.b	#2,($FFFFFF61).w
+	bne.s	.splitLimit16AJ
+	cmpi.w	#$2670,(Camera_X_pos).w
+	blo.s	.splitLimit16AJ
+	cmpi.w	#$2670,(Camera_X_pos_P2).w
+	blo.s	.splitLimit16AJ
+	jsr	(CoopArenaEnterFullScreen).l
+	rts
+.splitLimit16AJ:
+	move.w	#$26A0,(Camera_Max_X_pos).w
+	move.w	#$26A0,(Tails_Max_X_pos).w
+	rts
+.singlePlayer16AJ:
 	cmpi.w	#$27C0,(Camera_X_pos).w
-	blo.s	+	; rts
+	blo.s	.done16AJ
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
 	move.w	#$62E,(Camera_Max_Y_pos_target).w
 	move.w	#$62E,(Tails_Max_Y_pos).w
 	move.b	#$F9,(Level_Layout+$C54).w
 	addq.b	#2,(Dynamic_Resize_Routine).w
-+
-	rts
-; ===========================================================================
-+
-	move.w	#$26A0,(Camera_Max_X_pos).w
-	move.w	#$26A0,(Tails_Max_X_pos).w
+.done16AJ:
 	rts
 ; ===========================================================================
 ; loc_F2CE:
@@ -93667,6 +93760,91 @@ Sound6F:	include "sound/sfx/EF - Large Laser.asm"
 Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 
 	finishBank
+
+CoopTitleBossShortcuts16AI:
+	; TESTE 16AJ: os tres atalhos iniciam em duas cameras.
+	; A+START = EHZ2, B+START = CNZ2, C+START = MCZ2.
+	; Somente ao avancar AMBOS jogadores o modo troca para tela unica.
+	btst	#button_A,(Ctrl_1_Held).w
+	bne.s	.bossEHZ16AI
+	btst	#button_B,(Ctrl_1_Held).w
+	bne.s	.bossCNZ16AI
+	btst	#button_C,(Ctrl_1_Held).w
+	beq.w	.doneBoss16AI
+	move.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Zone_2P).w
+	move.b	#1,(Current_Act_2P).w
+	; TESTE 16AJ: comecar em duas cameras como EHZ, ainda no mapa 2P.
+	; FF61=3 marca o acesso experimental ate ambos chegarem ao gatilho.
+	move.b	#3,($FFFFFF61).w
+	bra.s	.doneBoss16AI
+.bossCNZ16AI:
+	move.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#2,(Current_Zone_2P).w
+	move.b	#1,(Current_Act_2P).w
+	; TESTE 16AJ: usar tela dividida antes de abrir a arena.
+	move.b	#2,($FFFFFF61).w
+	bra.s	.doneBoss16AI
+.bossEHZ16AI:
+	move.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	move.b	#1,($FFFFFF61).w
+.doneBoss16AI:
+	rts
+
+CoopProgression16AH:
+	; TESTE 16AH: campanha 2P em ordem fixa, com ou sem Special Stage:
+	; EHZ1 > EHZ2 > CNZ1 > CNZ2 > MCZ1 > MCZ2.
+	; Esta rotina so e chamada no resultado do ato cooperativo ou
+	; no retorno do Special Stage marcado pelo flag FF6F.
+	clr.b	($FFFFFF6F).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF61).w	; TESTE 16AJ: nao levar atalho ao proximo ato
+	clr.b	($FFFFFF6E).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	move.w	#1,(Two_player_mode).w
+	move.w	#1,(Two_player_mode_copy).w
+	move.w	(Current_ZoneAndAct).w,d0
+	cmpi.w	#emerald_hill_zone_act_1,d0
+	beq.w	.nextEHZ2_16AH
+	cmpi.w	#emerald_hill_zone_act_2,d0
+	beq.w	.nextCNZ1_16AH
+	cmpi.w	#casino_night_zone_act_1,d0
+	beq.w	.nextCNZ2_16AH
+	cmpi.w	#casino_night_zone_act_2,d0
+	beq.w	.nextMCZ1_16AH
+	cmpi.w	#mystic_cave_zone_act_1,d0
+	beq.w	.nextMCZ2_16AH
+	; Mystic Cave Act 2 finaliza a lista provisoria.
+	; Nao reiniciar Score nem Score_2P ao mudar de zona.
+	move.b	#2,(Current_Act_2P).w
+	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
+	rts
+.nextEHZ2_16AH:
+	move.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	bra.s	.startNext16AH
+.nextCNZ1_16AH:
+	move.w	#casino_night_zone_act_1,(Current_ZoneAndAct).w
+	move.b	#2,(Current_Zone_2P).w	; indice do Casino Night no 2P
+	clr.b	(Current_Act_2P).w
+	bra.s	.startNext16AH
+.nextCNZ2_16AH:
+	move.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	bra.s	.startNext16AH
+.nextMCZ1_16AH:
+	move.w	#mystic_cave_zone_act_1,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Zone_2P).w	; indice do Mystic Cave no 2P
+	clr.b	(Current_Act_2P).w
+	bra.s	.startNext16AH
+.nextMCZ2_16AH:
+	move.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+.startNext16AH:
+	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
 
 ; Segunda linha completa no mesmo objeto animado que CHAOS EMERALD.
 ; Mantem alvo original x=centro, evitando oscilacoes/infinite loop.
