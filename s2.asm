@@ -4571,10 +4571,20 @@ TitleScreen_CheckIfChose2P:
 	move.l	d0,(Got_Emeralds_array+4).w
 
 	; COOP TEST 01: start Emerald Hill Act 1 directly in split-screen 2P.
-	; Keep Two_player_mode and Two_player_mode_copy enabled above.
+	; TESTE 15G: reinicia estado da arena e do atalho de desenvolvimento.
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF61).w
+	; Sem A, jogo normal desde Emerald Hill Act 1.
 	move.w	#emerald_hill_zone_act_1,(Current_ZoneAndAct).w
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
+	; Com A segurado durante START em 2 PLAYERS, testar perto do chefe.
+	btst	#button_A,(Ctrl_1_Held).w
+	beq.s	.noBossShortcut15G
+	move.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	move.b	#1,($FFFFFF61).w
+.noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
 	clr.w	(Player_mode).w
@@ -4762,6 +4772,15 @@ MusicList2: zoneOrderedTable 1,1
 ; ---------------------------------------------------------------------------
 ; loc_3EC4:
 Level:
+	; TESTE 15D: ao carregar um ato DIFERENTE do boss EHZ2,
+	; restaurar o modo de tela dividida cooperativa.
+	tst.b	($FFFFFF60).w
+	beq.s	.coop_done
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coop_done
+	clr.b	($FFFFFF60).w
+	move.w	#1,(Two_player_mode).w
+.coop_done:
 	; fading out from previous game mode
 	bset	#GameModeFlag_TitleCard,(Game_Mode).w		; add $80 to screen mode (for pre level sequence)
 
@@ -4931,7 +4950,8 @@ Level_GetBgm:
 Level_PlayBgm:
 	move.b	(a1,d0.w),d0					; get music ID for current level
 	move.w	d0,(Level_Music).w				; store level music
-	bsr.w	PlayMusic					; play music
+	; TESTE 15U: manter a musica do ato durante o cartao EGG BOSS ZONE.
+	bsr.w	PlayMusic
 	move.b	#ObjID_TitleCard,(TitleCard+id).w 		; load title card object
 ; ---------------------------------------------------------------------------
 ; loc_40DA:
@@ -4956,11 +4976,13 @@ Level_TtlCard: ; move in title cards, stay on them until PLCs have finished
 	bsr.w	WaitForVint					; wait until VBlank has finished
 
 	jsr	(Hud_Base).l					; load basic HUD graphics
+	; TESTE 15J: Atlas customizado sera carregado depois do title card.
 
 Level_SkipTtlCard:
 	moveq	#PalID_BGND,d0					; load Sonic's palette to the fade-in buffer
 	bsr.w	PalLoad_ForFade					; (basically useless since Sonic 2 doesn't fade-in into levels)
 	jsr	(LevelSizeLoad).l				; load level size and set default level boundaries
+	jsr	(CoopArenaRestoreCamera).l		; TESTE 15D: camera compartilhada
 	jsrto	JmpTo_DeformBgLayer				; initialize background deformation
 	clr.w	(Vscroll_Factor_FG).w				; draw an extra column at the left side of the screen during level start
 	move.w	#-screen_height,(Vscroll_Factor_P2_FG).w	; repeat for player 2
@@ -4975,6 +4997,7 @@ Level_SkipTtlCard:
 	bsr.w	LoadCollisionIndexes				; set collision index for current zone
 	bsr.w	WaterEffects					; initialize water features
 	bsr.w	InitPlayers					; load Sonic, Tails, and related objects
+	jsr	(CoopArenaRestorePlayers).l	; TESTE 15D: restaurar ambos
 
 ; Level_ChkWater:
 	move.w	#0,(Ctrl_1_Logical).w				; clear button input states for Sonic
@@ -5012,6 +5035,7 @@ Level_ClrHUD:
 	move.b	d0,(Extra_life_flags_2P).w			; and ditto
 ; loc_41E4:
 Level_FromCheckpoint:
+	jsr	(CoopArenaRestoreTimeRings).l	; TESTE 15D: conservar os aneis e cronometros
 	move.b	d0,(Time_Over_flag).w				; clear time over flag
 	move.b	d0,(Time_Over_flag_2P).w			; ditto for player 2
 	move.b	d0,(SlotMachine_Routine).w			; clear CNZ slots routine
@@ -5118,6 +5142,11 @@ Level_Demo:
 
 ; Level_StartGame: loc_435A:
 	bclr	#GameModeFlag_TitleCard,(Game_Mode).w		; subtract $80 from mode to end pre-level stuff
+	; TESTE 15J: instalacao dos 24 tiles fora das name tables apos o titulo.
+	tst.b	($FFFFFF60).w
+	beq.s	.noArenaHudInstall15J
+	jsr	(CoopArenaHudInstall15H).l
+.noArenaHudInstall15J:
 	; enter main loop...
 
 ; ---------------------------------------------------------------------------
@@ -5211,6 +5240,12 @@ Level_FDLoop_NoDim:
 
 ; sub_4450:
 Level_SetPlayerMode:
+	; Arena cooperativa em modo 1P grafico precisa dos dois objetos.
+	tst.b	($FFFFFF60).w
+	beq.s	.normal
+	clr.w	(Player_mode).w
+	rts
+.normal:
 	cmpi.b	#GameModeID_TitleCard|GameModeID_Demo,(Game_Mode).w ; pre-level demo mode?
 	beq.s	+			; if yes, branch
 	tst.w	(Two_player_mode).w	; 2P mode?
@@ -10879,6 +10914,7 @@ TwoPlayerResults_Original:
 	tst.b	(Current_Act).w		; did we just finish act 1?
 	bne.s	+			; if not, branch
 	addq.b	#1,(Current_Act).w	; go to the next act
+	clr.b	($FFFFFF60).w	; TESTE 15D: volta ao split-screen no ato seguinte
 	move.b	#1,(Current_Act_2P).w
 	move.b	#GameModeID_Level,(Game_Mode).w ; => Level (Zone play mode)
 	move.b	#0,(Last_star_pole_hit).w
@@ -15060,6 +15096,8 @@ LevelSize: zoneOrderedTable 2,8	; WrdArr_LvlSize
 	moveq	#0,d0
 	move.w	(a1),d0
 	move.w	d0,(MainCharacter+y_pos).w
+	; Teste 15G: substitui posicao inicial somente no atalho opcional.
+	jsr	(CoopBossShortcutStart).l
 +
 	subi.w	#$A0,d1
 	bcc.s	+
@@ -15404,7 +15442,14 @@ DeformBgLayer:
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
 +
+	; TESTE 15E: camera da arena acompanha o centro dos 2 jogadores.
+	tst.b	($FFFFFF60).w
+	beq.s	.normalCamera15E
+	bsr.w	CoopArenaScrollHoriz
+	bra.s	.cameraFinished15E
+.normalCamera15E:
 	bsr.w	ScrollHoriz
+.cameraFinished15E:
 	lea	(Horiz_block_crossed_flag).w,a2
 	bsr.w	SetHorizScrollFlags
 	lea	(Camera_Y_pos).w,a1
@@ -15415,6 +15460,13 @@ DeformBgLayer:
 	bne.s	+
 	move.w	(Camera_Y_pos_bias_P2).w,d3
 +
+	; TESTE 15Q: camera vertical acompanha Tails se Sonic estiver fora.
+	tst.b	($FFFFFF60).w
+	beq.s	.coopVertReady15Q
+	btst	#0,($FFFFFF6E).w
+	beq.s	.coopVertReady15Q
+	lea	(Sidekick).w,a0
+.coopVertReady15Q:
 	bsr.w	ScrollVerti
 	lea	(Verti_block_crossed_flag).w,a2
 	bsr.w	SetVertiScrollFlags
@@ -20677,40 +20729,228 @@ LevEvents_EHZ2_Index:	offsetTable
 	offsetTableEntry.w LevEvents_EHZ2_Routine4	; 6
 ; ===========================================================================
 ; loc_E676:
-LevEvents_EHZ2_Routine1:
+; ---------------------------------------------------------------------------
+; TESTE 15G - Atalho opcional de desenvolvimento (apenas EHZ Act 2).
+; Usa o ponto proximo ao checkpoint existente da fase, mas sem aciona-lo.
+; d0=Y, d1=X; chamado antes de inicializar as duas cameras.
+; FF61 e RAM livre original, FF60 continua reservado para arena em 1P.
+; ---------------------------------------------------------------------------
+CoopBossShortcutStart:
+	tst.b	($FFFFFF61).w
+	beq.s	.done
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.clearFlag
 	tst.w	(Two_player_mode).w
-	bne.s	++
+	beq.s	.clearFlag
+	move.w	#$27F0,d1	; entrada do chefe, proximo a X=$2770
+	move.w	#$03E9,d0	; altura do checkpoint preexistente
+	move.w	d1,(MainCharacter+x_pos).w
+	move.w	d0,(MainCharacter+y_pos).w
+.clearFlag:
+	clr.b	($FFFFFF61).w	; usar somente no carregamento inicial
+.done:
+	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 15D - Transicao experimental para tela unica no boss EHZ Act 2.
+; Conserva o modo cooperativo em Two_player_mode_copy e marca FF60=1.
+; Posicoes, aneis e tempos sao guardados em RAM livre FF60/FF76.
+; Recarrega o ato em modo 1P para recriar VRAM, planos e sprites corretamente.
+; ---------------------------------------------------------------------------
+CoopArenaEnterFullScreen:
+	move.b	#1,($FFFFFF60).w
+	; TESTE 15Q: bit 0 = Sonic fora da luta, bit 1 = Tails fora.
+	clr.b	($FFFFFF6E).w
+	; TESTE 15G: reunir os dois no mesmo ponto seguro da entrada da arena.
+	; O chefe aparece em X=$29D0: X=$2930 evita nascer em cima dele.
+	; Nao reposiciona durante a luta, apenas ao trocar para tela unica.
+	move.w	#$2930,($FFFFFF62).w	; Sonic X
+	move.w	#$0410,($FFFFFF64).w	; Sonic Y
+	move.w	#$2930,($FFFFFF66).w	; Tails X (igual)
+	move.w	#$0410,($FFFFFF68).w	; Tails Y (igual)
+	move.w	(Ring_count).w,($FFFFFF6A).w
+	move.w	(Ring_count_2P).w,($FFFFFF6C).w
+	move.l	(Timer).w,($FFFFFF76).w
+	move.l	(Timer_2P).w,($FFFFFF7A).w
+	clr.w	(Two_player_mode).w
+	move.w	#1,(Level_Inactive_flag).w
+	rts
+
+CoopArenaRestoreCamera:
+	tst.b	($FFFFFF60).w
+	beq.s	.done
+	; Camera alinhada com o ponto medio horizontal dos dois jogadores.
+	moveq	#0,d0
+	moveq	#0,d1
+	move.w	($FFFFFF62).w,d0
+	move.w	($FFFFFF66).w,d1
+	add.l	d1,d0
+	lsr.l	#1,d0
+	subi.w	#$A0,d0
+	move.w	d0,(Camera_X_pos).w
+	move.w	($FFFFFF64).w,d0
+	subi.w	#$70,d0
+	move.w	d0,(Camera_Y_pos).w
+.done:
+	rts
+
+CoopArenaRestorePlayers:
+	tst.b	($FFFFFF60).w
+	beq.s	.done
+	; O boss e os dois personagens sao reinicializados nesta recarga.
+	clr.b	($FFFFFF6E).w
+	move.w	($FFFFFF62).w,(MainCharacter+x_pos).w
+	move.w	($FFFFFF64).w,(MainCharacter+y_pos).w
+	move.w	($FFFFFF66).w,(Sidekick+x_pos).w
+	move.w	($FFFFFF68).w,(Sidekick+y_pos).w
+	; TESTE 15H: os respawns individuais usam a propria arena, nao o inicio do ato.
+	move.w	($FFFFFF62).w,(Saved_x_pos).w
+	move.w	($FFFFFF64).w,(Saved_y_pos).w
+	move.w	($FFFFFF66).w,(Saved_x_pos_2P).w
+	move.w	($FFFFFF68).w,(Saved_y_pos_2P).w
+	; TESTE 15F: normalizar os tiles salvos em 2P para o formato 1P.
+	; Quando existe checkpoint, Obj01_Init NAO reatribui art_tile.
+	; Saved_art_tile ainda conteria indice dividido por 2, proprio do 2P,
+	; e a recarga desenharia Sonic usando tiles de outra area da VRAM.
+	move.w	#make_art_tile(ArtTile_ArtUnc_Sonic,0,0),(MainCharacter+art_tile).w
+	move.w	#make_art_tile(ArtTile_ArtUnc_Sonic,0,0),(Saved_art_tile).w
+	move.w	#make_art_tile(ArtTile_ArtUnc_Tails,0,0),(Sidekick+art_tile).w
+	move.w	#make_art_tile(ArtTile_ArtUnc_Tails,0,0),(Saved_art_tile_2P).w
+	; Recarregar as DPLCs com as referencias graficas de tela unica.
+	move.b	#-1,(Sonic_LastLoadedDPLC).w
+	move.b	#-1,(Tails_LastLoadedDPLC).w
+	move.b	#-1,(TailsTails_LastLoadedDPLC).w
+.done:
+	rts
+
+; Shared camera; called with a1=Camera_X_pos, a2=Camera_Boundaries,
+; a4=Camera_X_pos_diff. Do not touch the split-screen scroll routine.
+CoopArenaScrollHoriz:
+	moveq	#0,d0
+	moveq	#0,d1
+	move.w	(MainCharacter+x_pos).w,d0
+	move.w	(Sidekick+x_pos).w,d1
+	; TESTE 15Q: seguir somente o sobrevivente quando o parceiro morrer.
+	btst	#0,($FFFFFF6E).w
+	beq.s	.sonicAlive15Q
+	move.w	d1,d0		; Sonic morreu: centro em Tails
+.sonicAlive15Q:
+	btst	#1,($FFFFFF6E).w
+	beq.s	.tailsAlive15Q
+	move.w	d0,d1		; Tails morreu: centro em Sonic
+.tailsAlive15Q:
+	add.l	d1,d0
+	lsr.l	#1,d0
+	subi.w	#(screen_width/2),d0
+	cmp.w	Camera_Min_X_pos-Camera_Boundaries(a2),d0
+	bge.s	.minOK
+	move.w	Camera_Min_X_pos-Camera_Boundaries(a2),d0
+.minOK:
+	cmp.w	Camera_Max_X_pos-Camera_Boundaries(a2),d0
+	ble.s	.maxOK
+	move.w	Camera_Max_X_pos-Camera_Boundaries(a2),d0
+.maxOK:
+	sub.w	(a1),d0
+	cmpi.w	#16,d0
+	ble.s	.checkLeft
+	moveq	#16,d0
+.checkLeft:
+	cmpi.w	#-16,d0
+	bge.s	.store
+	moveq	#-16,d0
+.store:
+	add.w	d0,(a1)
+	lsl.w	#8,d0
+	move.w	d0,(a4)
+	rts
+
+CoopArenaRestoreTimeRings:
+	tst.b	($FFFFFF60).w
+	beq.s	.done
+	move.w	($FFFFFF6A).w,(Ring_count).w
+	move.w	($FFFFFF6C).w,(Ring_count_2P).w
+	move.l	($FFFFFF76).w,(Timer).w
+	move.l	($FFFFFF7A).w,(Timer_2P).w
+.done:
+	moveq	#0,d0
+	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 15A - Primeira integracao do boss EHZ2 com duas cameras cooperativas.
+; Nada acontece ate AMBAS as cameras alcancarem os pontos originais.
+; Nao altera as outras zonas, o HUD, nem o calculo dos scores.
+; ---------------------------------------------------------------------------
+; ---------------------------------------------------------------------------
+; TESTE 15Q - Ambos morreram mas ainda possuem vidas.
+; A propria rotina Level recarrega a arena (FF60 continua 1), cria o boss
+; com a vida cheia, restaura Sonic/Tails em FF62-68, e preserva os scores.
+; Cada um perdeu uma vida na propria rotina de morte, sem perda dupla.
+; Anéis e tempo da tentativa anterior nao sao restaurados.
+; ---------------------------------------------------------------------------
+CoopArenaRestartBoth15Q:
+	clr.w	($FFFFFF6A).w	; anéis Sonic ao recomecar
+	clr.w	($FFFFFF6C).w	; anéis Tails ao recomecar
+	clr.l	($FFFFFF76).w	; tempo da nova tentativa
+	clr.l	($FFFFFF7A).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	move.w	#1,(Level_Inactive_flag).w
+	rts
+
+LevEvents_EHZ2_Routine1:
 	cmpi.w	#$2780,(Camera_X_pos).w
-	blo.s	+	; rts
+	blo.s	.wait
+	; No modo 2P exigir que Tails tambem alcance a entrada da arena.
+	tst.w	(Two_player_mode).w
+	beq.s	.bothReady
+	cmpi.w	#$2780,(Camera_X_pos_P2).w
+	blo.s	.wait
+.bothReady:
+	; TESTE 15D: converte para uma tela via recarga do ato em modo 1P.
+	; FF60=1 guarda o estado da arena ate mudar de ato.
+	tst.w	(Two_player_mode).w
+	beq.s	.normal
+	jsr	(CoopArenaEnterFullScreen).l
+	rts
+.normal:
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
-	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
+	; Nao prender Tails na posicao de Sonic: manter cameras independentes.
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
 	move.w	#$390,(Camera_Max_Y_pos_target).w
 	move.w	#$390,(Tails_Max_Y_pos).w
-	addq.b	#2,(Dynamic_Resize_Routine).w ; => LevEvents_EHZ2_Routine2
-+
-	rts
-; ---------------------------------------------------------------------------
-+
-	move.w	#$2920,(Camera_Max_X_pos).w
-	move.w	#$2920,(Tails_Max_X_pos).w
+	addq.b	#2,(Dynamic_Resize_Routine).w
+.wait:
 	rts
 ; ===========================================================================
 ; loc_E6B0:
 LevEvents_EHZ2_Routine2:
 	cmpi.w	#$28F0,(Camera_X_pos).w
-	blo.s	+	; rts
+	blo.s	.wait
+	tst.w	(Two_player_mode).w
+	beq.s	.bothReady
+	cmpi.w	#$28F0,(Camera_X_pos_P2).w
+	blo.s	.wait
+.bothReady:
 	move.w	#$28F0,(Camera_Min_X_pos).w
 	move.w	#$2940,(Camera_Max_X_pos).w
 	move.w	#$28F0,(Tails_Min_X_pos).w
 	move.w	#$2940,(Tails_Max_X_pos).w
-	addq.b	#2,(Dynamic_Resize_Routine).w ; => LevEvents_EHZ2_Routine3
+	addq.b	#2,(Dynamic_Resize_Routine).w
+	; TESTE 15U: retomar transicao de musica original da Emerald Hill
+	; para o tema do chefe quando os jogadores chegam a arena.
 	move.w	#MusID_FadeOut,d0
 	jsrto	JmpTo3_PlayMusic
 	clr.b	(Boss_spawn_delay).w
 	move.b	#2,(Current_Boss_ID).w
+	; TESTE 15C: em 2P a arte original do boss escreve em $8000,
+	; endereco reservado para o plano B (cenario). Usar PLC relocada.
 	moveq	#PLCID_EhzBoss,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.normalBossPLC
+	moveq	#67,d0		; PlrList_EhzBoss_Coop
+.normalBossPLC:
 	jsrto	JmpTo2_LoadPLC
-+
+.wait:
 	rts
 ; ===========================================================================
 ; loc_E6EE:
@@ -20732,18 +20972,21 @@ LevEvents_EHZ2_Routine3:
 	move.w	#$426,y_pos(a1)
 +
 	addq.b	#2,(Dynamic_Resize_Routine).w ; => LevEvents_EHZ2_Routine4
+	; TESTE 15U: musica do Eggman quando o chefe de fato aparece.
 	move.w	#MusID_Boss,d0
 	jsrto	JmpTo3_PlayMusic
-+
 	rts
 ; ===========================================================================
 ; loc_E738:
 LevEvents_EHZ2_Routine4:
 	tst.b	(Boss_defeated_flag).w
 	beq.s	+
+	; TESTE 15B: abrir a saida apos a derrota do chefe.
+	; O boss expande Camera_Max_X_pos ate $2AB0 progressivamente.
+	; Manter o limite esquerdo independente para cada camera.
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
-	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
 +
 	rts
 
@@ -25346,7 +25589,10 @@ CollectRing_Tails:
 	addq.w	#1,(Ring_count_2P).w		; add 1 to the ring count
 +
 	tst.w	(Two_player_mode).w		; are we in a 2P game?
-	beq.s	CollectRing_1P			; if not, branch
+	bne.s	.collect2P15H
+	tst.b	($FFFFFF60).w		; full-screen cooperative boss arena?
+	beq.w	CollectRing_1P
+.collect2P15H:
 
 ; CollectRing_2P:
 	ori.b	#1,(Update_HUD_rings_2P).w	; set flag to update the ring counter in the second player's HUD
@@ -27634,6 +27880,14 @@ Obj34_Init:
 	lea	next_object(a1),a1 ; a1=object
 	dbf	d1,-
 
+	; TESTE 15U: somente no cartao da arena, retirar o numero do ato
+	; e posicionar BOSS / ZONE no centro da regiao azul.
+	tst.b	($FFFFFF60).w
+	beq.s	.normalTitle15U
+	clr.b	(TitleCard_ActNumber+id).w
+	move.w	#spriteScreenPositionXCentered(48),(TitleCard_ZoneName+titlecard_x_target).w
+	move.w	#spriteScreenPositionXCentered(18),(TitleCard_Zone+titlecard_x_target).w
+.normalTitle15U:
 	move.w	#$26,(TitleCard_Bottom+titlecard_location).w
 	clr.w	(Vscroll_Factor_FG).w
 	move.w	#-screen_height,(Vscroll_Factor_P2_FG).w
@@ -27751,7 +28005,14 @@ Obj34_LeftPartIn:	; the red part on the left, coming in
 ; loc_13DDC:
 Obj34_ZoneName:		; the name of the zone, coming in
 	jsr	Obj34_Wait(pc)
+	; TESTE 15U: frame 23 = BOSS (na recarga da arena).
+	tst.b	($FFFFFF60).w
+	beq.s	.normalName15U
+	move.b	#23,mapping_frame(a0)
+	bra.s	.nameReady15U
+.normalName15U:
 	move.b	(Current_Zone).w,mapping_frame(a0)
+.nameReady15U:
 	bra.s	Obj34_MoveTowardsTargetPosition
 ; ===========================================================================
 ; loc_13DE8:
@@ -27789,6 +28050,23 @@ Obj34_MoveTowardsTargetPosition:
 	neg.w	d0
 +
 	sub.w	d0,x_pixel(a0)
+	; TESTE 15V: nas apresentacoes da arena cooperativa, o titulo
+	; BOSS / ZONE pode ter um alvo fora da grade de 16 pixels.
+	; Encerrar a aproximacao ao cruzar o destino evita oscilacao.
+	tst.b	($FFFFFF60).w
+	beq.s	.noArenaClamp15V
+	move.w	x_pixel(a0),d1
+	tst.w	d0
+	bmi.s	.movingRight15V
+	cmp.w	titlecard_x_target(a0),d1
+	bge.s	.noArenaClamp15V
+	bra.s	.snapToTarget15V
+.movingRight15V:
+	cmp.w	titlecard_x_target(a0),d1
+	ble.s	.noArenaClamp15V
+.snapToTarget15V:
+	move.w	titlecard_x_target(a0),x_pixel(a0)
+.noArenaClamp15V:
 	; If target lies very far off-screen, then don't bother trying to display it.
 	; This is because the sprite coordinates are prone to overflow and underflow.
 	cmpi.w	#$200,x_pixel(a0)
@@ -27908,6 +28186,21 @@ Obj34_WaitAndGoAway:
 	neg.w	d0
 +
 	sub.w	d0,x_pixel(a0)
+	; TESTE 15V: na arena, concluir a saida quando as letras
+	; alcancarem OU ultrapassarem sua posicao de origem.
+	; A comparacao exata original gerava um pingue-pongue de 32px.
+	tst.b	($FFFFFF60).w
+	beq.s	.noArenaExitClamp15V
+	move.w	x_pixel(a0),d1
+	tst.w	d0
+	bmi.s	.exitMovingRight15V
+	cmp.w	titlecard_x_source(a0),d1
+	bls.w	Obj34_LoadStandardWaterAndAnimalArt
+	bra.s	.noArenaExitClamp15V
+.exitMovingRight15V:
+	cmp.w	titlecard_x_source(a0),d1
+	bhs.w	Obj34_LoadStandardWaterAndAnimalArt
+.noArenaExitClamp15V:
 	; If target lies very far off-screen, then don't bother trying to display it.
 	; This is because the sprite coordinates are prone to overflow and underflow.
 	cmpi.w	#$200,x_pixel(a0)
@@ -28871,8 +29164,19 @@ MapUnc_TitleCards:	mappingsTable
 	mappingsTableEntry.w TC_No3		; Act number 3
 	mappingsTableEntry.w TC_STH		; "SONIC THE HEDGEHOG" text
 	mappingsTableEntry.w TC_RedStripes	; Red stripes
+	mappingsTableEntry.w TC_EGGBOSS	; TESTE 15U: frame 23, BOSS
 
 ; word_147E8:
+; TESTE 15U: E e O ja existem no atlas principal ($580 e $588).
+; titleLetters "BOSS" carrega somente B=$5DE e S=$5E2; O ja existe em $588.
+; Quatro caracteres visiveis, sem numero de ato.
+TC_EGGBOSS:	spriteHeader	; BOSS - tiles exclusivos carregados na ordem B, S
+	spritePiece	-$20,0,2,2,$5DE,0,0,0,1	; B (primeiro caractere carregado)
+	spritePiece	-$10,0,2,2,$588,0,0,0,1	; O (ja presente na arte base)
+	spritePiece	0,0,2,2,$5E2,0,0,0,1	; S (segundo caractere carregado)
+	spritePiece	$10,0,2,2,$5E2,0,0,0,1	; S (reutiliza o mesmo tile)
+TC_EGGBOSS_End
+
 TC_EHZ:		spriteHeader	; EMERALD HILL
 	spritePiece	-$3D, 0, 2, 2, $580, 0, 0, 0, 1	; E
 	spritePiece	-$30, 0, 3, 2, $5DE, 0, 0, 0, 1	; M
@@ -29510,6 +29814,11 @@ LoadTitleCard:
 	move.b	Off_TitleCardLetters(pc,d0.w),d0
 	lea	TitleCardLetters(pc),a0
 	lea	(a0,d0.w),a0
+	; TESTE 15U: carregar G, B e S no cartao da arena.
+	tst.b	($FFFFFF60).w
+	beq.s	.normalLetters15U
+	lea	TitleCardLetters_EGGBOSS(pc),a0
+.normalLetters15U:
 	move.l	#vdpComm(tiles_to_bytes(ArtTile_LevelName),VRAM,WRITE),d0
 
 loc_157EC:
@@ -29601,6 +29910,8 @@ TitleCardLetters_WFZ:
 	titleLetters	"WING FORTRESS"
 TitleCardLetters_DEZ:
 	titleLetters	"DEATH EGG"
+TitleCardLetters_EGGBOSS:
+	titleLetters	"BOSS"
 
  charset ; revert character set
 
@@ -30109,8 +30420,15 @@ RunObjects:
 	bne.s	RunObject ; if in 2 player competition mode, branch to RunObject
 
 	cmpi.b	#6,(MainCharacter+routine).w
-	bhs.s	RunObjectsWhenPlayerIsDead ; if dead, branch
-	; continue straight to RunObject
+	blo.s	RunObject	; Sonic ainda esta vivo: atualizar objetos normalmente
+	; TESTE 15S: na arena de tela unica, manter Eggman e os objetos
+	; dinamicos ativos enquanto Tails estiver vivo. No 1P original,
+	; a morte de Sonic pausa tudo, inclusive o chefe.
+	tst.b	($FFFFFF60).w
+	beq.s	RunObjectsWhenPlayerIsDead
+	cmpi.b	#6,(Sidekick+routine).w
+	blo.s	RunObject	; Sonic morto e Tails vivo: continuar a batalha
+	bra.s	RunObjectsWhenPlayerIsDead
 ; ---------------------------------------------------------------------------
 
 ; -------------------------------------------------------------------------------
@@ -34991,6 +35309,15 @@ loc_1922C:
 
 ; loc_1924C: Obj_0D_sub_2:
 Obj0D_Main:
+	; TESTE 15A: placa do EHZ Act 2 so encerra depois de derrotar o chefe.
+	; Nos outros atos a placa continua com o comportamento anterior.
+	tst.w	(Two_player_mode).w
+	beq.s	.coopSignpostAllowed
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.coopSignpostAllowed
+	tst.b	(Boss_defeated_flag).w
+	beq.w	loc_19350
+.coopSignpostAllowed:
 	tst.b	(Update_HUD_timer).w
 	beq.w	loc_192D6
 	lea	(MainCharacter).w,a1 ; a1=character
@@ -38604,7 +38931,21 @@ CheckGameOver:
 	move.w	#60,restart_countdown(a0)
 	addq.b	#1,(Update_HUD_lives).w	; update lives counter
 	subq.b	#1,(Life_count).w	; subtract 1 from number of lives
-	bne.s	Obj01_ResetLevel	; if it's not a game over, branch
+	beq.s	.coopGameOverSonic15Q
+	; TESTE 15Q: na arena, o Sonic fica fora ate o fim da tentativa.
+	tst.b	($FFFFFF60).w
+	beq.w	Obj01_ResetLevel
+	bset	#0,($FFFFFF6E).w
+	clr.w	restart_countdown(a0)
+	clr.w	(Ring_count).w	; o personagem morto termina com zero aneis
+	move.b	#1,(Update_HUD_rings).w
+	clr.b	(Scroll_lock).w	; camera continua seguindo Tails
+	cmpi.b	#3,($FFFFFF6E).w
+	bne.s	.coopOnlyOneDeadSonic15Q
+	jsr	(CoopArenaRestartBoth15Q).l
+.coopOnlyOneDeadSonic15Q:
+	rts
+.coopGameOverSonic15Q:
 	move.w	#0,restart_countdown(a0)
 	move.b	#ObjID_GameOver,(GameOver_GameText+id).w ; load Obj39 (game over text)
 	move.b	#ObjID_GameOver,(GameOver_OverText+id).w ; load Obj39 (game over text)
@@ -38640,7 +38981,10 @@ Obj01_ResetLevel:
 ; ---------------------------------------------------------------------------
 Obj01_ResetLevel_Part2:
 	tst.w	(Two_player_mode).w
+	bne.s	.coopRespawn15H
+	tst.b	($FFFFFF60).w
 	beq.s	return_1B31A
+.coopRespawn15H:
 	move.b	#0,(Scroll_lock).w
 	move.b	#$A,routine(a0)	; => Obj01_Respawning
 	move.w	(Saved_x_pos).w,x_pos(a0)
@@ -39288,6 +39632,9 @@ Obj02_Control_Joypad2:
 	move.w	(Ctrl_2).w,(Ctrl_2_Logical).w
 +
 	tst.w	(Two_player_mode).w
+	bne.s	Obj02_Control_Part2
+	; TESTE 15D: continuar lendo controle 2 na arena de tela unica.
+	tst.b	($FFFFFF60).w
 	bne.s	Obj02_Control_Part2
 	bsr.w	TailsCPU_Control
 ; loc_1B9EA:
@@ -40579,6 +40926,15 @@ return_1C558:
 
 ; loc_1C55A:
 Tails_LevelBound:
+	; TESTE 15P: na arena em tela unica, Tails deve obedecer aos mesmos
+	; limites horizontais de Sonic. Camera_X_pos_P2 nao acompanha a
+	; camera compartilhada, portanto Tails_Min_X_pos podia ficar antigo.
+	; A flag FF60 fica ativa somente durante a arena cooperativa.
+	tst.b	($FFFFFF60).w
+	beq.s	.normalBoundary
+	move.w	(Camera_Min_X_pos).w,(Tails_Min_X_pos).w
+	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+.normalBoundary:
 	move.l	x_pos(a0),d1
 	move.w	x_vel(a0),d0
 	ext.l	d0
@@ -41473,13 +41829,31 @@ Obj02_CheckGameOver:
 	move.b	#2,routine(a0)
 	tst.w	(Two_player_mode).w
 	bne.s	Obj02_CheckGameOver_2Pmode
+	tst.b	($FFFFFF60).w
+	bne.s	Obj02_CheckGameOver_2Pmode
 	bra.w	TailsCPU_Despawn
 ; ---------------------------------------------------------------------------
 ; loc_1CCA2:
 Obj02_CheckGameOver_2Pmode:
 	addq.b	#1,(Update_HUD_lives_2P).w
 	subq.b	#1,(Life_count_2P).w
-	bne.s	Obj02_ResetLevel
+	beq.s	.coopGameOverTails15Q
+	; TESTE 15Q: Tails so volta se a dupla inteira precisar reiniciar.
+	tst.b	($FFFFFF60).w
+	beq.w	Obj02_ResetLevel
+	bset	#1,($FFFFFF6E).w
+	move.b	#8,routine(a0)	; Obj02_Gone, sem respawn
+	clr.w	restart_countdown(a0)
+	clr.w	(Ring_count_2P).w
+	move.b	#1,(Update_HUD_rings_2P).w
+	clr.b	(Scroll_lock_P2).w
+	clr.b	(Tails_Tails+id).w	; evita cauda fantasma
+	cmpi.b	#3,($FFFFFF6E).w
+	bne.s	.coopOnlyOneDeadTails15Q
+	jsr	(CoopArenaRestartBoth15Q).l
+.coopOnlyOneDeadTails15Q:
+	rts
+.coopGameOverTails15Q:
 	move.w	#0,restart_countdown(a0)
 	move.b	#ObjID_GameOver,(GameOver_GameText+id).w ; load Obj39
 	move.b	#ObjID_GameOver,(GameOver_OverText+id).w ; load Obj39
@@ -61637,6 +62011,15 @@ Obj58_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj58_MapUnc_2D50A,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_FieryExplosion,0,1),art_tile(a0)
+	; TESTE15C: a explosao do chefe EHZ usa $C280 no modo cooperativo.
+	tst.w	(Two_player_mode).w
+	beq.s	.unchangedExplosion
+	tst.b	(Current_Zone).w
+	bne.s	.unchangedExplosion
+	cmpi.b	#1,(Current_Act).w
+	bne.s	.unchangedExplosion
+	move.w	#make_art_tile($614,0,1),art_tile(a0)
+.unchangedExplosion:
 	jsrto	JmpTo59_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#0,priority(a0)
@@ -63731,6 +64114,10 @@ Obj56_Init:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2FA58,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,0,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_ehz_4
+	move.w	#make_art_tile($580,0,0),art_tile(a1)
+.bossTileOriginal_ehz_4:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$30,width_pixels(a1)
@@ -63751,6 +64138,10 @@ Obj56_Init:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2F970,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_chop_1
+	move.w	#make_art_tile($600,1,0),art_tile(a1)
+.bossTileOriginal_chop_1:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$40,width_pixels(a1)
@@ -63771,6 +64162,10 @@ loc_2F098:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2FA58,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_ehz_3
+	move.w	#make_art_tile($580,1,0),art_tile(a1)
+.bossTileOriginal_ehz_3:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$10,width_pixels(a1)
@@ -63794,6 +64189,10 @@ loc_2F098:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2FA58,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_ehz_2
+	move.w	#make_art_tile($580,1,0),art_tile(a1)
+.bossTileOriginal_ehz_2:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$10,width_pixels(a1)
@@ -63817,6 +64216,10 @@ loc_2F098:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2FA58,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_ehz_1
+	move.w	#make_art_tile($580,1,0),art_tile(a1)
+.bossTileOriginal_ehz_1:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$10,width_pixels(a1)
@@ -63840,6 +64243,10 @@ loc_2F098:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2FA58,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_ehz_0
+	move.w	#make_art_tile($580,1,0),art_tile(a1)
+.bossTileOriginal_ehz_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$20,width_pixels(a1)
@@ -63988,6 +64395,10 @@ loc_2F3A2:	; Obj56_VehicleMain_SubA_0:
 	move.l	a0,objoff_34(a1)	; linked to main object
 	move.l	#Obj56_MapUnc_2F970,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.bossTileOriginal_chop_0
+	move.w	#make_art_tile($600,1,0),art_tile(a1)
+.bossTileOriginal_chop_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$20,width_pixels(a1)
@@ -64099,7 +64510,14 @@ return_2F4EC:
 
 loc_2F4EE:	; boss defeated
 	moveq	#100,d0
-	jsrto	JmpTo3_AddPoints	; add 1000 points, reward for defeating boss
+	jsrto	JmpTo3_AddPoints	; 1000 pontos para Sonic
+	; TESTE 15H: o chefe so e derrotado uma vez; Tails recebe o mesmo bonus.
+	tst.b	($FFFFFF60).w
+	beq.s	.bossBonusDone15H
+	moveq	#100,d0
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+.bossBonusDone15H:
 	move.b	#6,routine_secondary(a0)
 	move.w	#0,x_vel(a0)
 	move.w	#-$180,y_vel(a0)
@@ -85457,6 +85875,18 @@ loc_3F406:
 	lea	next_object(a1),a1 ; a1=object
 	dbf	d0,-
 
+	; TESTE 15R: apos a libertacao dos animais, a capsula conclui o ato
+	; automaticamente, independentemente da posicao e sobrevivencia da dupla.
+	; O scan acima preserva a animacao original ate todos os animais sairem.
+	; Fora da arena cooperativa, preservar a conclusao original de 1 PLAYER.
+	tst.b	($FFFFFF60).w
+	beq.s	.singleFinish15E
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	move.w	#VsRSID_Act,(Results_Screen_2P).w
+	move.b	#GameModeID_2PResults,(Game_Mode).w
+	jmp	(DeleteObject).l
+.singleFinish15E:
 	jsr	(Load_EndOfAct).l
 	jmp	(DeleteObject).l
 ; ===========================================================================
@@ -85747,7 +86177,10 @@ Touch_ChkValue:
 	beq.s	Touch_Monitor		; if yes, branch
 	move.w	(MainCharacter+invulnerable_time).w,d0
 	tst.w	(Two_player_mode).w
+	bne.s	.coopInvul15H
+	tst.b	($FFFFFF60).w
 	beq.s	+
+.coopInvul15H:
 	move.w	invulnerable_time(a0),d0
 +
 	cmpi.w	#90,d0
@@ -85928,7 +86361,10 @@ HurtCharacter:
 	cmpa.w	#MainCharacter,a0
 	beq.s	loc_3F88C
 	tst.w	(Two_player_mode).w
+	bne.s	.coopTails15H
+	tst.b	($FFFFFF60).w
 	beq.s	Hurt_Sidekick
+.coopTails15H:
 	move.w	(Ring_count_2P).w,d0
 
 loc_3F88C:
@@ -87820,6 +88256,8 @@ hud_letter_vdp_delta = vdpCommDelta(tiles_to_bytes(hud_letter_num_tiles))
 
 ; loc_40804:
 BuildHUD:
+	tst.b	($FFFFFF60).w
+	bne.w	BuildHUD_Arena15H
 	tst.w	(Ring_count).w
 	beq.s	++	; blink ring count if it's 0
 	moveq	#0,d1
@@ -88131,6 +88569,391 @@ BuildHUD_ScoreP2:
 	moveq	#Hud_100000.loop_counter,d6
 	bra.w	loc_4098C
 
+; ===========================================================================
+; TESTE 15I - HUD da arena sem colisao de tiles.
+; 1P: Son ic+RINGS+vidas; meio: TIME; 2P: Tails+RINGS+vidas.
+; Layout grafico unificado (44 tiles a partir de $700, abaixo de Sonic $780):
+;   $700-$709 SONIC (40x16), $70A-$713 TAILS (40x16)
+;   $714-$717 Tails rosto (16x16), $718-$72B numeros 0..9 (8x16)
+; A rotina normal do TIME usa os tiles antigos do HUD.
+; Nao mexe na rotina de dano/respawn do Teste 15H.
+; ===========================================================================
+; ==============================================================
+; TESTE 15J - HUD cooperativo simplificado para a arena de EHZ2
+; CRITICO: tiles $700..$72B sao a name table do plano B ($E000)!
+; Nao se podem usar como padroes de sprite. Usamos $5B0..$5C7,
+; abaixo da name table A ($C000), apenas enquanto a arena esta ativa.
+; Os 24 tiles contem rosto do Tails (4) + 10 digitos (20).
+; O rosto Sonic, RINGS, TIME ja existem no HUD original.
+; ==============================================================
+; ==============================================================
+; TESTE 15K - Evitar colisao de arte da HUD com PLC do boss.
+;
+; 15J colocava rosto+fonte em $5B0..$5C7, dentro do bloco do
+; efeito de explosao do boss (ArtTile_ArtNem_FieryExplosion=$580).
+; Ao carregar a PLC, as imagens da HUD eram apagadas.
+;
+; Aqui utilizamos somente tiles da HUD original (nunca os do boss):
+; $6E2..$6E7 = 3 digitos, aneis Sonic (2 tiles/numero)
+; $6E8..$6ED = 3 digitos, aneis Tails (2 tiles/numero)
+; $6EE..$6F1 = rosto Tails (4 tiles, arte original)
+; $6F2..$6F9 = TIME original (NAO ALTERAR)
+; $6FA, $6FC = vidas Tails (1 tile por digito, espaco de 2)
+; $7DD, $7DF = vidas Sonic (original do jogo)
+; Nem altera name tables ($C000/$E000), nem PLC boss ($580..$5E3).
+; ==============================================================
+CoopArenaHudInstall15H:
+	; Carregar so os 4 tiles da face de Tails, na HUD que ja existe.
+	move.l	#vdpComm(tiles_to_bytes($6EE),VRAM,WRITE),(VDP_control_port).l
+	lea	(CoopArenaTailsFace15K).l,a0
+	move.w	#(4*8)-1,d1	; 4 tiles * 32 bytes = 32 longwords
+.copyFace15K:
+	move.l	(a0)+,(VDP_data_port).l
+	dbf	d1,.copyFace15K
+	; Forcar a primeira atualizacao dos contadores na tela unica.
+	move.b	#1,(Update_HUD_rings).w
+	move.b	#1,(Update_HUD_rings_2P).w
+	move.b	#1,(Update_HUD_lives).w
+	move.b	#1,(Update_HUD_lives_2P).w
+	rts
+
+CoopArenaTailsFace15K:	BINCLUDE "art/uncompressed/Coop Arena Tails Face 15K.bin"
+	even
+
+BuildHUD_Arena15H:
+	; Rosto Sonic: mesmo sprite do contador de vidas original (funcionando).
+	move.w	#spriteScreenPositionY(6),d2
+	move.w	#spriteScreenPositionX(12),d3
+	movea.w	#make_art_tile(ArtTile_ArtNem_HUD,0,1),a3
+	lea	(CoopArenaHUD_SonicFace15J).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+	; TESTE 15N: 'x' original de vidas, retirado do proprio ArtNem_Sonic_life_counter.
+	; Desenha somente os tiles 5 e 7, sem novos graficos ou carregamentos.
+	; Rosto ocupa X=12..27; 'x' fica entre rosto e numero.
+	move.w	#spriteScreenPositionY(10),d2
+	move.w	#spriteScreenPositionX(26),d3	; TESTE 15O: mesmo afastamento relativo do X de Tails
+	movea.w	#make_art_tile(ArtTile_ArtNem_life_counter,0,1),a3
+	lea	(CoopArenaHUD_LifeX15N).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+	; TESTE 15M: Sonic nao usa mais o ultimo par $7DF..$7E0,
+	; que estava mostrando uma faixa estranha abaixo das vidas.
+	; O digito das unidades fica exclusivamente em $6FE..$6FF.
+	; Para 10+ vidas, as dezenas ficam no par original $7DD..$7DE.
+	move.w	#spriteScreenPositionY(6),d2
+	move.w	#spriteScreenPositionX(35),d3	; TESTE 15O: alinhar o digito com Tails
+	movea.w	#make_art_tile($6FE,0,1),a3
+	moveq	#0,d0
+	move.b	(Life_count).w,d0
+	bsr.w	CoopArenaHudSelectSonicLivesMap15M
+	bsr.w	CoopArenaHudDrawMap15H
+	; Rosto Tails na area segura da HUD.
+	move.w	#spriteScreenPositionY(6),d2
+	move.w	#spriteScreenPositionX(240),d3
+	movea.w	#make_art_tile($6EE,0,1),a3
+	lea	(CoopArenaHUD_TailsFace15J).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+	; O mesmo 'x' original entre o rosto de Tails e suas vidas.
+	move.w	#spriteScreenPositionY(10),d2
+	move.w	#spriteScreenPositionX(254),d3
+	movea.w	#make_art_tile(ArtTile_ArtNem_life_counter,0,1),a3
+	lea	(CoopArenaHUD_LifeX15N).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+	; TESTE 15L: vidas Tails com algarismos 8x16 independentes.
+	move.w	#spriteScreenPositionY(6),d2
+	move.w	#spriteScreenPositionX(263),d3
+	movea.w	#make_art_tile($6FA,0,1),a3
+	moveq	#0,d0
+	move.b	(Life_count_2P).w,d0
+	bsr.w	CoopArenaHudSelectLivesMap15L
+	bsr.w	CoopArenaHudDrawMap15H
+	; TIME - MAPA E POSICAO ORIGINAIS DO TESTE 15J, SEM ALTERACOES.
+	move.w	#spriteScreenPositionY(6),d2
+	move.w	#spriteScreenPositionX(123),d3
+	movea.w	#make_art_tile(ArtTile_ArtNem_HUD,0,1),a3
+	lea	(CoopArenaHUD_CenterMap15H).l,a1
+	bsr.w	CoopArenaHudDrawMap15H
+	; RINGS dos dois personagens, usando as letras originais da HUD.
+	move.w	#spriteScreenPositionY(32),d2
+	move.w	#spriteScreenPositionX(12),d3
+	movea.w	#make_art_tile(ArtTile_ArtNem_HUD,0,1),a3
+	move.w	(Ring_count).w,d0
+	bsr.w	CoopArenaHudSelectRingsColor15M
+	bsr.w	CoopArenaHudDrawMap15H
+	move.w	#spriteScreenPositionY(32),d2
+	move.w	#spriteScreenPositionX(237),d3
+	movea.w	#make_art_tile(ArtTile_ArtNem_HUD,0,1),a3
+	move.w	(Ring_count_2P).w,d0
+	bsr.w	CoopArenaHudSelectRingsColor15M
+	bsr.w	CoopArenaHudDrawMap15H
+	; TESTE 15L: 1, 2 ou 3 casas de RINGS conforme o valor real.
+	; Oculta zeros a esquerda so com mappings; a VRAM nao muda.
+	move.w	#spriteScreenPositionY(32),d2
+	move.w	#spriteScreenPositionX(60),d3
+	movea.w	#make_art_tile($6E2,0,1),a3
+	move.w	(Ring_count).w,d0
+	bsr.w	CoopArenaHudSelectRingsMap15L
+	bsr.w	CoopArenaHudDrawMap15H
+	move.w	#spriteScreenPositionY(32),d2
+	move.w	#spriteScreenPositionX(285),d3
+	movea.w	#make_art_tile($6E8,0,1),a3
+	move.w	(Ring_count_2P).w,d0
+	bsr.w	CoopArenaHudSelectRingsMap15L
+	bsr.w	CoopArenaHudDrawMap15H
+	rts
+
+; TESTE 15M: RINGS amarelo com aneis; com 0 aneis alterna vermelho
+; a cada 8 quadros, identico ao HUD 1P (BuildHUD).
+; O mapa usa palette line 0 na fase vermelha, como hud_a.asm original.
+CoopArenaHudSelectRingsColor15M:
+	lea	(CoopArenaHUD_RingsLabel15J).l,a1
+	tst.w	d0
+	bne.s	.done
+	btst	#3,(Level_frame_counter+1).w
+	bne.s	.done
+	lea	(CoopArenaHUD_RingsLabelRed15M).l,a1
+.done:
+	rts
+
+; Para Sonic, evitar ler o ultimo tile dinamico usado pelas vidas normais.
+CoopArenaHudSelectSonicLivesMap15M:
+	lea	(CoopArenaHUD_SonicLife1Digit15M).l,a1
+	cmpi.w	#10,d0
+	blo.s	.done
+	lea	(CoopArenaHUD_SonicLife2Digits15M).l,a1
+.done:
+	rts
+
+; Seletores chamados durante o desenho por quadro: dispensa escrita extra de tiles.
+CoopArenaHudSelectRingsMap15L:
+	lea	(CoopArenaHUD_Rings1Digit15L).l,a1
+	cmpi.w	#10,d0
+	blo.s	.done
+	lea	(CoopArenaHUD_Rings2Digits15L).l,a1
+	cmpi.w	#100,d0
+	blo.s	.done
+	lea	(CoopArenaHUD_3Digits15K).l,a1
+.done:
+	rts
+
+CoopArenaHudSelectLivesMap15L:
+	lea	(CoopArenaHUD_Lives1Digit15L).l,a1
+	cmpi.w	#10,d0
+	blo.s	.done
+	lea	(CoopArenaHUD_Lives2Digits15L).l,a1
+.done:
+	rts
+
+CoopArenaHudDrawMap15H:
+	adda.w	(a1),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	jsrto	JmpTo_DrawSprite_Loop
+	rts
+
+CoopArenaHUD_SonicFace15J:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_SonicFaceFrame15J
+CoopArenaHUD_SonicFaceFrame15J:	spriteHeader
+	spritePiece	0,0,2,2,$10A,0,0,0,0
+CoopArenaHUD_SonicFaceFrame15J_End
+	even
+
+CoopArenaHUD_TailsFace15J:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_TailsFaceFrame15J
+CoopArenaHUD_TailsFaceFrame15J:	spriteHeader
+	spritePiece	0,0,2,2,0,0,0,0,0
+CoopArenaHUD_TailsFaceFrame15J_End
+	even
+
+; TESTE 15N: 'x' original das vidas, proveniente da segunda linha do
+; sprite de texto SONIC x: tiles 5 e 7 da arte Nemesis original.
+; Os dois tiles sao separados, pois o label original e 4 colunas x 2 linhas.
+CoopArenaHUD_LifeX15N:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_LifeXFrame15N
+CoopArenaHUD_LifeXFrame15N:	spriteHeader
+	spritePiece	0,0,1,1,5,0,0,1,0
+	spritePiece	8,0,1,1,7,0,0,1,0
+CoopArenaHUD_LifeXFrame15N_End
+	even
+
+CoopArenaHUD_RingsLabel15J:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_RingsLabelFrame15J
+CoopArenaHUD_RingsLabelFrame15J:	spriteHeader
+	spritePiece	0,0,4,2,8,0,0,1,0
+	spritePiece	32,0,1,2,0,0,0,1,0
+CoopArenaHUD_RingsLabelFrame15J_End
+	even
+
+; Versao original vermelha (palette line 0), somente para zero rings.
+CoopArenaHUD_RingsLabelRed15M:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_RingsLabelRedFrame15M
+CoopArenaHUD_RingsLabelRedFrame15M:	spriteHeader
+	spritePiece	0,0,4,2,8,0,0,0,0
+	spritePiece	32,0,1,2,0,0,0,0,0
+CoopArenaHUD_RingsLabelRedFrame15M_End
+	even
+
+; Mantida literalmente a composicao visual do TIME do Teste 15J.
+CoopArenaHUD_CenterMap15H:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_CenterFrame15H
+CoopArenaHUD_CenterFrame15H:	spriteHeader
+	spritePiece	0,0,4,2,$10,0,0,1,0
+	spritePiece	0,23,4,2,$28,0,0,1,0
+CoopArenaHUD_CenterFrame15H_End
+	even
+
+CoopArenaHUD_3Digits15K:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_3DigitsFrame15K
+CoopArenaHUD_3DigitsFrame15K:	spriteHeader
+	spritePiece	0,0,1,2,0,0,0,1,0
+	spritePiece	8,0,1,2,2,0,0,1,0
+	spritePiece	16,0,1,2,4,0,0,1,0
+CoopArenaHUD_3DigitsFrame15K_End
+	even
+
+; TESTE 15L - RINGS de largura dinamica, alinhados pela direita.
+; Um digito usa o ultimo par de tiles, dois usam os 2 ultimos.
+CoopArenaHUD_Rings1Digit15L:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_Rings1Frame15L
+CoopArenaHUD_Rings1Frame15L:	spriteHeader
+	spritePiece	16,0,1,2,4,0,0,1,0
+CoopArenaHUD_Rings1Frame15L_End
+	even
+CoopArenaHUD_Rings2Digits15L:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_Rings2Frame15L
+CoopArenaHUD_Rings2Frame15L:	spriteHeader
+	spritePiece	8,0,1,2,2,0,0,1,0
+	spritePiece	16,0,1,2,4,0,0,1,0
+CoopArenaHUD_Rings2Frame15L_End
+	even
+
+; TESTE 15M - Sonic usa dois tiles separados do espaco antigo de vidas.
+; Base $6FE: unidade no deslocamento zero (seguro).
+; Se houver dezenas, buscar o tile delas em $7DD ($7DD-$6FE=$DF).
+CoopArenaHUD_SonicLife1Digit15M:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_SonicLife1Frame15M
+CoopArenaHUD_SonicLife1Frame15M:	spriteHeader
+	spritePiece	8,0,1,2,0,0,0,1,0
+CoopArenaHUD_SonicLife1Frame15M_End
+	even
+CoopArenaHUD_SonicLife2Digits15M:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_SonicLife2Frame15M
+CoopArenaHUD_SonicLife2Frame15M:	spriteHeader
+	spritePiece	0,0,1,2,$DF,0,0,1,0
+	spritePiece	8,0,1,2,0,0,0,1,0
+CoopArenaHUD_SonicLife2Frame15M_End
+	even
+
+; TESTE 15L - Vidas: um ou dois digitos 8x16 (o dobro da altura de 15K).
+CoopArenaHUD_Lives1Digit15L:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_Lives1Frame15L
+CoopArenaHUD_Lives1Frame15L:	spriteHeader
+	spritePiece	8,0,1,2,2,0,0,1,0
+CoopArenaHUD_Lives1Frame15L_End
+	even
+CoopArenaHUD_Lives2Digits15L:	mappingsTable
+	mappingsTableEntry.w	CoopArenaHUD_Lives2Frame15L
+CoopArenaHUD_Lives2Frame15L:	spriteHeader
+	spritePiece	0,0,1,2,0,0,0,1,0
+	spritePiece	8,0,1,2,2,0,0,1,0
+CoopArenaHUD_Lives2Frame15L_End
+	even
+
+; Atualiza apenas os contadores quando seus valores mudam, usando as
+; rotinas originais de conversao numeral->arte da HUD (Art_Hud/Art_LivesNums).
+; O TIME a partir daqui e copiado integralmente do 15J.
+CoopArenaHudUpdate15H:
+	lea	(VDP_data_port).l,a6
+	tst.w	(Game_paused).w
+	bne.s	.skipTime15I
+	tst.b	(Update_HUD_timer).w
+	beq.s	.skipTime15I
+	lea	(Timer).w,a1
+	cmpi.l	#(9<<(8*2))|(59<<(8*1))|(59<<(8*0)),(a1)
+	beq.s	.skipTime15I
+	addq.b	#1,3(a1)
+	cmpi.b	#60,3(a1)
+	blo.s	.skipTime15I
+	clr.b	3(a1)
+	addq.b	#1,2(a1)
+	cmpi.b	#60,2(a1)
+	blo.s	.redraw15I
+	clr.b	2(a1)
+	addq.b	#1,1(a1)
+	cmpi.b	#9,1(a1)
+	bls.s	.redraw15I
+	move.b	#9,1(a1)
+.redraw15I:
+	move.l	#vdpComm(tiles_to_bytes(ArtTile_HUD_Minutes),VRAM,WRITE),d0
+	moveq	#0,d1
+	move.b	(Timer_minute).w,d1
+	bsr.w	Hud_Mins
+	move.l	#vdpComm(tiles_to_bytes(ArtTile_HUD_Seconds),VRAM,WRITE),d0
+	moveq	#0,d1
+	move.b	(Timer_second).w,d1
+	bsr.w	Hud_Secs
+.skipTime15I:
+	move.l	(Timer).w,(Timer_2P).w
+	; Sonic: escrever tres digitos em $6E2..$6E7; o mapping esconde zeros a esquerda.
+	tst.b	(Update_HUD_rings).w
+	beq.s	.checkRingsP2_15K
+	move.l	#vdpComm(tiles_to_bytes($6E2),VRAM,WRITE),d0
+	moveq	#0,d1
+	move.w	(Ring_count).w,d1
+	lea	(Hud_100).l,a2
+	moveq	#Hud_100.loop_counter,d6
+	bsr.w	loc_41222	; Hud_TimeLoop sempre imprime digitos zero
+.checkRingsP2_15K:
+	tst.b	(Update_HUD_rings_2P).w
+	beq.s	.checkLivesP1_15K
+	move.l	#vdpComm(tiles_to_bytes($6E8),VRAM,WRITE),d0
+	moveq	#0,d1
+	move.w	(Ring_count_2P).w,d1
+	lea	(Hud_100).l,a2
+	moveq	#Hud_100.loop_counter,d6
+	bsr.w	loc_41222
+.checkLivesP1_15K:
+	tst.b	(Update_HUD_lives).w
+	beq.s	.checkLivesP2_15K
+	; Escreve a unidade do Sonic em $6FE..$6FF (fonte 8x16 original).
+	; $7E0 nao e mais usado, eliminando o artefato inferior da captura.
+	moveq	#0,d1
+	move.b	(Life_count).w,d1
+	cmpi.w	#99,d1
+	bls.s	.sonicLivesOK15M
+	moveq	#99,d1
+.sonicLivesOK15M:
+	divu.w	#10,d1		; quociente=dezenas (low), resto=unidades (high)
+	move.w	d1,d7		; dezenas, conservadas durante Hud_Mins
+	swap	d1
+	andi.l	#$0000FFFF,d1	; unidades
+	move.l	#vdpComm(tiles_to_bytes($6FE),VRAM,WRITE),d0
+	bsr.w	Hud_Mins
+	tst.w	d7
+	beq.s	.checkLivesP2_15K
+	move.w	d7,d1
+	move.l	#vdpComm(tiles_to_bytes(ArtTile_ArtNem_life_counter_lives),VRAM,WRITE),d0
+	bsr.w	Hud_Mins
+.checkLivesP2_15K:
+	tst.b	(Update_HUD_lives_2P).w
+	beq.s	.clearFlags15K
+	; Fonte 8x16 original em $6FA..$6FD, preservando a arte do TIME.
+	move.l	#vdpComm(tiles_to_bytes($6FA),VRAM,WRITE),d0
+	moveq	#0,d1
+	move.b	(Life_count_2P).w,d1
+	cmpi.w	#99,d1
+	bls.s	.tailsLivesOK15L
+	moveq	#99,d1
+.tailsLivesOK15L:
+	bsr.w	Hud_Secs
+.clearFlags15K:
+	clr.b	(Update_HUD_rings).w
+	clr.b	(Update_HUD_rings_2P).w
+	clr.b	(Update_HUD_lives).w
+	clr.b	(Update_HUD_lives_2P).w
+	rts
+
+; ===========================================================================
+
 ; sprite mappings for the HUD
 ; uses the art in VRAM from $D940 - $FC00
 HUD_MapUnc_40A9A:	include "mappings/sprite/hud_a.asm"
@@ -88182,7 +89005,11 @@ AddPoints:
 ; sub_40D42:
 AddPoints2:
 	tst.w	(Two_player_mode).w
+	bne.s	.coop
+	; Em tela unica, os dois jogadores continuam com scores separados.
+	tst.b	($FFFFFF60).w
 	beq.s	AddPoints
+.coop:
 	cmpa.w	#MainCharacter,a3
 	beq.s	AddPoints
 	move.b	#1,(Update_HUD_score_2P).w
@@ -88213,6 +89040,8 @@ AddPoints2:
 
 ; sub_40D8A:
 HudUpdate:
+	tst.b	($FFFFFF60).w
+	bne.w	CoopArenaHudUpdate15H
 	nop
 	lea	(VDP_data_port).l,a6
 	tst.w	(Two_player_mode).w
@@ -89746,6 +90575,7 @@ PLCptr_Tornado:		offsetTableEntry.w PlrList_Tornado		; 63
 PLCptr_Capsule:		offsetTableEntry.w PlrList_Capsule		; 64
 PLCptr_Explosion:	offsetTableEntry.w PlrList_Explosion		; 65
 PLCptr_ResultsTails:	offsetTableEntry.w PlrList_ResultsTails		; 66
+PLCptr_EhzBoss_Coop:	offsetTableEntry.w PlrList_EhzBoss_Coop	; 67 (TESTE15C)
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -90164,6 +90994,17 @@ PlrList_EhzBoss: plrlistheader
 	plreq ArtTile_ArtNem_EggChoppers, ArtNem_EggChoppers
 	plreq ArtTile_ArtNem_FieryExplosion, ArtNem_FieryExplosion
 PlrList_EhzBoss_End
+; TESTE 15C: todos os sprites do boss ficam fora dos mapas em 2P:
+;  Eggpod: $7400-$7FFF (a original ja cabe)
+;  EHZBoss: $B000-$BFFF (128 tiles)
+;  EggChoppers: $C000-$C27F (20 tiles)
+;  FieryExplosion: $C280-$CEFF (100 tiles)
+PlrList_EhzBoss_Coop: plrlistheader
+	plreq ArtTile_ArtNem_Eggpod_1, ArtNem_Eggpod
+	plreq $580, ArtNem_EHZBoss
+	plreq $600, ArtNem_EggChoppers
+	plreq $614, ArtNem_FieryExplosion
+PlrList_EhzBoss_Coop_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; HTZ Boss
