@@ -7,35 +7,27 @@ Map_hud_b:	mappingsTable
 	mappingsTableEntry.w	Map_hud_b_0086
 
 Map_hud_b_000C:	spriteHeader
-	spritePiece	0, -$80, 4, 2, 0, 0, 0, 1, 0 ; SCORE grafico original, preserva RINGS
-	spritePiece	$20, -$80, 1, 2, $16, 0, 0, 1, 0 ; E final de SCORE reutilizando o E de TIME
-	spritePiece	0, -$70, 4, 2, $10, 0, 0, 1, 0
-	spritePiece	0, -$60, 4, 2, 8, 0, 0, 1, 0
-	spritePiece	$20, -$60, 1, 2, 0, 0, 0, 1, 0
+	spritePiece	0, -$80, 4, 2, $10, 0, 0, 1, 0
+	spritePiece	0, -$70, 4, 2, 8, 0, 0, 1, 0
+	spritePiece	$20, -$70, 1, 2, 0, 0, 0, 1, 0
 Map_hud_b_000C_End
 
 Map_hud_b_0026:	spriteHeader
-	spritePiece	0, -$80, 4, 2, 0, 0, 0, 1, 0 ; SCORE grafico original, preserva RINGS
-	spritePiece	$20, -$80, 1, 2, $16, 0, 0, 1, 0 ; E final de SCORE reutilizando o E de TIME
-	spritePiece	0, -$70, 4, 2, $10, 0, 0, 1, 0
-	spritePiece	0, -$60, 4, 2, 8, 0, 0, 0, 0
-	spritePiece	$20, -$60, 1, 2, 0, 0, 0, 0, 0
+	spritePiece	0, -$80, 4, 2, $10, 0, 0, 1, 0
+	spritePiece	0, -$70, 4, 2, 8, 0, 0, 0, 0
+	spritePiece	$20, -$70, 1, 2, 0, 0, 0, 0, 0
 Map_hud_b_0026_End
 
 Map_hud_b_0040:	spriteHeader
-	spritePiece	0, -$80, 4, 2, 0, 0, 0, 1, 0 ; SCORE grafico original, preserva RINGS
-	spritePiece	$20, -$80, 1, 2, $16, 0, 0, 1, 0 ; E final de SCORE reutilizando o E de TIME
-	spritePiece	0, -$70, 4, 2, $10, 0, 0, 0, 0
-	spritePiece	0, -$60, 4, 2, 8, 0, 0, 1, 0
-	spritePiece	$20, -$60, 1, 2, 0, 0, 0, 1, 0
+	spritePiece	0, -$80, 4, 2, $10, 0, 0, 0, 0
+	spritePiece	0, -$70, 4, 2, 8, 0, 0, 1, 0
+	spritePiece	$20, -$70, 1, 2, 0, 0, 0, 1, 0
 Map_hud_b_0040_End
 
 Map_hud_b_005A:	spriteHeader
-	spritePiece	0, -$80, 4, 2, 0, 0, 0, 1, 0 ; SCORE grafico original, preserva RINGS
-	spritePiece	$20, -$80, 1, 2, $16, 0, 0, 1, 0 ; E final de SCORE reutilizando o E de TIME
-	spritePiece	0, -$70, 4, 2, $10, 0, 0, 0, 0
-	spritePiece	0, -$60, 4, 2, 8, 0, 0, 0, 0
-	spritePiece	$20, -$60, 1, 2, 0, 0, 0, 0, 0
+	spritePiece	0, -$80, 4, 2, $10, 0, 0, 0, 0
+	spritePiece	0, -$70, 4, 2, 8, 0, 0, 0, 0
+	spritePiece	$20, -$70, 1, 2, 0, 0, 0, 0, 0
 Map_hud_b_005A_End
 
 Map_hud_b_0074:	spriteHeader

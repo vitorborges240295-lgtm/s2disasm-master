@@ -6260,6 +6260,12 @@ SetLevelEndType:
 	move.w	#0,(Level_Has_Signpost).w	; set level type to non-signpost
 	tst.w	(Two_player_mode).w	; is it two-player competitive mode?
 	beq.s	.normalEnding16AJ
+	; TESTE 16BD: CNZ2/MCZ2 sao fases com chefes no coop, nao signpost.
+	; Isso vale tambem na progressao normal, sem comandos de atalho.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.normalEnding16AJ
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.normalEnding16AJ
 	; TESTE 16AJ: nao deixar a placa finalizar o atalho de boss
 	; antes da transicao de duas cameras para a arena cooperativa.
 	cmpi.b	#2,($FFFFFF61).w
@@ -22570,9 +22576,8 @@ LevEvents_MCZ2_Index: offsetTable
 LevEvents_MCZ2_Routine1:
 	tst.w	(Two_player_mode).w
 	beq.s	.singlePlayer16AJ
-	; TESTE 16AJ: somente atalho C+START exige ambas as cameras.
-	cmpi.b	#3,($FFFFFF61).w
-	bne.s	.splitLimit16AJ
+	; TESTE 16BD: transicao automatica tambem no MCZ2 da campanha.
+	; Exigir as duas cameras no fim do ato, como Emerald Hill 2.
 	cmpi.w	#$2060,(Camera_X_pos).w
 	blo.s	.splitLimit16AJ
 	cmpi.w	#$2060,(Camera_X_pos_P2).w
@@ -22693,9 +22698,8 @@ LevEvents_CNZ2_Index: offsetTable
 LevEvents_CNZ2_Routine1:
 	tst.w	(Two_player_mode).w
 	beq.s	.singlePlayer16AJ
-	; TESTE 16AJ: somente atalho B+START exige ambas as cameras.
-	cmpi.b	#2,($FFFFFF61).w
-	bne.s	.splitLimit16AJ
+	; TESTE 16BD: transicao automatica tambem no CNZ2 da campanha.
+	; Exigir as duas cameras no fim do ato, como Emerald Hill 2.
 	cmpi.w	#$2670,(Camera_X_pos).w
 	blo.s	.splitLimit16AJ
 	cmpi.w	#$2670,(Camera_X_pos_P2).w
@@ -36236,6 +36240,12 @@ Obj0D_Index:	offsetTable
 Obj0D_Init:
 	tst.w	(Two_player_mode).w
 	beq.s	loc_19208
+	; TESTE 16BD: a placa do mapa VS nao pode encerrar CNZ2 ou MCZ2
+	; antes da luta. Suprimir o objeto so nesses dois atos em 2P.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.hideBossSign16BD
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.hideBossSign16BD
 	move.l	#Obj0D_MapUnc_19656,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_2p_Signpost,0,0),art_tile(a0)
 	move.b	#-1,(Signpost_prev_frame).w
@@ -36245,6 +36255,10 @@ Obj0D_Init:
 	moveq	#0,d5
 	bsr.w	loc_19564
 	bra.s	loc_1922C
+; ---------------------------------------------------------------------------
+.hideBossSign16BD:
+	clr.b	id(a0)	; o capsule depois do chefe continua inalterado
+	rts
 ; ---------------------------------------------------------------------------
 
 loc_19208:
@@ -89454,7 +89468,7 @@ BuildHUD_P1_Continued:
 	subq.w	#1,d1
 	jsrto	JmpTo_DrawSprite_2P_Loop
 	move.w	#spriteScreenPositionX(56),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-88),d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-104),d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.b	(Timer_minute).w,d7
@@ -89464,12 +89478,12 @@ BuildHUD_P1_Continued:
 	move.b	(Timer_second).w,d7
 	bsr.w	loc_40938
 	move.w	#spriteScreenPositionX(64),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-72),d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-88),d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.w	(Ring_count).w,d7
 	bsr.w	sub_40984
-	bsr.w	BuildHUD_ScoreP1
+	; TESTE 16BB: score oculto no HUD 2P (mantido no Results).
 	bra.s	+	; TESTE 11: nao desenhar contador de 60 s
 	bne.s	+
 	tst.b	(Update_HUD_timer).w
@@ -89632,7 +89646,7 @@ BuildHUD_P2_Continued:
 	subq.w	#1,d1
 	jsrto	JmpTo_DrawSprite_2P_Loop
 	move.w	#spriteScreenPositionX(56),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-88)+screen_height,d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-104)+screen_height,d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.b	(Timer_minute_2P).w,d7
@@ -89642,12 +89656,12 @@ BuildHUD_P2_Continued:
 	move.b	(Timer_second_2P).w,d7
 	bsr.w	loc_40938
 	move.w	#spriteScreenPositionX(64),d3
-	move.w	#spriteScreenPositionY2P(screen_height/2-72)+screen_height,d2
+	move.w	#spriteScreenPositionY2P(screen_height/2-88)+screen_height,d2
 	movea.w	#make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,0,1),a3
 	moveq	#0,d7
 	move.w	(Ring_count_2P).w,d7
 	bsr.w	sub_40984
-	bsr.w	BuildHUD_ScoreP2
+	; TESTE 16BB: score oculto no HUD 2P (mantido no Results).
 	bra.s	+	; TESTE 11: nao desenhar contador de 60 s
 	bne.s	+
 	tst.b	(Update_HUD_timer_2P).w
