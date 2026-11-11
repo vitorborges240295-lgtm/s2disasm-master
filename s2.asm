@@ -15587,36 +15587,17 @@ DeformBgLayer:
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
 +
-	; 16AU: congelar a camera SOMENTE quando o chefe cooperativo
-	; estiver ativo. Antes/depois: camera compartilhada normal.
+	; TESTE 16BH: a camera de CNZ comeca a buscar o piso APOS ambos
+	; chegarem ao gatilho, antes do carregamento do chefe.
 	tst.b	($FFFFFF60).w
 	beq.s	.normalCamera15E
-	bsr.w	CoopBossArenaLockActive16AU
+	bsr.w	CoopBossCameraActive16BH
 	tst.b	d0
 	beq.s	.coopMovingCamera16AU
-	; 16AV: camera de Casino Night centraliza a arena (boss X=$28C0-$29C0).
-	; Evita congelar a imagem contra uma das paredes laterais.
-	; Move ate 8 px/quadro no inicio do combate e fica fixa no centro.
-	; Outros chefes continuam exatamente como no 16AU.
-	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.coopLockNormal16AV
-	move.w	(a1),d4	; valor anterior para SetHorizScrollFlags
-	move.w	#$28A0,d0	; centro do percurso do boss em 320px
-	sub.w	d4,d0
-	cmpi.w	#8,d0
-	ble.s	.coopCheckNegative16AV
-	moveq	#8,d0
-.coopCheckNegative16AV:
-	cmpi.w	#-8,d0
-	bge.s	.coopApplyCenter16AV
-	moveq	#-8,d0
-.coopApplyCenter16AV:
-	add.w	d0,(a1)
-	lsl.w	#8,d0
-	move.w	d0,(a4)
-	bra.s	.cameraFinished15E
-.coopLockNormal16AV:
-	move.w	(a1),d4	; SetHorizScrollFlags espera a posicao anterior
+	; TESTE 16BE: cada boss cooperativo usa seu enquadramento fixo.
+	; Nao depender da posicao de Sonic/Tails ao iniciar a batalha.
+	move.w	(a1),d4	; posicao anterior para SetHorizScrollFlags
+	jsr	(CoopBossArenaCenterHoriz16BE).l
 	bra.s	.cameraFinished15E
 .coopMovingCamera16AU:
 	bsr.w	CoopArenaScrollHoriz
@@ -15641,10 +15622,21 @@ DeformBgLayer:
 	beq.s	.coopVertReady15Q
 	lea	(Sidekick).w,a0
 .coopVertReady15Q:
-	bsr.w	CoopBossArenaLockActive16AU
+	bsr.w	CoopBossCameraActive16BH
 	tst.b	d0
+	bne.s	.coopFixedVert16BO
+	; TESTE 16BP: EHZ2 mantem a altura fixa da arena ate sair do ato,
+	; inclusive depois da derrota do chefe. So o acompanhamento horizontal
+	; volta apos a vitoria; evitar novo salto vertical na camera.
+	tst.b	($FFFFFF60).w
 	beq.s	.coopNormalVert16AU
-	move.w	(a1),d4	; impedir movimento vertical durante combate
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.coopNormalVert16AU
+.coopFixedVert16BO:
+	; TESTE 16BE: estabilizar a altura do enquadramento, mesmo que
+	; Sonic ou Tails tenham subido antes da entrada do boss.
+	move.w	(a1),d4	; posicao anterior para SetVertiScrollFlags
+	jsr	(CoopBossArenaCenterVert16BE).l
 	bra.s	.coopVertDone16AU
 .coopNormalVert16AU:
 	bsr.w	ScrollVerti
@@ -21010,6 +21002,17 @@ CoopArenaEnterFullScreen:
 	move.w	(Ring_count_2P).w,($FFFFFF6C).w
 	move.l	(Timer).w,($FFFFFF76).w
 	move.l	(Timer_2P).w,($FFFFFF7A).w
+	; TESTE 16BC: salvar somente o escudo individual dos dois jogadores.
+	; FF7F bit 0 = Sonic, bit 1 = Tails; nao altera outros poderes.
+	clr.b	($FFFFFF7F).w
+	btst	#status_secondary.shield,(MainCharacter+status_secondary).w
+	beq.s	.noSonicShield16BC
+	bset	#0,($FFFFFF7F).w
+.noSonicShield16BC:
+	btst	#status_secondary.shield,(Sidekick+status_secondary).w
+	beq.s	.noTailsShield16BC
+	bset	#1,($FFFFFF7F).w
+.noTailsShield16BC:
 	clr.w	(Two_player_mode).w
 	move.w	#1,(Level_Inactive_flag).w
 	rts
@@ -21038,7 +21041,16 @@ CoopArenaRestoreCamera:
 	move.w	d0,(Tails_Min_X_pos).w
 .noEntryLock16AJ:
 	move.w	($FFFFFF64).w,d0
+	; TESTE 16BO: em EHZ2 a camera vertical do chefe usa Y=$388.
+	; Estabelecer essa altura na propria entrada em tela unica, antes
+	; de qualquer animacao de preparacao; evita subir ao surgir o boss.
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.otherArenaVert16BO
+	move.w	#$388,d0
+	bra.s	.storeArenaVert16BO
+.otherArenaVert16BO:
 	subi.w	#$70,d0
+.storeArenaVert16BO:
 	move.w	d0,(Camera_Y_pos).w
 .done:
 	rts
@@ -21060,7 +21072,7 @@ CoopShortcutTailsSlope16AL:
 
 CoopArenaRestorePlayers:
 	tst.b	($FFFFFF60).w
-	beq.s	.done
+	beq.w	.done
 	; O boss e os dois personagens sao reinicializados nesta recarga.
 	clr.b	($FFFFFF6E).w
 	move.w	($FFFFFF62).w,(MainCharacter+x_pos).w
@@ -21084,6 +21096,20 @@ CoopArenaRestorePlayers:
 	move.b	#-1,(Sonic_LastLoadedDPLC).w
 	move.b	#-1,(Tails_LastLoadedDPLC).w
 	move.b	#-1,(TailsTails_LastLoadedDPLC).w
+	; TESTE 16BC: a recarga zera os objetos; restaurar a protecao
+	; e recriar o sprite do escudo, somente para quem tinha escudo.
+	btst	#0,($FFFFFF7F).w
+	beq.s	.noSonicShield16BC
+	bset	#status_secondary.shield,(MainCharacter+status_secondary).w
+	move.b	#ObjID_Shield,(Sonic_Shield+id).w
+	move.w	#MainCharacter,(Sonic_Shield+parent).w
+.noSonicShield16BC:
+	btst	#1,($FFFFFF7F).w
+	beq.s	.noTailsShield16BC
+	bset	#status_secondary.shield,(Sidekick+status_secondary).w
+	move.b	#ObjID_Shield,(Tails_Shield+id).w
+	move.w	#Sidekick,(Tails_Shield+parent).w
+.noTailsShield16BC:
 .done:
 	rts
 
@@ -21128,7 +21154,7 @@ CoopArenaScrollHoriz:
 	move.w	d0,(a4)
 	rts
 
-; ---------------------------------------------------------------------------
+
 ; TESTE 16AU - ARENA COOPERATIVA COM CAMERA FIXA DURANTE O COMBATE.
 ; EHZ2/CNZ2/MCZ2: somente tela unica FF60, boss ja criado (estado 6)
 ; e nao derrotado. Antes e depois: camera normal acompanha os jogadores.
@@ -21141,13 +21167,14 @@ CoopBossArenaLockActive16AU:
 	beq.s	.done16AU
 	tst.b	(Boss_defeated_flag).w
 	bne.s	.done16AU
+	move.w	(Current_ZoneAndAct).w,d1
+	cmpi.w	#casino_night_zone_act_2,d1
+	beq.s	.cnz16BF
+	; Emerald Hill e Mystic Cave preservam o gatilho original.
 	cmpi.b	#6,(Dynamic_Resize_Routine).w
 	bne.s	.done16AU
-	move.w	(Current_ZoneAndAct).w,d1
 	cmpi.w	#emerald_hill_zone_act_2,d1
 	beq.s	.ehz16AU
-	cmpi.w	#casino_night_zone_act_2,d1
-	beq.s	.cnz16AU
 	cmpi.w	#mystic_cave_zone_act_2,d1
 	bne.s	.done16AU
 	cmpi.b	#5,(Current_Boss_ID).w
@@ -21155,7 +21182,12 @@ CoopBossArenaLockActive16AU:
 .ehz16AU:
 	cmpi.b	#2,(Current_Boss_ID).w
 	bra.s	.check16AU
-.cnz16AU:
+.cnz16BF:
+	; TESTE 16BF: travar o enquadramento da area inferior JA na
+	; preparacao do boss (etapa 4), nao apos surgir (etapa 6).
+	; Isto evita congelar a camera no alto quando um jogador sobe.
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done16AU
 	cmpi.b	#6,(Current_Boss_ID).w
 .check16AU:
 	bne.s	.done16AU
@@ -21163,10 +21195,58 @@ CoopBossArenaLockActive16AU:
 .done16AU:
 	rts
 
+; TESTE 16BH: centralizar Casino Night ainda na preparacao da
+; batalha, APOS o gatilho dos dois personagens (etapa 2). A camera
+; de EHZ/MCZ continua dependendo do combate ativo. Nao usar esta
+; verificacao para barreiras invisiveis nem indicadores.
+CoopBossCameraActive16BH:
+	bsr.w	CoopBossArenaLockActive16AU
+	tst.b	d0
+	bne.s	.done16BH
+	tst.b	($FFFFFF60).w
+	beq.s	.done16BH
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16BH
+	; TESTE 16BN: EHZ2 estabiliza a altura durante a preparacao
+	; do chefe (etapa 4), apos o gatilho dos dois jogadores.
+	; Quando o boss aparece (etapa 6), a camera ja esta em Y=$388.
+	; Nenhum efeito sobre o modo 1P ou sobre outras arenas.
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkCasino16BN
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done16BH
+	cmpi.b	#2,(Current_Boss_ID).w
+	bne.s	.done16BH
+	moveq	#1,d0
+	bra.s	.done16BH
+.checkCasino16BN:
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16BH
+	cmpi.b	#2,(Dynamic_Resize_Routine).w
+	blo.s	.done16BH
+	; TESTE 16BJ: a preparacao CNZ2 (etapa 2) comeca antes dos
+	; dois personagens chegarem ao gatilho real da luta. Enquanto
+	; qualquer um estiver antes de X=$2930, seguir os jogadores.
+	; So depois de ambos chegarem centralizar a camera no piso.
+	cmpi.w	#$2930,(MainCharacter+x_pos).w
+	blo.s	.done16BH
+	cmpi.w	#$2930,(Sidekick+x_pos).w
+	blo.s	.done16BH
+	moveq	#1,d0
+.done16BH:
+	rts
+
 ; Em cada quadro de luta limita Sonic e Tails a uma janela visivel.
 ; 24px nas laterais, 32px acima, 28px abaixo. Ao tocar a barreira,
 ; zera a velocidade nesse eixo sem interferir no contador de pontos.
 CoopBossArenaClamp16AU:
+	; TESTE 16BK: em Emerald Hill, manter o MESMO limite direito
+	; da luta ja na aproximacao em tela unica. Evita que Sonic ou
+	; Tails avancem demais e sejam puxados para tras ao iniciar o boss.
+	bsr.w	CoopBossEHZRightLimit16BK
+	; TESTE 16BI: na MCZ, o limite direito ja vale na aproximacao,
+	; antes que o temporizador de surgimento do chefe termine.
+	bsr.w	CoopBossMCZRightLimit16BI
 	bsr.w	CoopBossArenaLockActive16AU
 	tst.b	d0
 	beq.s	.done16AU
@@ -21184,14 +21264,20 @@ CoopBossArenaClamp16AU:
 
 CoopBossArenaClampOne16AU:
 	cmpi.b	#2,routine(a0)	; nao limitar mortes/respawns
-	bne.s	.done16AU
+	bne.w	.done16AU
 	; TESTE 16AX: liberar ambos os lados SOMENTE em Casino Night.
 	; Conservar os limites laterais de Emerald Hill e Mystic Cave.
 	; A camera continua centralizada/fixa e os indicadores de topo
 	; permanecem iguais ao 16AW.
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.xRightOK16AU
+	; TESTE 16BH: EHZ tem limites estaveis na arena do chefe;
+	; nao usar a borda da camera enquanto ela se centraliza.
 	move.w	(Camera_X_pos).w,d2
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.xLeftFromCam16BH
+	move.w	#$28F0,d2
+.xLeftFromCam16BH:
 	addi.w	#24,d2
 	cmp.w	x_pos(a0),d2
 	ble.s	.xLeftOK16AU
@@ -21200,6 +21286,10 @@ CoopBossArenaClampOne16AU:
 	clr.w	inertia(a0)
 .xLeftOK16AU:
 	move.w	(Camera_X_pos).w,d2
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.xRightFromCam16BH
+	move.w	#$28F0,d2
+.xRightFromCam16BH:
 	addi.w	#(screen_width-24),d2
 	cmp.w	x_pos(a0),d2
 	bge.s	.xRightOK16AU
@@ -21218,6 +21308,12 @@ CoopBossArenaClampOne16AU:
 	move.w	d2,y_pos(a0)
 	clr.w	y_vel(a0)
 .yTopOK16AU:
+	; TESTE 16BF: a camera de Casino Night desce ate o piso ao
+	; iniciar o chefe. Nao puxar jogadores no chao para a altura
+	; temporaria da camera, pois isso os teletransporta para cima.
+	; O proprio piso do mapa limita a descida dos personagens.
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.done16AU
 	move.w	(Camera_Y_pos).w,d2
 	addi.w	#(screen_height-28),d2
 	cmp.w	y_pos(a0),d2
@@ -21225,6 +21321,88 @@ CoopBossArenaClampOne16AU:
 	move.w	d2,y_pos(a0)
 	clr.w	y_vel(a0)
 .done16AU:
+	rts
+
+; TESTE 16BI: limite horizontal da arena MCZ2 no modo 2P.
+; Enquanto o chefe estiver vivo, inclusive na preparacao, Sonic e Tails
+; nao podem atravessar a parede invisivel do lado direito da arena.
+; Em 1 PLAYER ou fora da arena em tela unica, nao faz nada.
+CoopBossMCZRightLimit16BI:
+	tst.b	($FFFFFF60).w
+	beq.s	.done16BI
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16BI
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16BI
+	btst	#0,($FFFFFF6E).w
+	bne.s	.skipSonic16BI
+	lea	(MainCharacter).w,a0
+	bsr.w	CoopBossMCZRightLimitOne16BI
+.skipSonic16BI:
+	btst	#1,($FFFFFF6E).w
+	bne.s	.done16BI
+	lea	(Sidekick).w,a0
+	bsr.w	CoopBossMCZRightLimitOne16BI
+.done16BI:
+	rts
+
+CoopBossMCZRightLimitOne16BI:
+	cmpi.b	#2,routine(a0)
+	bne.s	.done16BI
+	; Camera fixa MCZ = $20F0, largura 320, margem de 24px.
+	; O mesmo limite usado no combate, agora tambem na aproximacao.
+	move.w	#$2218,d2
+	cmp.w	x_pos(a0),d2
+	bge.s	.done16BI
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.done16BI:
+	rts
+
+; TESTE 16BK: barreira de entrada de Emerald Hill 2, so no boss coop.
+; Mesmo limite X=$2A18 usado em CoopBossArenaClampOne16AU durante a
+; luta. Antes do gatilho, os dois ja param ali sem serem teletransportados
+; para tras quando a camera trava. Apos a vitoria a barreira desaparece.
+CoopBossEHZRightLimit16BK:
+	tst.b	($FFFFFF60).w
+	beq.s	.done16BK
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16BK
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16BK
+	; TESTE 16BM: preservar o MESMO limite da camera na aproximacao
+	; (fase 2) E na preparacao (fase 4). Em 16BL a fase 4 reabria
+	; Camera_Max_X_pos para $2940, fazendo a camera ir e voltar
+	; quando o chefe comecava. Na fase 6, a trava normal assume.
+	cmpi.b	#2,(Dynamic_Resize_Routine).w
+	blo.s	.noCamCap16BL
+	cmpi.b	#6,(Dynamic_Resize_Routine).w
+	bhs.s	.noCamCap16BL
+	move.w	#$28F0,(Camera_Max_X_pos).w
+.noCamCap16BL:
+	btst	#0,($FFFFFF6E).w
+	bne.s	.skipSonic16BK
+	lea	(MainCharacter).w,a0
+	bsr.w	CoopBossEHZRightLimitOne16BK
+.skipSonic16BK:
+	btst	#1,($FFFFFF6E).w
+	bne.s	.done16BK
+	lea	(Sidekick).w,a0
+	bsr.w	CoopBossEHZRightLimitOne16BK
+.done16BK:
+	rts
+
+CoopBossEHZRightLimitOne16BK:
+	cmpi.b	#2,routine(a0)
+	bne.s	.done16BK
+	move.w	#$2A18,d2	; coincide com borda direita do combate
+	cmp.w	x_pos(a0),d2
+	bge.s	.done16BK
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.done16BK:
 	rts
 
 CoopArenaRestoreTimeRings:
@@ -21251,8 +21429,10 @@ CoopArenaRestoreTimeRings:
 ; Anéis e tempo da tentativa anterior nao sao restaurados.
 ; ---------------------------------------------------------------------------
 CoopArenaRestartBoth15Q:
-	clr.w	($FFFFFF6A).w	; anéis Sonic ao recomecar
-	clr.w	($FFFFFF6C).w	; anéis Tails ao recomecar
+	clr.b	($FFFFFF7F).w	; TESTE 16BC: nao reaplicar escudos apos morte de ambos
+	; TESTE 16BD: na arena cooperativa, ao reiniciar apos ambos morrerem,
+	; Sonic e Tails recebem 3 aneis cada. Nao altera respawn individual nem 1P.
+	move.l	#$00030003,($FFFFFF6A).w	; 3 aneis para Sonic (FF6A) e Tails (FF6C)
 	clr.l	($FFFFFF76).w	; tempo da nova tentativa
 	clr.l	($FFFFFF7A).w
 	clr.b	(Last_star_pole_hit).w
@@ -21289,6 +21469,15 @@ LevEvents_EHZ2_Routine1:
 LevEvents_EHZ2_Routine2:
 	cmpi.w	#$28F0,(Camera_X_pos).w
 	blo.s	.wait
+	; TESTE 16BH: em tela unica coop exigir os dois na entrada.
+	; O centro da camera sozinho nao indica que ambos chegaram.
+	tst.b	($FFFFFF60).w
+	beq.s	.checkSplit16BH
+	cmpi.w	#$2990,(MainCharacter+x_pos).w
+	blo.s	.wait
+	cmpi.w	#$2990,(Sidekick+x_pos).w
+	blo.s	.wait
+.checkSplit16BH:
 	tst.w	(Two_player_mode).w
 	beq.s	.bothReady
 	cmpi.w	#$28F0,(Camera_X_pos_P2).w
@@ -22319,6 +22508,14 @@ LevEvents_MCZ2_Routine1:
 .singlePlayer16AJ:
 	cmpi.w	#$2080,(Camera_X_pos).w
 	blo.s	.done16AJ
+	; TESTE 16BH: os dois precisam avancar alem do respawn $2120.
+	tst.b	($FFFFFF60).w
+	beq.s	.bothAtGate16BH
+	cmpi.w	#$2160,(MainCharacter+x_pos).w
+	blo.s	.done16AJ
+	cmpi.w	#$2160,(Sidekick+x_pos).w
+	blo.s	.done16AJ
+.bothAtGate16BH:
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
 	move.w	#$5D0,(Camera_Max_Y_pos_target).w
@@ -22434,6 +22631,14 @@ LevEvents_CNZ2_Routine1:
 .singlePlayer16AJ:
 	cmpi.w	#$27C0,(Camera_X_pos).w
 	blo.s	.done16AJ
+	; TESTE 16BH: nao ativar CNZ apenas porque a camera avancou.
+	tst.b	($FFFFFF60).w
+	beq.s	.bothAtGate16BH
+	cmpi.w	#$2860,(MainCharacter+x_pos).w
+	blo.s	.done16AJ
+	cmpi.w	#$2860,(Sidekick+x_pos).w
+	blo.s	.done16AJ
+.bothAtGate16BH:
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
 	move.w	#$62E,(Camera_Max_Y_pos_target).w
@@ -22447,6 +22652,23 @@ LevEvents_CNZ2_Routine1:
 LevEvents_CNZ2_Routine2:
 	cmpi.w	#$2890,(Camera_X_pos).w
 	blo.s	+	; rts
+	; TESTE 16BI: a camera e centralizada automaticamente na espera.
+	; A ativacao do chefe exige ambos os jogadores NO INTERIOR da arena.
+	; X=$2930 e o centro aproximado da tela fixa em X=$28A0.
+	tst.b	($FFFFFF60).w
+	beq.s	.bothReady16BI
+	cmpi.w	#$2930,(MainCharacter+x_pos).w
+	blo.s	+
+	cmpi.w	#$2930,(Sidekick+x_pos).w
+	blo.s	+
+.bothReady16BI:
+	; TESTE 16BH: em arena coop, esperar a camera descer para
+	; perto do piso antes de preparar a musica e o chefe.
+	tst.b	($FFFFFF60).w
+	beq.s	.yReady16BH
+	cmpi.w	#$620,(Camera_Y_pos).w
+	blo.s	+
+.yReady16BH:
 	move.b	#$F9,(Level_Layout+$C50).w
 	move.w	#$2860,(Camera_Min_X_pos).w
 	move.w	#$28E0,(Camera_Max_X_pos).w
@@ -28536,7 +28758,7 @@ loc_13EC4:
 Obj34_BackgroundOutInit:	; the background, going out
 	move.l	a0,-(sp)
 	move.l	d7,-(sp)
-	bsr.w	DeformBgLayer
+	jsr	(DeformBgLayer).l
 	move.l	(sp)+,d7
 	movea.l	(sp)+,a0 ; load 0bj address
 	addi_.b	#2,routine(a0)
@@ -94264,6 +94486,76 @@ CoopTitleBossShortcuts16AI:
 	move.b	#1,($FFFFFF61).w
 .doneBoss16AI:
 	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 16BE - ENQUADRAMENTO FIXO INDEPENDENTE DOS JOGADORES NO BOSS 2P.
+; EHZ2:  X=$28F0, Y=$388 (arena original do chefe).
+; CNZ2:  X=$28A0, Y=$600 (parte inferior da arena de pinball).
+; MCZ2:  X=$20F0, Y=$5C8 (plataforma e trecho do chefe).
+; Move no maximo 8 pixels/quadro para manter flags de scroll corretas.
+; Chamadas apenas quando CoopBossArenaLockActive16AU retornou 1.
+; a1=camera atual; a4=delta de camera; d4=posicao anterior (preservar).
+; ---------------------------------------------------------------------------
+CoopBossArenaCenterHoriz16BE:
+	move.w	#$28F0,d0
+	move.w	(Current_ZoneAndAct).w,d1
+	cmpi.w	#casino_night_zone_act_2,d1
+	bne.s	.checkMCZ16BE
+	move.w	#$28A0,d0
+	bra.s	.move16BE
+.checkMCZ16BE:
+	cmpi.w	#mystic_cave_zone_act_2,d1
+	bne.s	.move16BE
+	move.w	#$20F0,d0
+.move16BE:
+	sub.w	d4,d0
+	cmpi.w	#8,d0
+	ble.s	.checkNeg16BE
+	moveq	#8,d0
+.checkNeg16BE:
+	cmpi.w	#-8,d0
+	bge.s	.apply16BE
+	moveq	#-8,d0
+.apply16BE:
+	add.w	d0,(a1)
+	lsl.w	#8,d0
+	move.w	d0,(a4)
+	rts
+
+CoopBossArenaCenterVert16BE:
+	move.w	#$388,d0
+	move.w	(Current_ZoneAndAct).w,d1
+	cmpi.w	#casino_night_zone_act_2,d1
+	bne.s	.checkMCZ16BE
+	move.w	#$62E,d0	; enquadrar o piso da arena (limite vertical original CNZ2)
+	bra.s	.moveCasino16BF
+.checkMCZ16BE:
+	cmpi.w	#mystic_cave_zone_act_2,d1
+	bne.s	.move16BE
+	move.w	#$5C8,d0
+.move16BE:
+	moveq	#8,d2	; demais arenas preservadas
+	bra.s	.moveCommon16BF
+.moveCasino16BF:
+	moveq	#16,d2	; tempo de preparacao: voltar ao piso mais rapido
+.moveCommon16BF:
+	sub.w	d4,d0
+	cmp.w	d2,d0
+	ble.s	.checkNeg16BE
+	move.w	d2,d0
+.checkNeg16BE:
+	neg.w	d2
+	cmp.w	d2,d0
+	bge.s	.apply16BE
+	move.w	d2,d0
+.apply16BE:
+	add.w	d0,(a1)
+	lsl.w	#8,d0
+	move.w	d0,(a4)
+	rts
+
+
+; ---------------------------------------------------------------------------
 
 CoopProgression16AH:
 	; TESTE 16AH: campanha 2P em ordem fixa, com ou sem Special Stage:
