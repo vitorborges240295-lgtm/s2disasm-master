@@ -4540,6 +4540,9 @@ TitleScreen_Loop:
 	btst	#button_C,(Ctrl_1_Held).w
 	beq.s	.normalTitleStart16E
 	move.b	#1,($FFFFFF6F).w
+	; TESTE 16BR: limites de 50000 por jogador no Special Stage 2P direto.
+	move.l	#50000,(Next_Extra_life_score).w
+	move.l	#50000,(Next_Extra_life_score_2P).w
 	clr.b	($FFFFFF60).w
 	clr.b	($FFFFFF6E).w
 	clr.w	(Two_player_mode).w
@@ -4589,6 +4592,9 @@ TitleScreen_CheckIfChose2P:
 	moveq	#1,d1
 	move.w	d1,(Two_player_mode_copy).w
 	move.w	d1,(Two_player_mode).w
+	; TESTE 16BR: o modo 2P usa um limite independente de 50000.
+	move.l	#50000,(Next_Extra_life_score).w
+	move.l	#50000,(Next_Extra_life_score_2P).w
 
 	moveq	#0,d0
 	move.w	d0,(Got_Emerald).w
@@ -10572,8 +10578,35 @@ ContinueScreen:
 	move.l	d0,(Timer_2P).w
 	move.l	d0,(Score_2P).w
 	move.b	d0,(Last_star_pole_hit_2P).w
+	; TESTE 16BT: apos usar o Continue, preservar o ato atual e
+	; rearmar a campanha cooperativa em split-screen, desde o inicio
+	; (nenhum checkpoint, chefe ou escudo herdado do game over).
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.onePlayerContinue16BT
+	move.l	#50000,(Next_Extra_life_score).w
+	move.l	#50000,(Next_Extra_life_score_2P).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF61).w
+	clr.b	($FFFFFF6E).w
+	clr.b	($FFFFFF6F).w
+	clr.b	($FFFFFF7F).w
+	clr.w	(Game_Over_2P).w
+	clr.b	(Time_Over_flag).w
+	clr.b	(Time_Over_flag_2P).w
+	clr.b	($FFFFFF3A).w
+	clr.b	($FFFFFF3B).w
+	clr.b	($FFFFFF3C).w
+	move.w	#1,(Two_player_mode).w
+	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.coopReady16BT
+	; Sky Chase e tela unica e utiliza o Tornado no controle 2.
+	jsr	(CoopSkyChaseEnter16AM).l
+.coopReady16BT:
+	bra.s	.consumeContinue16BT
+.onePlayerContinue16BT:
 	move.l	#5000,(Next_Extra_life_score).w
 	move.l	#5000,(Next_Extra_life_score_2P).w
+.consumeContinue16BT:
 	subq.b	#1,(Continue_count).w
 	rts
 
@@ -11384,6 +11417,10 @@ CoopText_Act:
 ; Executada apenas uma vez ao entrar no GameMode_2PResults para o ato.
 ; ===========================================================================
 CoopApplyActBonuses:
+	; TESTE 16BT: acumulador local de bonus por ato para o Continue
+	; compartilhado. Sem musica, sem mexer no Continue do 1P.
+	clr.b	($FFFFFF3C).w
+	clr.l	-(sp)
 	; Sonic: tempo total em segundos
 	moveq	#0,d0
 	move.b	(Timer_minute).w,d0
@@ -11398,6 +11435,7 @@ CoopApplyActBonuses:
 	add.l	d1,d0
 	; 16AE: bonus de resultado ja chega em pontos completos (100 por anel).
 	jsr	(CoopMultiplyPoints16AE).l
+	move.l	d0,(sp)	; bonus individual do Sonic (valor completo)
 	jsr	(AddPoints).l
 	; Tails: cronometro individual, mesmas regras
 	moveq	#0,d0
@@ -11413,8 +11451,23 @@ CoopApplyActBonuses:
 	add.l	d1,d0
 	; 16AE: escala completa aplicada somente aqui, sem duplicar em AddPoints2.
 	jsr	(CoopMultiplyPoints16AE).l
+	add.l	d0,(sp)	; bonus do Tails soma ao do Sonic
 	lea	(Sidekick).w,a3	; necessario para AddPoints2 identificar P2
 	jsr	(AddPoints2).l
+	; TESTE 16BR: premiar limites acumulados no RESULT do ato,
+	; sem musica e somente uma vez. Contar tambem os pontos dos Badniks
+	; obtidos durante o ato, que nao deram vida imediatamente.
+	jsr	(CoopActAwardLives16BR).l
+	move.l	(sp)+,d0	; soma exata dos dois bonus deste encerramento
+	; Um Continue compartilhado por ato se soma >= 20.000 pontos.
+	; Nunca conceder por SCORE anterior ou pelo Special Stage.
+	cmpi.l	#20000,d0
+	blo.s	.noContinue16BT
+	cmpi.b	#$FF,(Continue_count).w
+	beq.s	.noContinue16BT
+	addq.b	#1,(Continue_count).w
+	move.b	#1,($FFFFFF3C).w
+.noContinue16BT:
 	rts
 
 ; d0=segundos; retorna d0=bonus de tempo com a tabela vanilla (15 s/faixa)
@@ -11516,12 +11569,34 @@ Setup2PResults_Act:
 	; Chunk_Table usa 40 colunas (80 bytes por linha).
 	lea	(Chunk_Table+$500).l,a2	; linha 16: TOTAL RING competitivo antigo
 	bsr.w	CoopClearResultRow
+	; TESTE 16BR: colocar EXTRA LIFE entre RINGS e TOTAL SCORE,
+	; sem mudar nenhuma tela 1P ou outros menus.
+	move.w	#$508,d2	; TESTE 16BS: linha 16, coluna 4, igual a RINGS
+	lea	(Text2P_ExtraLife16BR).l,a1
+	bsr.w	loc_8698
+	; Os numeros ficam sob as mesmas colunas dos RINGS de Sonic/Tails.
+	moveq	#0,d1
+	move.b	($FFFFFF3A).w,d1	; vidas ganhas por Sonic neste resultado
+	move.w	#$526,d2	; linha 16, coluna 19
+	bsr.w	sub_86B0
+	moveq	#0,d1
+	move.b	($FFFFFF3B).w,d1	; vidas ganhas por Tails neste resultado
+	move.w	#$53A,d2	; linha 16, coluna 29
+	bsr.w	sub_86B0
 	lea	(Chunk_Table+$5A0).l,a2	; linha 18: ITEM BOX antigo
 	bsr.w	CoopClearResultRow
 	lea	(Chunk_Table+$640).l,a2	; linha 20: nova posicao TOTAL RING
 	bsr.w	CoopClearResultRow
 	lea	(Chunk_Table+$6E0).l,a2	; linha 22: TOTAL competitivo antigo
 	bsr.w	CoopClearResultRow
+	; TESTE 16BT: usar essa linha para CONTINUE 0/1, compartilhado.
+	move.w	#$6E6,d2	; linha 22, coluna 3, alinhada com TOTAL RINGS
+	lea	(Text2P_Continue16BT).l,a1
+	bsr.w	loc_8698
+	moveq	#0,d1
+	move.b	($FFFFFF3C).w,d1
+	move.w	#$708,d2	; linha 22, colunas 20..25, igual aos totais
+	bsr.w	sub_86F6
 	; Apagar apenas a antiga coluna de vencedores nas linhas preservadas.
 	move.w	#$2C4,d2
 	lea	(Text2P_Blank).l,a1
@@ -12104,6 +12179,8 @@ Text2P_10Blank:		menutxt	"          "
 Text2P_TotalScore:	menutxt	"TOTAL SCORE"
 Text2P_TotalRing:	menutxt	"TOTAL RINGS"
 Text2P_Rings:		menutxt	"RINGS"
+Text2P_ExtraLife16BR:	menutxt	"EXTRA LIFE"
+Text2P_Continue16BT:	menutxt	"CONTINUE"
 Text2P_SonicName:	menutxt	"SONIC"
 Text2P_TailsName:	menutxt	"TAILS"
 
@@ -12312,8 +12389,9 @@ loc_8DF4:
 	moveq	#0,d0
 	move.l	d0,(Score).w
 	move.l	d0,(Score_2P).w
-	move.l	#5000,(Next_Extra_life_score).w
-	move.l	#5000,(Next_Extra_life_score_2P).w
+	; TESTE 16BR: reinicia marcos independentes ao iniciar outro jogo 2P.
+	move.l	#50000,(Next_Extra_life_score).w
+	move.l	#50000,(Next_Extra_life_score_2P).w
 	rts
 ; ===========================================================================
 
@@ -12853,7 +12931,7 @@ MenuScreen_LevelSelect:
 	lea	(Chunk_Table).l,a1
 	lea	(MapEng_LevSel).l,a0	; 2 bytes per 8x8 tile, compressed
 	move.w	#make_art_tile(ArtTile_VRAM_Start,0,0),d0
-	bsr.w	EniDec
+	jsr	(EniDec).l
 
 	lea	(Chunk_Table).l,a1
 	move.l	#vdpComm(VRAM_Plane_A_Name_Table,VRAM,WRITE),d0
@@ -12869,7 +12947,7 @@ MenuScreen_LevelSelect:
 	lea	(Chunk_Table+planeLoc(40,0,28)).l,a1
 	lea	(MapEng_LevSelIcon).l,a0
 	move.w	#make_art_tile(ArtTile_ArtNem_LevelSelectPics,0,0),d0
-	bsr.w	EniDec
+	jsr	(EniDec).l
 
 	bsr.w	LevelSelect_DrawIcon
 
@@ -13671,14 +13749,14 @@ EndgameCredits:
 	bsr.w	WaitForVint
 	dbf	d0,-
 
-	bsr.w	Pal_FadeToBlack
+	jsr	(Pal_FadeToBlack).l
 	lea	(off_B2CA).l,a1
 	addq.w	#1,(CreditsScreenIndex).w
 	move.w	(CreditsScreenIndex).w,d0
 	lsl.w	#2,d0
 	move.l	(a1,d0.w),d0
 	bpl.s	--
-	bsr.w	Pal_FadeToBlack
+	jsr	(Pal_FadeToBlack).l
 	jsrto	JmpTo_ClearScreen
 	move.l	#vdpComm($0000,VRAM,WRITE),(VDP_control_port).l
 	lea	(ArtNem_EndingTitle).l,a0
@@ -28937,6 +29015,17 @@ Obj39_TimeOver:
 	move.w	#1,(Level_Inactive_flag).w
 ; loc_1403E:
 Obj39_Check2PMode:
+	; TESTE 16BT: Game Over cooperativo conserva a tela original de
+	; CONTINUE (ou Sega Screen sem saldo). Nao passar pelo RESULT VS.
+	; O caminho de TIME OVER existente permanece igual.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.normal2PCheck16BT
+	tst.b	(Time_Over_flag).w
+	bne.s	.normal2PCheck16BT
+	tst.b	(Time_Over_flag_2P).w
+	bne.s	.normal2PCheck16BT
+	rts
+.normal2PCheck16BT:
 	tst.w	(Two_player_mode).w
 	beq.s	Obj39_Display
 
@@ -30460,7 +30549,7 @@ loc_15758:
 	move.w	d1,d4
 	moveq	#-16,d5
 	moveq	#64/2-1,d6
-	bsr.w	DrawBlockRow_CustomWidth
+	jsr	(DrawBlockRow_CustomWidth).l	; 16BT: alcance longo (sem mudar a rotina)
 	movem.l	(sp)+,d4-d6
 	addi.w	#16,d4
 	dbf	d6,-
@@ -90175,6 +90264,13 @@ AddPoints:
 .scaleLevel16AE:
 	bsr.w	CoopMultiplyPoints16AE
 .noLevelScale16AE:
+	; TESTE 16BQ: no Special Stage cooperativo, cada jogador ganha
+	; uma vida por faixa de 50.000 pontos ultrapassada pelo bonus.
+	; Nao conceder vidas extras por esta regra fora do Special Stage.
+	tst.b	($FFFFFF6F).w
+	beq.s	.noCoopSSLife16BQ
+	jsr	(CoopSSAwardSonic16BQ).l
+.noCoopSSLife16BQ:
 	lea	(Score).w,a3
 	add.l	d0,(a3)	; add d0*10 to the score
 	move.l	#999999,d1
@@ -90187,9 +90283,13 @@ AddPoints:
 	; nao concede vidas extras por atingir faixas de SCORE.
 	; 1P (inclusive seus resultados) conserva as regras originais.
 	cmpi.b	#GameModeID_2PResults,(Game_Mode).w
-	beq.s	.noScoreLife16AG
+	beq.w	.noScoreLife16AG
 	tst.b	($FFFFFF6F).w	; Special Stage cooperativo
-	bne.s	.noScoreLife16AG
+	bne.w	.noScoreLife16AG
+	; TESTE 16BQ: no cooperativo, premios por SCORE apenas no SS.
+	; Bloquear tambem durante os atos e arenas, sem mudar o 1 PLAYER.
+	tst.w	(Two_player_mode_copy).w
+	bne.w	.noScoreLife16AG
 	cmp.l	(Next_Extra_life_score).w,d0
 	blo.s	+	; rts
 	addi.l	#5000,(Next_Extra_life_score).w
@@ -90200,6 +90300,9 @@ AddPoints:
 ; ===========================================================================
 +
 .noScoreLife16AG:
+	; TESTE 16BR: nao consumir marcos no 2P durante o ato.
+	tst.w	(Two_player_mode_copy).w
+	bne.s	.doneNoLife16AG
 	; Acompanhar os marcos de 5000 pontos sem entregar vidas.
 	; Se nao avancarmos o proximo marco, o primeiro Badnik do ato
 	; seguinte acabaria entregando a vida que foi bloqueada aqui.
@@ -90260,6 +90363,11 @@ AddPoints2:
 .scaleLevel16AE:
 	bsr.w	CoopMultiplyPoints16AE
 .noLevelScale16AE:
+	; TESTE 16BQ: recompensa independente para Tails somente no SS 2P.
+	tst.b	($FFFFFF6F).w
+	beq.s	.noCoopSSLife16BQ
+	jsr	(CoopSSAwardTails16BQ).l
+.noCoopSSLife16BQ:
 	lea	(Score_2P).w,a3
 	add.l	d0,(a3)	; add d0*10 to the score
 	move.l	#999999,d1
@@ -90272,9 +90380,12 @@ AddPoints2:
 	; nao concede vidas extras por atingir faixas de SCORE.
 	; 1P (inclusive seus resultados) conserva as regras originais.
 	cmpi.b	#GameModeID_2PResults,(Game_Mode).w
-	beq.s	.noScoreLife16AG
+	beq.w	.noScoreLife16AG
 	tst.b	($FFFFFF6F).w	; Special Stage cooperativo
-	bne.s	.noScoreLife16AG
+	bne.w	.noScoreLife16AG
+	; TESTE 16BQ: nenhuma vida por SCORE fora do SS cooperativo.
+	tst.w	(Two_player_mode_copy).w
+	bne.w	.noScoreLife16AG
 	cmp.l	(Next_Extra_life_score_2P).w,d0
 	blo.s	+	; rts
 	addi.l	#5000,(Next_Extra_life_score_2P).w
@@ -90285,6 +90396,9 @@ AddPoints2:
 ; ===========================================================================
 +
 .noScoreLife16AG:
+	; TESTE 16BR: nao consumir marcos no 2P durante o ato.
+	tst.w	(Two_player_mode_copy).w
+	bne.s	.doneNoLife16AG
 	; Acompanhar os marcos de 5000 pontos sem entregar vidas.
 	; Se nao avancarmos o proximo marco, o primeiro Badnik do ato
 	; seguinte acabaria entregando a vida que foi bloqueada aqui.
@@ -90299,6 +90413,105 @@ AddPoints2:
 .doneNoLife16AG:
 	rts
 ; End of function AddPoints2
+
+; ---------------------------------------------------------------------------
+; TESTE 16BR: limite persistente de 50000 para cada jogador no COOP.
+; No RESULT do ato credita e exibe quantas vidas foram ganhas; sem musica.
+; No Special Stage recompensa imediatamente e so toca 1-UP se nao toca.
+; $FFFFFF3A / $FFFFFF3B: duas bytes livres ao lado de SS_Total_Won,
+; usadas exclusivamente para a contagem de vidas do resultado do ato.
+; O modo 1 PLAYER continua usando a rotina original com limites 5000.
+; ---------------------------------------------------------------------------
+CoopActAwardLives16BR:
+	movem.l	d0-d2/a0-a2,-(sp)
+	clr.b	($FFFFFF3A).w
+	clr.b	($FFFFFF3B).w
+	; Sonic: considerar o SCORE final, incluindo TIME/RINGS bonus.
+	move.l	(Score).w,d1
+	lea	(Life_count).w,a1
+	lea	(Next_Extra_life_score).w,a2
+	bsr.w	CoopAwardThresholds16BR
+	move.b	d2,($FFFFFF3A).w
+	tst.w	d2
+	beq.s	.noSonicUpdate16BR
+	move.b	#1,(Update_HUD_lives).w
+.noSonicUpdate16BR:
+	; Tails: SCORE, limite e vidas completamente independentes.
+	move.l	(Score_2P).w,d1
+	lea	(Life_count_2P).w,a1
+	lea	(Next_Extra_life_score_2P).w,a2
+	bsr.w	CoopAwardThresholds16BR
+	move.b	d2,($FFFFFF3B).w
+	tst.w	d2
+	beq.s	.doneAct16BR
+	move.b	#1,(Update_HUD_lives_2P).w
+.doneAct16BR:
+	movem.l	(sp)+,d0-d2/a0-a2
+	rts
+
+; d1: pontuacao acumulada apos o bonus
+; a1: contador de vidas; a2: proximo limite de 50000
+; d2: quantidade de vidas concedidas; nenhum som e solicitado.
+CoopAwardThresholds16BR:
+	moveq	#0,d2
+.checkThreshold16BR:
+	cmp.l	(a2),d1
+	blo.s	.doneThreshold16BR
+	addq.b	#1,(a1)
+	addi.l	#50000,(a2)
+	addq.w	#1,d2
+	bra.s	.checkThreshold16BR
+.doneThreshold16BR:
+	rts
+
+CoopSSAwardSonic16BQ:
+	movem.l	d0-d3/a0-a2,-(sp)
+	lea	(Score).w,a0
+	lea	(Life_count).w,a1
+	lea	(Next_Extra_life_score).w,a2
+	moveq	#0,d3
+	bra.s	CoopSSAwardLifeCheck16BQ
+
+CoopSSAwardTails16BQ:
+	movem.l	d0-d3/a0-a2,-(sp)
+	lea	(Score_2P).w,a0
+	lea	(Life_count_2P).w,a1
+	lea	(Next_Extra_life_score_2P).w,a2
+	moveq	#1,d3
+
+CoopSSAwardLifeCheck16BQ:
+	; Calcula o novo SCORE sem alterar d0, que o chamador somara depois.
+	move.l	(a0),d1
+	add.l	d0,d1
+	cmpi.l	#999999,d1
+	bls.s	.scoreCapped16BR
+	move.l	#999999,d1
+.scoreCapped16BR:
+	bsr.w	CoopAwardThresholds16BR
+	tst.w	d2
+	beq.s	.return16BR
+	tst.b	d3
+	bne.s	.updateTails16BR
+	move.b	#1,(Update_HUD_lives).w
+	bra.s	.checkMusic16BR
+.updateTails16BR:
+	move.b	#1,(Update_HUD_lives_2P).w
+.checkMusic16BR:
+	; Preserva a regra 16BQ: nunca reiniciar a musica 1-UP em andamento.
+	cmpi.b	#MusID_ExtraLife,(Sound_Queue.Music0).w
+	beq.s	.return16BR
+	cmpi.b	#MusID_ExtraLife,(Sound_Queue.Music1).w
+	beq.s	.return16BR
+	stopZ80
+	move.b	(Z80_RAM+zAbsVar+zVar.1upPlaying).l,d3
+	startZ80
+	tst.b	d3
+	bne.s	.return16BR
+	move.w	#MusID_ExtraLife,d0
+	jsr	(PlayMusic).l
+.return16BR:
+	movem.l	(sp)+,d0-d3/a0-a2
+	rts
 
 ; ---------------------------------------------------------------------------
 ; TESTE 16AE: d0 = d0*10 para converter pontuacao interna para HUD completo.
