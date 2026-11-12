@@ -19161,6 +19161,17 @@ LoadTilesAsYouMove:
 	lea	(Camera_P2_copy).w,a3	; second player camera
 	lea	(Level_Layout).w,a4
 	move.w	#vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+	; TESTE 16DX: o bloco da parede CNZ2 abre apos o boss.
+	; O sinal de redraw era aplicado so no foreground de Sonic.
+	; Com duas cameras, redesenhar tambem o foreground de Tails
+	; antes de limpar o sinal, sem alterar colisao ou scroll.
+	tst.b	(Screen_redraw_flag).w
+	beq.s	.drawP2Normal16DX
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.drawP2Normal16DX
+	bsr.w	Draw_All_P2_16DX
+	bra.s	+
+.drawP2Normal16DX:
 	bsr.w	Draw_FG_P2
 
 +
@@ -19284,6 +19295,27 @@ Draw_FG_P2:
 return_DBC0:
 	rts
 ; End of function Draw_FG_P2
+
+; TESTE 16DX: atualizacao integral da tela P2 quando o chefe CNZ2
+; troca a parede da arena ($F9 -> $DD). A rotina Draw_All original
+; usa exclusivamente a camera de Sonic, portanto Tails ficava com
+; os blocos antigos ate sua propria camera se movimentar.
+Draw_All_P2_16DX:
+	moveq	#-block_width,d4
+	moveq	#(1+screen_height/block_height+1)-1,d6
+.redrawRow16DX:
+	movem.l	d4-d6,-(sp)
+	moveq	#-block_width,d5
+	move.w	d4,d1
+	bsr.w	CalculateVRAMAddressOfBlockForPlayer2
+	move.w	d1,d4
+	moveq	#-block_width,d5
+	bsr.w	DrawBlockRow
+	movem.l	(sp)+,d4-d6
+	addi.w	#block_height,d4
+	dbf	d6,.redrawRow16DX
+	clr.b	(Scroll_flags_copy_P2).w
+	rts
 
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
@@ -22794,8 +22826,18 @@ LevEvents_CNZ2_Routine1:
 	cmpi.w	#$2670,(Camera_X_pos_P2).w
 	blo.s	.splitLimit16CG
 .enterSplit16DF:
-	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
-	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+	; TESTE 16DW: nao fixar os limites esquerdos na entrada de CNZ2.
+	; O primeiro a cruzar X=$2670 congelava a camera de CADA jogador
+	; em posicoes diferentes, criando paredes invisiveis intermitentes.
+	; As travas da arena ($2850) continuam na rotina 2 quando ambos
+	; alcancarem o gatilho real do chefe.
+	; 6 NOPs substituem 2 MOVE.W (12 bytes), sem deslocar a ROM.
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 	move.w	#$29A0,(Camera_Max_X_pos).w
 	move.w	#$29A0,(Tails_Max_X_pos).w
 	; TESTE 16CH: acompanhar o pinball verticalmente nas duas cameras.
@@ -22806,8 +22848,12 @@ LevEvents_CNZ2_Routine1:
 	addq.b	#2,(Dynamic_Resize_Routine).w
 	rts
 .splitLimit16CG:
-	move.w	#$26A0,(Camera_Max_X_pos).w
-	move.w	#$26A0,(Tails_Max_X_pos).w
+	; TESTE 16DV: retirar a trava antecipada X=$26A0 na aproximacao.
+	; A camera pode ir ate a mesma borda que a etapa de entrada libera.
+	; A luta ainda depende das duas cameras e dos dois personagens
+	; em LevEvents_CNZ2_Routine2; nao tocar na arena nem no respawn.
+	move.w	#$29A0,(Camera_Max_X_pos).w
+	move.w	#$29A0,(Tails_Max_X_pos).w
 	rts
 .singlePlayer16CG:
 	; Nao alterar fluxo original 1P/arena em tela unica existente.
@@ -34581,15 +34627,28 @@ ObjectsManager_Init:
 	lea	(Off_Objects).l,a0	; Next, we load the first pointer in the object layout list pointer index,
 	movea.l	a0,a1			; then copy it for quicker use later.
 	adda.w	(a0,d0.w),a0		; (Point1 * 2) + $003E
-	tst.w	(Two_player_mode).w	; skip if not in 2-player vs mode
-	beq.s	+
-	cmpi.b	#casino_night_zone,(Current_Zone).w	; skip if not Casino Night Zone
-	bne.s	+
-	lea	(Objects_CNZ1_2P).l,a0	; CNZ 1 2-player object layout
-	tst.b	(Current_Act).w		; skip if not past act 1
-	beq.s	+
-	lea	(Objects_CNZ2_2P).l,a0	; CNZ 2 2-player object layout
-+
+	; TESTE 16DU: layouts exclusivos do Act 2 em 2P, removendo apenas
+	; o ultimo checkpoint de EHZ2 e MCZ2. Os objetos 1P nao mudam.
+	tst.w	(Two_player_mode).w
+	beq.s	.layoutDone16DU
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkMCZ16DU
+	lea	(Objects_EHZ2_2P).l,a0
+	bra.s	.layoutDone16DU
+.checkMCZ16DU:
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkCNZ16DU
+	lea	(Objects_MCZ2_2P).l,a0
+	bra.s	.layoutDone16DU
+.checkCNZ16DU:
+	; Casino Night 2P permanece com a lista especifica ja aprovada.
+	cmpi.b	#casino_night_zone,(Current_Zone).w
+	bne.s	.layoutDone16DU
+	lea	(Objects_CNZ1_2P).l,a0
+	tst.b	(Current_Act).w
+	beq.s	.layoutDone16DU
+	lea	(Objects_CNZ2_2P).l,a0
+.layoutDone16DU:
 	; initialize each object load address with the first object in the layout
 	move.l	a0,(Obj_load_addr_right).w
 	move.l	a0,(Obj_load_addr_left).w
@@ -66262,17 +66321,42 @@ loc_2F8AA:
 ; ---------------------------------------------------------------------------
 
 loc_2F8B4:
+	; TESTE 16DS: na EHZ cooperativa, qualquer jogador vivo pode
+	; provocar o desprendimento do espinho quando o chefe tem 1 HP.
+	; Em 1 Player, preservar exatamente a verificacao original de Sonic.
+	tst.w	(Two_player_mode).w
+	beq.s	CoopEHZSpikeCheckSonic16DS
+	cmpi.b	#2,(MainCharacter+routine).w	; Sonic esta jogando?
+	bne.s	CoopEHZSpikeCheckTails16DS
+CoopEHZSpikeCheckSonic16DS:
 	move.w	x_pos(a0),d0
 	sub.w	(MainCharacter+x_pos).w,d0
 	bpl.s	loc_2F8C8
-	btst	#status.npc.x_flip,status(a1)	; Sonic right from spike
-	bne.s	loc_2F8D2	; spike facing right
-	rts
+	btst	#status.npc.x_flip,status(a1)	; Sonic a direita
+	bne.s	loc_2F8D2	; espinho apontando para a direita
+	bra.s	CoopEHZSpikeCheckTails16DS
 ; ---------------------------------------------------------------------------
 
 loc_2F8C8:
-	btst	#status.npc.x_flip,status(a1)	; Sonic left from spike
-	beq.s	loc_2F8D2	; spike facing left
+	btst	#status.npc.x_flip,status(a1)	; Sonic a esquerda
+	beq.s	loc_2F8D2	; espinho apontando para a esquerda
+; ---------------------------------------------------------------------------
+CoopEHZSpikeCheckTails16DS:
+	; Fora do modo 2P nao ha segundo alvo: comportamento original.
+	tst.w	(Two_player_mode).w
+	beq.s	CoopEHZSpikeNoTarget16DS
+	cmpi.b	#2,(Sidekick+routine).w	; Tails ainda esta vivo?
+	bne.s	CoopEHZSpikeNoTarget16DS
+	move.w	x_pos(a0),d0
+	sub.w	(Sidekick+x_pos).w,d0
+	bpl.s	CoopEHZSpikeTailsLeft16DS
+	btst	#status.npc.x_flip,status(a1)	; Tails a direita
+	bne.s	loc_2F8D2
+CoopEHZSpikeNoTarget16DS:
+	rts
+CoopEHZSpikeTailsLeft16DS:
+	btst	#status.npc.x_flip,status(a1)	; Tails a esquerda
+	beq.s	loc_2F8D2
 	rts
 ; ---------------------------------------------------------------------------
 
@@ -94879,6 +94963,11 @@ Objects_SCZ_1:	BINCLUDE	"level/objects/SCZ_1.bin"
 Objects_SCZ_2:	BINCLUDE	"level/objects/SCZ_2.bin"
 	ObjectLayoutBoundary
 Objects_Null:
+	ObjectLayoutBoundary
+	; TESTE 16DU: mapas especificos para 2P, mantendo os mapas 1P intocados.
+Objects_EHZ2_2P:	BINCLUDE	"level/objects/EHZ_2_2P.bin"
+	ObjectLayoutBoundary
+Objects_MCZ2_2P:	BINCLUDE	"level/objects/MCZ_2_2P.bin"
 	ObjectLayoutBoundary
 	; Another strange space for a layout
 	ObjectLayoutBoundary
