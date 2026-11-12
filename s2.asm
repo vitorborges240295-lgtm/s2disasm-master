@@ -5128,6 +5128,8 @@ Level_FromCheckpoint:
 	jsr	(RingsManager).l				; initialize ring positions
 	jsr	(SpecialCNZBumpers).l				; initialize bumper positions
 	jsr	(RunObjects).l					; execute level objects
+	; TESTE 16FD: dar aneis/escudos apenas ao inicio dos atalhos de chefe 2P.
+	jsr	(CoopBossShortcutGrant16FD).l
 	jsr	(BuildSprites).l				; build sprites to show level objects
 	jsrto	JmpTo_AniArt_Load				; load animated stage artwork
 	bsr.w	SetLevelEndType					; determine if we should be using a signpost or capsule
@@ -21240,9 +21242,57 @@ CoopBossShortcutStart:
 .setStartAndClear16AJ:
 	move.w	d1,(MainCharacter+x_pos).w
 	move.w	d0,(MainCharacter+y_pos).w
+	; 16FD: manter FF61=1 ate inicializar aneis e escudos depois de RunObjects.
+	bra.s	.done
 .clearFlag:
 	clr.b	($FFFFFF61).w
 .done:
+	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 16FD: bonus de entrada nos atalhos A/B/C + START (somente 2P).
+; Chamado uma unica vez apos a inicializacao dos personagens e do HUD,
+; quando o carregamento normal ja zerou os aneis dos dois jogadores.
+; FF61=1/2/3 identifica os atalhos EHZ2/CNZ2/MCZ2. A flag de EHZ
+; e consumida aqui; as outras continuam ate a entrada fisica do chefe.
+CoopBossShortcutGrant16FD:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16FD
+	moveq	#0,d0
+	move.b	($FFFFFF61).w,d0
+	beq.s	.done16FD
+	cmpi.b	#1,d0
+	bne.s	.checkCNZ16FD
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16FD
+	bra.s	.grant16FD
+.checkCNZ16FD:
+	cmpi.b	#2,d0
+	bne.s	.checkMCZ16FD
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16FD
+	bra.s	.grant16FD
+.checkMCZ16FD:
+	cmpi.b	#3,d0
+	bne.s	.done16FD
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16FD
+.grant16FD:
+	move.w	#40,(Ring_count).w
+	move.w	#20,(Ring_count_2P).w
+	ori.b	#1,(Update_HUD_rings).w
+	ori.b	#1,(Update_HUD_rings_2P).w
+	bset	#status_secondary.shield,(MainCharacter+status_secondary).w
+	bset	#status_secondary.shield,(Sidekick+status_secondary).w
+	move.b	#ObjID_Shield,(Sonic_Shield+id).w
+	move.w	#MainCharacter,(Sonic_Shield+parent).w
+	move.b	#ObjID_Shield,(Tails_Shield+id).w
+	move.w	#Sidekick,(Tails_Shield+parent).w
+	; O atalho EHZ nao precisa manter sua flag ao longo da fase.
+	cmpi.b	#1,d0
+	bne.s	.done16FD
+	clr.b	($FFFFFF61).w
+.done16FD:
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -39789,6 +39839,13 @@ return_1AB36:
 
 ; loc_1AB38: test_set_SS:
 Sonic_CheckGoSuper:
+	; TESTE 16FD: Sky Chase 2P usa tela unica, mas copia o modo 2P.
+	; Bloquear Super nesta zona SOMENTE quando a identidade 2P esta ativa.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.skyAllowed16FD
+	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	beq.w	return_1ABA4
+.skyAllowed16FD:
 	tst.b	(Super_Sonic_flag).w	; is Sonic already Super?
 	bne.w	return_1ABA4		; if yes, branch
 	cmpi.b	#7,(Emerald_count).w	; does Sonic have exactly 7 emeralds?
@@ -40124,9 +40181,22 @@ CoopSuper2PManager16EX:
 	jsr	(Sonic_RevertToNormal).l
 	movea.l	(sp)+,a0
 .checkTailsRevert16EY:
+	; TESTE 16FF: apenas a saida de Super Tails precisa
+	; restaurar a musica quando nenhum dos dois permanece Super.
 	tst.b	(CoopSuperTails_flag).w
 	beq.s	.poolAvailable16EY
 	jsr	(CoopSuperTailsRevert16EW).l
+	; Sonic continua Super: nao interromper a musica Super.
+	tst.b	(Super_Sonic_flag).w
+	bne.s	.poolAvailable16EY
+	; Sem jogador em fase, o resultado controla a musica.
+	tst.b	(Update_HUD_timer).w
+	bne.s	.restoreStageMusic16FF
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.poolAvailable16EY
+.restoreStageMusic16FF:
+	move.w	(Level_Music).w,d0
+	jsr	(PlayMusic).l
 .poolAvailable16EY:
 	rts
 
@@ -45195,11 +45265,10 @@ Obj38_Shield:
 	beq.w	JmpTo7_DeleteObject
 	bra.s	.renderShield16EW
 .tailsGoldenShield16EX:
-	; 16EZ: a paleta 0 mantem a aura dourada do Super Sonic.
-	; O segundo comando permanece com mesmo tamanho para conservar
-	; todos os enderecos da ROM; nao forca mais a paleta 1 (azulada).
+	; 16FE: escudo dourado usa indice de amarelo estavel ($0EE)
+	; da paleta 1 no modo 2P (EHZ/CNZ/MCZ), sem alterar outras cores.
 	andi.w	#$9FFF,art_tile(a0)
-	ori.w	#$0000,art_tile(a0)
+	ori.w	#$2000,art_tile(a0)
 .renderShield16EW:
 	move.w	x_pos(a2),x_pos(a0)
 	move.w	y_pos(a2),y_pos(a0)
