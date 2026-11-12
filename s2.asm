@@ -6260,6 +6260,10 @@ SetLevelEndType:
 	move.w	#0,(Level_Has_Signpost).w	; set level type to non-signpost
 	tst.w	(Two_player_mode).w	; is it two-player competitive mode?
 	beq.s	.normalEnding16AJ
+	; TESTE 16BV: EHZ2 em tela dividida termina com o boss/capsula,
+	; sem tratar o ato como final de placa no modo 2P.
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.normalEnding16AJ
 	; TESTE 16BD: CNZ2/MCZ2 sao fases com chefes no coop, nao signpost.
 	; Isso vale tambem na progressao normal, sem comandos de atalho.
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -20912,6 +20916,10 @@ RunDynamicLevelEvents:
 	add.w	d0,d0
 	move.w	DynamicLevelEventIndex(pc,d0.w),d0
 	jsr	DynamicLevelEventIndex(pc,d0.w)
+	; TESTE 16DQ: o gatilho de qualquer boss define Current_Boss_ID.
+	; Cancelar escudo, invencibilidade e velocidade de ambos ainda neste quadro.
+	; Funciona com 2 cameras e com a antiga arena coop em tela unica.
+	jsr	(CoopBossCancelEntryPowerups16DQ).l
 	moveq	#2,d1
 	move.w	(Camera_Max_Y_pos_target).w,d0
 	sub.w	(Camera_Max_Y_pos).w,d0
@@ -20984,6 +20992,7 @@ LevEvents_EHZ2_Index:	offsetTable
 	offsetTableEntry.w LevEvents_EHZ2_Routine2	; 2
 	offsetTableEntry.w LevEvents_EHZ2_Routine3	; 4
 	offsetTableEntry.w LevEvents_EHZ2_Routine4	; 6
+	offsetTableEntry.w LevEvents_EHZ2_Routine5_16CB	; 8 (capsula criada)
 ; ===========================================================================
 ; loc_E676:
 ; ---------------------------------------------------------------------------
@@ -20992,6 +21001,20 @@ LevEvents_EHZ2_Index:	offsetTable
 ; d0=Y, d1=X; chamado antes de inicializar as duas cameras.
 ; FF61 e RAM livre original, FF60 continua reservado para arena em 1P.
 ; ---------------------------------------------------------------------------
+; TESTE 16DH: ponto de retorno comum para chefes cooperativos 2P.
+; Chamado somente quando AMBOS ativaram o chefe. Recebe d0=X e d1=Y
+; do Sonic. Como o raio de Tails e 4px menor, soma-se 4 ao Y dele
+; para os dois repousarem no mesmo piso, sem teleportar jogadores vivos.
+; Os Obj01/Obj02_ResetLevel usam Saved_x/y_pos no respawn normal.
+; Proximos chefes podem reutilizar esta rotina no seu gatilho de luta.
+CoopBossSetRespawnCenter16DH:
+	move.w	d0,(Saved_x_pos).w
+	move.w	d0,(Saved_x_pos_2P).w
+	move.w	d1,(Saved_y_pos).w
+	addq.w	#4,d1
+	move.w	d1,(Saved_y_pos_2P).w
+	rts
+
 CoopBossShortcutStart:
 	; TESTE 16AJ: novos atalhos permanecem em split-screen ate os
 	; dois jogadores chegarem ao fim do mapa competitivo.
@@ -21012,9 +21035,12 @@ CoopBossShortcutStart:
 .cnzShortcut16AJ:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.clearFlag
-	move.w	#$26D0,d1	; camera comeca em $2630, limite 2P=$26A0
-	move.w	#$066D,d0	; TESTE 16AL: piso CNZ2 em Y=$0680 (raio Sonic=$13)
-	move.w	#$2630,d2	; impedir recuar ao mapa anterior
+	; TESTE 16DM: atalho B+START perto do ultimo checkpoint em CNZ2.
+	; Nenhuma mudanca no gerenciador de objetos 2P. O checkpoint
+	; continua removido do layout, sem alterar o respawn do chefe.
+	move.w	#$2480,d1	; antes da arena
+	move.w	#$066D,d0	; altura de entrada no piso
+	move.w	#$23E0,d2	; limite esquerdo inicial do atalho
 	bra.s	.setStartAndLock16AJ
 .mczShortcut16AJ:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
@@ -21324,6 +21350,9 @@ CoopBossCameraActive16BH:
 ; 24px nas laterais, 32px acima, 28px abaixo. Ao tocar a barreira,
 ; zera a velocidade nesse eixo sem interferir no contador de pontos.
 CoopBossArenaClamp16AU:
+	; TESTE 16CY: manter a camera original de CNZ com barreira
+	; independente proxima da capsula, so apos derrotar o chefe.
+	bsr.w	CoopBossCNZCapsuleLimit16CY
 	; TESTE 16BK: em Emerald Hill, manter o MESMO limite direito
 	; da luta ja na aproximacao em tela unica. Evita que Sonic ou
 	; Tails avancem demais e sejam puxados para tras ao iniciar o boss.
@@ -21344,6 +21373,39 @@ CoopBossArenaClamp16AU:
 	lea	(Sidekick).w,a0
 	bsr.w	CoopBossArenaClampOne16AU
 .done16AU:
+	rts
+
+; TESTE 16CZ: preservar o limite de scroll original ($2B20) e
+; posicionar a barreira na BORDA DIREITA DE CADA CAMERA (24px de
+; margem), nao logo apos a capsula. Vale antes/depois do botao e
+; nao altera a fuga do Eggman, a capsula ou o Results.
+CoopBossCNZCapsuleLimit16CY:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16CY
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16CY
+	cmpi.b	#8,(Dynamic_Resize_Routine).w
+	blo.s	.done16CY
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.done16CY
+	lea	(MainCharacter).w,a0
+	move.w	(Camera_X_pos).w,d2
+	bsr.s	.clampOne16CY
+	lea	(Sidekick).w,a0
+	move.w	(Camera_X_pos_P2).w,d2
+	bsr.s	.clampOne16CY
+.done16CY:
+	rts
+.clampOne16CY:
+	cmpi.b	#2,routine(a0)	; nao interferir em mortes e respawns
+	bne.s	.endOne16CY
+	addi.w	#(screen_width-24),d2	; fim da tela menos 24 pixels
+	cmp.w	x_pos(a0),d2
+	bge.s	.endOne16CY
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.endOne16CY:
 	rts
 
 CoopBossArenaClampOne16AU:
@@ -21533,13 +21595,9 @@ LevEvents_EHZ2_Routine1:
 	cmpi.w	#$2780,(Camera_X_pos_P2).w
 	blo.s	.wait
 .bothReady:
-	; TESTE 15D: converte para uma tela via recarga do ato em modo 1P.
-	; FF60=1 guarda o estado da arena ate mudar de ato.
-	tst.w	(Two_player_mode).w
-	beq.s	.normal
-	jsr	(CoopArenaEnterFullScreen).l
-	rts
-.normal:
+	; TESTE 16BV: somente EHZ2 usa a luta em duas cameras. Nao
+	; desligar Two_player_mode, nao acionar FF60 nem recarregar o ato.
+	; O evento original continua com limites independentes P1/P2.
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	; Nao prender Tails na posicao de Sonic: manter cameras independentes.
 	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
@@ -21567,6 +21625,14 @@ LevEvents_EHZ2_Routine2:
 	cmpi.w	#$28F0,(Camera_X_pos_P2).w
 	blo.s	.wait
 .bothReady:
+	; TESTE 16DH: somente EHZ2 cooperativo em split-screen.
+	; Reiniciar no gatilho do boss ($2990), nao no canto do ato.
+	tst.w	(Two_player_mode).w
+	beq.s	.noCoopRespawnCenter16DH
+	move.w	#$2990,d0
+	move.w	#$0410,d1
+	jsr	(CoopBossSetRespawnCenter16DH).l
+.noCoopRespawnCenter16DH:
 	move.w	#$28F0,(Camera_Min_X_pos).w
 	move.w	#$2940,(Camera_Max_X_pos).w
 	move.w	#$28F0,(Tails_Min_X_pos).w
@@ -21598,7 +21664,7 @@ LevEvents_EHZ2_Routine3:
 +
 	addq.b	#1,(Boss_spawn_delay).w
 	cmpi.b	#$5A,(Boss_spawn_delay).w
-	blo.s	++
+	blo.s	.waitBossSpawn16CB
 	jsrto	JmpTo_AllocateObject
 	bne.s	+
 
@@ -21611,19 +21677,40 @@ LevEvents_EHZ2_Routine3:
 	; TESTE 15U: musica do Eggman quando o chefe de fato aparece.
 	move.w	#MusID_Boss,d0
 	jsrto	JmpTo3_PlayMusic
+.waitBossSpawn16CB:
 	rts
 ; ===========================================================================
 ; loc_E738:
 LevEvents_EHZ2_Routine4:
 	tst.b	(Boss_defeated_flag).w
-	beq.s	+
-	; TESTE 15B: abrir a saida apos a derrota do chefe.
-	; O boss expande Camera_Max_X_pos ate $2AB0 progressivamente.
+	beq.s	.done16CB
+	; TESTE 16CD: a capsula surge na posicao original assim que a
+	; derrota do chefe e registrada, antes de qualquer camera chegar.
+	; No 2P, MarkObjGone conserva o objeto fora da area visivel;
+	; ele aparece naturalmente quando a camera chega a sua posicao.
+	; O 1 PLAYER continua usando o seu evento original.
+	tst.w	(Two_player_mode).w
+	beq.s	.cameraAfterBoss16CB
+	jsr	(AllocateObject).l
+	bne.s	.cameraAfterBoss16CB	; sem slot: tentar novamente
+	move.b	#ObjID_EggPrison,id(a1)
+	move.b	#1,subtype(a1)	; marcador: capsula dinamica
+	move.w	#$2B50,x_pos(a1)	; posicao original da fase
+	move.w	#$422,y_pos(a1)
+	addq.b	#2,(Dynamic_Resize_Routine).w ; sem duplicar a capsula
+.cameraAfterBoss16CB:
 	; Manter o limite esquerdo independente para cada camera.
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
 	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
-+
+.done16CB:
+	rts
+; ---------------------------------------------------------------------------
+LevEvents_EHZ2_Routine5_16CB:
+	; Depois de criar a capsula, manter a liberacao da arena.
+	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
+	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
 	rts
 
 ; ===========================================================================
@@ -22693,111 +22780,202 @@ LevEvents_CNZ2_Index: offsetTable
 	offsetTableEntry.w LevEvents_CNZ2_Routine2	; 2
 	offsetTableEntry.w LevEvents_CNZ2_Routine3	; 4
 	offsetTableEntry.w LevEvents_CNZ2_Routine4	; 6
+	offsetTableEntry.w LevEvents_CNZ2_Routine5_16CG	; 8
 ; ===========================================================================
 ; loc_F28E:
 LevEvents_CNZ2_Routine1:
+	; TESTE 16DF: liberar a entrada da arena quando QUALQUER
+	; camera alcancar X=$2670, sem esperar o parceiro.
+	; A rotina 2 continua exigindo Sonic E Tails no gatilho do boss.
 	tst.w	(Two_player_mode).w
-	beq.s	.singlePlayer16AJ
-	; TESTE 16BD: transicao automatica tambem no CNZ2 da campanha.
-	; Exigir as duas cameras no fim do ato, como Emerald Hill 2.
+	beq.s	.singlePlayer16CG
 	cmpi.w	#$2670,(Camera_X_pos).w
-	blo.s	.splitLimit16AJ
+	bhs.s	.enterSplit16DF
 	cmpi.w	#$2670,(Camera_X_pos_P2).w
-	blo.s	.splitLimit16AJ
-	jsr	(CoopArenaEnterFullScreen).l
+	blo.s	.splitLimit16CG
+.enterSplit16DF:
+	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+	move.w	#$29A0,(Camera_Max_X_pos).w
+	move.w	#$29A0,(Tails_Max_X_pos).w
+	; TESTE 16CH: acompanhar o pinball verticalmente nas duas cameras.
+	; A altura maxima continua limitada ao piso; o topo sera $4E0.
+	move.w	#$620,(Camera_Max_Y_pos_target).w
+	move.w	#$620,(Tails_Max_Y_pos).w
+	move.b	#$F9,(Level_Layout+$C54).w
+	addq.b	#2,(Dynamic_Resize_Routine).w
 	rts
-.splitLimit16AJ:
+.splitLimit16CG:
 	move.w	#$26A0,(Camera_Max_X_pos).w
 	move.w	#$26A0,(Tails_Max_X_pos).w
 	rts
-.singlePlayer16AJ:
+.singlePlayer16CG:
+	; Nao alterar fluxo original 1P/arena em tela unica existente.
 	cmpi.w	#$27C0,(Camera_X_pos).w
-	blo.s	.done16AJ
-	; TESTE 16BH: nao ativar CNZ apenas porque a camera avancou.
+	blo.s	.done16CG
 	tst.b	($FFFFFF60).w
-	beq.s	.bothAtGate16BH
+	beq.s	.bothAtGate16CG
 	cmpi.w	#$2860,(MainCharacter+x_pos).w
-	blo.s	.done16AJ
+	blo.s	.done16CG
 	cmpi.w	#$2860,(Sidekick+x_pos).w
-	blo.s	.done16AJ
-.bothAtGate16BH:
+	blo.s	.done16CG
+.bothAtGate16CG:
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
 	move.w	#$62E,(Camera_Max_Y_pos_target).w
 	move.w	#$62E,(Tails_Max_Y_pos).w
 	move.b	#$F9,(Level_Layout+$C54).w
 	addq.b	#2,(Dynamic_Resize_Routine).w
-.done16AJ:
+.done16CG:
 	rts
 ; ===========================================================================
 ; loc_F2CE:
 LevEvents_CNZ2_Routine2:
+	tst.w	(Two_player_mode).w
+	bne.w	.splitReady16CG
+	; Fluxo anterior da arena de uma tela (FF60) intacto.
 	cmpi.w	#$2890,(Camera_X_pos).w
-	blo.s	+	; rts
-	; TESTE 16BI: a camera e centralizada automaticamente na espera.
-	; A ativacao do chefe exige ambos os jogadores NO INTERIOR da arena.
-	; X=$2930 e o centro aproximado da tela fixa em X=$28A0.
+	blo.w	.done16CG
 	tst.b	($FFFFFF60).w
-	beq.s	.bothReady16BI
+	beq.s	.bothReady16CG
 	cmpi.w	#$2930,(MainCharacter+x_pos).w
-	blo.s	+
+	blo.w	.done16CG
 	cmpi.w	#$2930,(Sidekick+x_pos).w
-	blo.s	+
-.bothReady16BI:
-	; TESTE 16BH: em arena coop, esperar a camera descer para
-	; perto do piso antes de preparar a musica e o chefe.
+	blo.w	.done16CG
+.bothReady16CG:
 	tst.b	($FFFFFF60).w
-	beq.s	.yReady16BH
+	beq.s	.bossReady16CG
 	cmpi.w	#$620,(Camera_Y_pos).w
-	blo.s	+
-.yReady16BH:
+	blo.w	.done16CG
+	bra.s	.bossReady16CG
+.splitReady16CG:
+	; Ambas cameras e personagens no piso da arena de pinball.
+	cmpi.w	#$2890,(Camera_X_pos).w
+	blo.w	.done16CG
+	cmpi.w	#$2890,(Camera_X_pos_P2).w
+	blo.w	.done16CG
+	cmpi.w	#$2930,(MainCharacter+x_pos).w
+	blo.w	.done16CG
+	cmpi.w	#$2930,(Sidekick+x_pos).w
+	blo.w	.done16CG
+	cmpi.w	#$5F0,(Camera_Y_pos).w
+	blo.w	.done16CG
+	cmpi.w	#$5F0,(Camera_Y_pos_P2).w
+	blo.w	.done16CG
+.bossReady16CG:
+	; TESTE 16DM: manter o respawn de CNZ2 aprovado na 16DL,
+	; no canto esquerdo interno da arena, longe dos pinballs.
+	; Nao aplicar o experimento de apoio ao piso da 16DI.
+	tst.w	(Two_player_mode).w
+	beq.s	.noCoopRespawnCenter16DH
+	move.w	#$2880,d0
+	move.w	#$0650,d1
+	jsr	(CoopBossSetRespawnCenter16DH).l
+.noCoopRespawnCenter16DH:
 	move.b	#$F9,(Level_Layout+$C50).w
-	move.w	#$2860,(Camera_Min_X_pos).w
-	move.w	#$28E0,(Camera_Max_X_pos).w
-	move.w	#$2860,(Tails_Min_X_pos).w
-	move.w	#$28E0,(Tails_Max_X_pos).w
+	; TESTE 16CH: dar margem de scroll aos dois jogadores no boss.
+	; Antes, X max=$28E0 e X min atualizado a cada quadro travavam ambas.
+	move.w	#$2850,(Camera_Min_X_pos).w
+	move.w	#$2950,(Camera_Max_X_pos).w
+	move.w	#$2850,(Tails_Min_X_pos).w
+	move.w	#$2950,(Tails_Max_X_pos).w
 	addq.b	#2,(Dynamic_Resize_Routine).w
 	move.w	#MusID_FadeOut,d0
 	jsrto	JmpTo3_PlayMusic
 	clr.b	(Boss_spawn_delay).w
 	move.b	#6,(Current_Boss_ID).w
 	moveq	#PLCID_CnzBoss,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.loadBossPLC16CG
+	; TESTE 16CR: rearmar a capsula CNZ2 no inicio do boss.
+	; 0=aguardando, 1=PLC na fila, 2=arte completamente pronta.
+	clr.b	(CNZ_CapsuleArtState16CR).w
+	moveq	#69,d0	; PlrList_CnzBoss_Coop16CG
+.loadBossPLC16CG:
 	jsrto	JmpTo2_LoadPLC
 	moveq	#PalID_CNZ_B,d0
 	jsrto	JmpTo2_PalLoad_Now
-+
+.done16CG:
 	rts
 ; ===========================================================================
 ; loc_F318:
 LevEvents_CNZ2_Routine3:
+	tst.w	(Two_player_mode).w
+	bne.s	.splitCamera16CG
 	cmpi.w	#$4E0,(Camera_Y_pos).w
-	blo.s	+
+	blo.s	.spawnDelay16CG
 	move.w	#$4E0,(Camera_Min_Y_pos).w
 	move.w	#$4E0,(Tails_Min_Y_pos).w
-+
+	bra.s	.spawnDelay16CG
+.splitCamera16CG:
+	; TESTE 16CH: topo do pinball visivel: permitir seguir pulos e quicadas.
+	; Nao prender verticalmente em $5E0; original usa $4E0.
+	move.w	#$4E0,(Camera_Min_Y_pos).w
+	move.w	#$4E0,(Tails_Min_Y_pos).w
+.spawnDelay16CG:
 	addq.b	#1,(Boss_spawn_delay).w
 	cmpi.b	#$5A,(Boss_spawn_delay).w
-	blo.s	++	; rts
+	blo.s	.done16CG
 	jsrto	JmpTo_AllocateObject
-	bne.s	+
-	move.b	#ObjID_CNZBoss,id(a1) ; load obj51
-+
+	bne.s	.bossCreated16CG
+	move.b	#ObjID_CNZBoss,id(a1)
+.bossCreated16CG:
 	addq.b	#2,(Dynamic_Resize_Routine).w
 	move.w	#MusID_Boss,d0
 	jsrto	JmpTo3_PlayMusic
-+
+.done16CG:
 	rts
 ; ===========================================================================
 ; loc_F350:
 LevEvents_CNZ2_Routine4:
+	tst.w	(Two_player_mode).w
+	beq.s	.original16CG
+	; Spawn remoto: capsula ja existe quando a dupla se aproxima dela.
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.keepArena16CG
+	jsr	(AllocateObject).l
+	bne.s	.keepArena16CG
+	move.b	#ObjID_EggPrison,id(a1)
+	move.b	#1,subtype(a1)
+	move.w	#$2BB8,x_pos(a1)
+	move.w	#$660,y_pos(a1)
+	addq.b	#2,(Dynamic_Resize_Routine).w
+	; TESTE 16CY: camera como no chefe 1P, limite X=$2B20.
+	; A capsula (X=$2BB8) fica mais proxima do centro da tela,
+	; e a protecao contra o buraco usa uma trava fisica separada.
+	move.w	#$2B20,(Camera_Max_X_pos).w
+	move.w	#$2B20,(Tails_Max_X_pos).w
+.keepArena16CG:
+	; TESTE 16CH: nao redefinir o minimo pela posicao atual da camera
+	; a cada frame (isso impedia voltar e seguir os movimentos do pinball).
+	rts
+.original16CG:
 	cmpi.w	#$2A00,(Camera_X_pos).w
-	blo.s	+	; rts
+	blo.s	.done16CG
 	move.w	#$5D0,(Camera_Max_Y_pos_target).w
 	move.w	#$5D0,(Tails_Max_Y_pos).w
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
-+
+.done16CG:
+	rts
+; ===========================================================================
+; TESTE 16DC: repetir o gatilho horizontal ORIGINAL do Casino Night 1P.
+; Na rotina original LevEvents_CNZ2_Routine4, o minimo da camera
+; avanca junto com Camera_X_pos a partir de X=$2A00 (nao $2AF0).
+; Aplicar essa mesma regra separadamente nas duas cameras 2P.
+; Preservar os limites verticais do split-screen e a parede direita.
+LevEvents_CNZ2_Routine5_16CG:
+	move.w	#$2B20,(Camera_Max_X_pos).w
+	move.w	#$2B20,(Tails_Max_X_pos).w
+	cmpi.w	#$2A00,(Camera_X_pos).w
+	blo.s	.checkTails16DB
+	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
+.checkTails16DB:
+	cmpi.w	#$2A00,(Camera_X_pos_P2).w
+	blo.s	.done16DB
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+.done16DB:
 	rts
 ; ===========================================================================
 ; loc_F378:
@@ -25800,6 +25978,32 @@ Obj28_InitRandom:
 	beq.s	+
 	move.w	#make_art_tile(ArtTile_ArtNem_Animal_2,0,0),art_tile(a0)
 +
+	; TESTE 16CE: no encerramento do boss EHZ2 split, sprites dos
+	; animais usam a mesma VRAM de sua PLC especial, nao os tiles
+	; $580/$594 compartilhados com a carcaca do chefe.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalAnimalArt16CE
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkCnzAnimal16CG
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.normalAnimalArt16CE
+	move.w	#make_art_tile($494,0,0),art_tile(a0)
+	tst.w	d0
+	beq.s	.normalAnimalArt16CE
+	move.w	#make_art_tile($4A8,0,0),art_tile(a0)
+	bra.s	.normalAnimalArt16CE
+.checkCnzAnimal16CG:
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalAnimalArt16CE
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.normalAnimalArt16CE
+	; TESTE 16CS: animais usam seus tiles originais $580/$594
+	; depois que o chefe deixou as duas cameras. $680 e da capsula.
+	move.w	#make_art_tile($580,0,0),art_tile(a0)
+	tst.w	d0
+	beq.s	.normalAnimalArt16CE
+	move.w	#make_art_tile($594,0,0),art_tile(a0)
+.normalAnimalArt16CE:
 	moveq	#0,d1
 	move.b	(Current_Zone).w,d1
 	add.w	d1,d1
@@ -30534,7 +30738,7 @@ loc_15714:
 	move.w	d1,d4
 	moveq	#-$10,d5
 	moveq	#$1F,d6
-	bsr.w	DrawBlockRow_CustomWidth
+	jsr	(DrawBlockRow_CustomWidth).l	; TESTE 16CE: chamada longa por alcance
 	movem.l	(sp)+,d4-d6
 	addi.w	#$10,d4
 	dbf	d6,-
@@ -36240,6 +36444,10 @@ Obj0D_Index:	offsetTable
 Obj0D_Init:
 	tst.w	(Two_player_mode).w
 	beq.s	loc_19208
+	; TESTE 16BV: em EHZ2 split a placa fica atras do chefe;
+	; removela para que a conclusao seja pela capsula do Robotnik.
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.hideBossSign16BD
 	; TESTE 16BD: a placa do mapa VS nao pode encerrar CNZ2 ou MCZ2
 	; antes da luta. Suprimir o objeto so nesses dois atos em 2P.
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -40021,6 +40229,9 @@ Obj01_Respawning:
 	bne.s	+
 	tst.w	(Camera_Y_pos_diff).w
 	bne.s	+
+	; TESTE 16CD: conceder 3s piscando quando Sonic retoma o controle
+	; no boss EHZ2 em duas cameras, nao no comeco do respawn.
+	jsr	(CoopEHZBossRespawnGrace16CD).l
 	move.b	#2,routine(a0)	; => Obj01_Control
 +
 	bsr.w	Sonic_Animate
@@ -42940,12 +43151,48 @@ Obj02_Respawning:
 	bne.s	+
 	tst.w	(Camera_Y_pos_diff_P2).w
 	bne.s	+
+	; TESTE 16CD: Tails recebe a mesma protecao ao voltar ao jogo.
+	jsr	(CoopEHZBossRespawnGrace16CD).l
 	move.b	#2,routine(a0)
 +
 	bsr.w	Tails_Animate
 	bsr.w	LoadTailsDynPLC
 	jmp	(DisplaySprite).l
 ; ===========================================================================
+
+; ---------------------------------------------------------------------------
+; TESTE 16CD - grace period na arena EHZ2 cooperativa (tela dividida).
+; a0 = Sonic ou Tails. A rotina nativa invulnerable_time impede dano e
+; faz o sprite piscar. O contador comeca so quando o controle e restaurado.
+; Nao altera o modo 1P, os outros chefes nem o respawn de outras fases.
+; ---------------------------------------------------------------------------
+CoopEHZBossRespawnGrace16CD:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16CD
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.checkGrace16CG
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16CD
+.checkGrace16CG:
+	cmpi.b	#6,(Dynamic_Resize_Routine).w	; EHZ2 ja entrou na arena
+	blo.s	.done16CD
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16CD
+	move.w	#3*60,invulnerable_time(a0)	; 3 segundos (60 quadros/s)
+	; TESTE 16CF: reaparecer no boss com 3 aneis individuais.
+	; A rotina so e chamada quando o jogador recupera controle apos
+	; morrer. Nao altera aneis do parceiro nem conta pontos extras.
+	cmpa.l	#Sidekick,a0
+	beq.s	.giveTails3Rings16CF
+	move.w	#3,(Ring_count).w
+	move.b	#1,(Update_HUD_rings).w
+	bra.s	.done16CD
+.giveTails3Rings16CF:
+	move.w	#3,(Ring_count_2P).w
+	move.b	#1,(Update_HUD_rings_2P).w
+.done16CD:
+	rts
+; ---------------------------------------------------------------------------
 
 ; ---------------------------------------------------------------------------
 ; Subroutine to animate Tails' sprites
@@ -44116,6 +44363,62 @@ return_1D976:
 
 JmpTo7_DeleteObject ; JmpTo
 	jmp	(DeleteObject).l
+; ===========================================================================
+; ---------------------------------------------------------------------------
+; TESTE 16DR: ao ATIVAR o gatilho de qualquer chefe no modo cooperativo,
+; encerrar escudo, invencibilidade e tenis de velocidade para AMBOS.
+; O evento compartilhado cobre EHZ2, CNZ2, MCZ2 e outros chefes
+; que definam Current_Boss_ID em RunDynamicLevelEvents.
+; FF60 identifica a antiga arena cooperativa em tela unica, cujo
+; Two_player_mode foi zerado apenas temporariamente na transicao.
+; Nao modifica modo 1P, rings, protecao de respawn nem carga de objetos.
+; O status dos poderes e seus respectivos timers sao zerados.
+; A velocidade / aceleracao volta ao padrao so se havia speed shoes,
+; sem alterar a musica ou enviar comandos para o sistema de audio.
+; ---------------------------------------------------------------------------
+CoopBossCancelEntryPowerups16DQ:
+	tst.w	(Two_player_mode).w
+	bne.s	.checkBoss16DQ
+	tst.b	($FFFFFF60).w
+	beq.w	.done16DQ
+.checkBoss16DQ:
+	tst.b	(Current_Boss_ID).w
+	beq.w	.done16DQ
+	; Sonic: remover escudo e invencibilidade sem afetar invulnerable_time.
+	bclr	#status_secondary.shield,(MainCharacter+status_secondary).w
+	bclr	#status_secondary.invincible,(MainCharacter+status_secondary).w
+	clr.w	(MainCharacter+invincibility_time).w
+	; Tails recebe exatamente a mesma regra.
+	bclr	#status_secondary.shield,(Sidekick+status_secondary).w
+	bclr	#status_secondary.invincible,(Sidekick+status_secondary).w
+	clr.w	(Sidekick+invincibility_time).w
+	; Evitar reaplicacao de escudos pela restauracao de tela unica.
+	clr.b	($FFFFFF7F).w
+	; Apenas cancelar o Speed Shoes, sem enviar comando de musica.
+	bclr	#status_secondary.speed_shoes,(MainCharacter+status_secondary).w
+	beq.s	.noSonicSpeed16DQ
+	; Valores originais da rotina Sonic_Display (tambem respeita Super).
+	move.w	#$600,(Sonic_top_speed).w
+	move.w	#$C,(Sonic_acceleration).w
+	move.w	#$80,(Sonic_deceleration).w
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.noSonicSpeed16DQ
+	move.w	#$A00,(Sonic_top_speed).w
+	move.w	#$30,(Sonic_acceleration).w
+	move.w	#$100,(Sonic_deceleration).w
+.noSonicSpeed16DQ:
+	clr.w	(MainCharacter+speedshoes_time).w
+	bclr	#status_secondary.speed_shoes,(Sidekick+status_secondary).w
+	beq.s	.noTailsSpeed16DQ
+	; Valores originais da rotina Tails_Display.
+	move.w	#$600,(Tails_top_speed).w
+	move.w	#$C,(Tails_acceleration).w
+	move.w	#$80,(Tails_deceleration).w
+.noTailsSpeed16DQ:
+	clr.w	(Sidekick+speedshoes_time).w
+.done16DQ:
+	rts
+
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object 35 - Invincibility Stars
@@ -46779,6 +47082,10 @@ Obj44_Index:	offsetTable
 ; ===========================================================================
 ; loc_1F742:
 Obj44_Init:
+	; TESTE 16CH: os quatro bumpers/bolas com estrela sao restaurados
+	; no Casino Night 2P nativo; nao remover esses objetos ao iniciar.
+	tst.w	(Two_player_mode).w
+	bne.s	.normal16BB
 	; TESTE 16BB: remover somente as quatro bolas redondas com estrela
 	; na arena de CNZ2 cooperativa. O modo 1P e o resto da fase ficam
 	; inalterados. As bolas da arena ficam em X=$2900, $2940 e $2980.
@@ -48429,6 +48736,25 @@ Obj27_Init:
 	addq.b	#2,routine(a0) ; => Obj27_Main
 	move.l	#Obj27_MapUnc_21120,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_Explosion,0,0),art_tile(a0)
+	; TESTE 16CE: explosao comum da capsula depois do chefe EHZ2
+	; deve usar tiles $4B8-$4FB, sem substituir a carcaca em $B000.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalExplosionArt16CE
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkCnzExplosion16CG
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.normalExplosionArt16CE
+	move.w	#make_art_tile($4B8,0,0),art_tile(a0)
+	bra.s	.normalExplosionArt16CE
+.checkCnzExplosion16CG:
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalExplosionArt16CE
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.normalExplosionArt16CE
+	; TESTE 16CS: explosao pequena da capsula em $5A4, liberados
+	; pelo veiculo quando sua fuga termina. Preserva art da capsula.
+	move.w	#make_art_tile($5A4,0,0),art_tile(a0)
+.normalExplosionArt16CE:
 	jsrto	JmpTo12_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#1,priority(a0)
@@ -49270,7 +49596,8 @@ Obj14_UpdateMappingAndCollision:
 	move.b	width_pixels(a0),d1
 	moveq	#8,d3
 	move.w	(sp)+,d4
-	bra.w	SlopedPlatform
+	; TESTE 16DQ: branch curto excedeu alcance apos rotina de poderes.
+	jmp	(SlopedPlatform).l
 ; ===========================================================================
 
 return_21A74:
@@ -63021,15 +63348,23 @@ Obj58_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj58_MapUnc_2D50A,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_FieryExplosion,0,1),art_tile(a0)
-	; TESTE15C: a explosao do chefe EHZ usa $C280 no modo cooperativo.
+	; TESTE 16BZ: explosao EHZ2 usa VRAM $9280 / tile $494.
+	; Converter o indice para sprites 2P (cada tile = 8x16), como
+	; para o Eggman. A conversao tinha sido pulada na 16BY.
 	tst.w	(Two_player_mode).w
-	beq.s	.unchangedExplosion
-	tst.b	(Current_Zone).w
-	bne.s	.unchangedExplosion
-	cmpi.b	#1,(Current_Act).w
-	bne.s	.unchangedExplosion
-	move.w	#make_art_tile($614,0,1),art_tile(a0)
-.unchangedExplosion:
+	beq.s	.normalExplosion16BZ
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.ehzExplosion16CG
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalExplosion16BZ
+	; TESTE 16CP: Casino 2P usa buffer dinamico exclusivo em $35C-$36B.
+	; Preserva anel $6BC e HUD $6CA-$6FF sem diminuir a explosao.
+	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
+	move.w	#make_art_tile($35C,0,1),art_tile(a0)
+	bra.s	.normalExplosion16BZ
+.ehzExplosion16CG:
+	move.w	#make_art_tile($494,0,1),art_tile(a0)
+.normalExplosion16BZ:
 	jsrto	JmpTo59_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#0,priority(a0)
@@ -63037,6 +63372,14 @@ Obj58_Init:
 	move.b	#$C,width_pixels(a0)
 	move.b	#7,anim_frame_duration(a0)
 	move.b	#0,mapping_frame(a0)
+	; Iniciar duracao de 56 quadros e preparar o quadro compartilhado.
+	tst.w	(Two_player_mode).w
+	beq.s	.noCnzInit16CP
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noCnzInit16CP
+	move.w	#56,objoff_2A(a0)
+	bsr.w	CNZ2P_FieryUpdate16CP
+.noCnzInit16CP:
 	move.w	#SndID_BossExplosion,d0
 	jmp	(PlaySound).l
 ; ===========================================================================
@@ -63044,6 +63387,17 @@ Obj58_Init:
 ; ===========================================================================
 ; loc_2D4EC:
 Obj58_Main:
+	; TESTE 16CP: todos os fogos compartilham um quadro em VRAM.
+	; Cada objeto mantem 56 quadros de vida como a rotina original.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalMain16CP
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalMain16CP
+	subq.w	#1,objoff_2A(a0)
+	ble.w	JmpTo50_DeleteObject
+	bsr.w	CNZ2P_FieryUpdate16CP
+	jmpto	JmpTo33_DisplaySprite
+.normalMain16CP:
 	subq.b	#1,anim_frame_duration(a0)
 	bpl.s	+
 	move.b	#7,anim_frame_duration(a0)
@@ -63062,6 +63416,37 @@ JmpTo50_DeleteObject ; JmpTo
 ; sprite mappings
 ; ----------------------------------------------------------------------------
 Obj58_MapUnc_2D50A:	include "mappings/sprite/obj58.asm"
+; Teste 16CP: mapeamento 2P com indice zero em todos os quadros.
+Obj58_MapUnc_Cnz2P_16CP: include "mappings/sprite/obj58_cnz2p_16CP.asm"
+
+CNZ_FieryDMALastFrame16CP = $FFFFF75E ; espaco nao usado do Boss_variables
+
+; Sincroniza a animacao das explosoes de CNZ2 em apenas 16 tiles,
+; atualizando a VRAM por DMA uma vez a cada mudanca de quadro.
+; Preserve todos os outros registros usados pela rotina do objeto.
+CNZ2P_FieryUpdate16CP:
+	movem.l	d0-d3/a1,-(sp)
+	moveq	#0,d0
+	move.w	(Level_frame_counter).w,d0
+	lsr.w	#3,d0	; um quadro da explosao a cada 8 VBlanks
+	divu	#7,d0
+	swap	d0	; resto de 0 a 6
+	move.b	d0,mapping_frame(a0)
+	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	beq.s	.noTransfer16CP
+	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
+	move.w	d0,d1
+	lsl.w	#8,d1
+	add.w	d1,d1	; offset = quadro * 512 bytes
+	lea	(ArtUnc_CNZFieryFrames16CP).l,a1
+	adda.w	d1,a1
+	move.l	a1,d1
+	move.w	#tiles_to_bytes($35C),d2
+	move.w	#tiles_to_words(16),d3
+	jsr	(QueueDMATransfer).l
+.noTransfer16CP:
+	movem.l	(sp)+,d0-d3/a1
+	rts
 ; ===========================================================================
 
 	; Unused - a little dead code here (until the next label)
@@ -65108,6 +65493,10 @@ Obj56_Init:
 	move.l	a1,objoff_34(a0)	; i.e. addresses for cross references
 	move.l	#Obj56_MapUnc_2FAF8,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_Eggpod_1,0,0),art_tile(a1)
+	; TESTE 16BX: o objeto superior (Eggman) precisa da mesma conversao
+	; dos indices graficos 2P aplicada a base do veiculo e suas pecas.
+	; Sem isso, seus tiles apontam para outra area da VRAM.
+	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$20,width_pixels(a1)
 	move.b	#4,priority(a1)
@@ -65150,7 +65539,7 @@ Obj56_Init:
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_chop_1
-	move.w	#make_art_tile($600,1,0),art_tile(a1)
+	move.w	#make_art_tile($480,1,0),art_tile(a1)
 .bossTileOriginal_chop_1:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
@@ -65407,7 +65796,7 @@ loc_2F3A2:	; Obj56_VehicleMain_SubA_0:
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_chop_0
-	move.w	#make_art_tile($600,1,0),art_tile(a1)
+	move.w	#make_art_tile($480,1,0),art_tile(a1)
 .bossTileOriginal_chop_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
@@ -65435,7 +65824,16 @@ loc_2F424:	; Obj56_VehicleMain_SubA_2:
 	bset	#2,objoff_2D(a0)	; Robotnik flying off
 	move.w	#$60,objoff_2A(a0)	; timer
 	addq.b	#2,objoff_2C(a0)	; tertiary routine
-	jsrto	JmpTo2_LoadPLC_AnimalExplosion ; PLC_Explosion
+	; TESTE 16BZ: EHZ2 split ainda tem partes do veiculo na VRAM
+	; $B000 (tiles $580..). A PLC de animais tambem usa $580 e
+	; sobrescreve as rodas durante a explosao. Adiar ate a capsula.
+	tst.w	(Two_player_mode).w
+	beq.s	.loadAnimalExplosion16BZ
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.skipAnimalExplosion16BZ
+.loadAnimalExplosion16BZ:
+	jsrto	JmpTo2_LoadPLC_AnimalExplosion
+.skipAnimalExplosion16BZ:
 +
 	rts
 ; ===========================================================================
@@ -65521,9 +65919,17 @@ return_2F4EC:
 loc_2F4EE:	; boss defeated
 	moveq	#100,d0
 	jsrto	JmpTo3_AddPoints	; 1000 pontos para Sonic
-	; TESTE 15H: o chefe so e derrotado uma vez; Tails recebe o mesmo bonus.
+	; TESTE 16CB: o chefe so e derrotado uma vez; Tails tambem
+	; recebe 1000 pontos na EHZ2 com cameras separadas (16BV+).
+	; A tela unica continua com a regra anterior; os demais atos 2P
+	; e o modo 1 PLAYER nao sao modificados.
 	tst.b	($FFFFFF60).w
+	bne.s	.giveTailsBoss16CB
+	tst.w	(Two_player_mode).w
 	beq.s	.bossBonusDone15H
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.bossBonusDone15H
+.giveTailsBoss16CB:
 	moveq	#100,d0
 	lea	(Sidekick).w,a3
 	jsr	(AddPoints2).l
@@ -68348,6 +68754,12 @@ Obj57_MapUnc_316EC:	include "mappings/sprite/obj57.asm"
 ; ---------------------------------------------------------------------------
 CoopBossSelectTarget16AS:
 	lea	(MainCharacter).w,a1
+	; TESTE 16CG: aplicar selecao de alvo tambem no CNZ 2P nativo.
+	tst.w	(Two_player_mode).w
+	beq.s	.oldTarget16CG
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.splitTarget16CG
+.oldTarget16CG:
 	tst.b	($FFFFFF60).w
 	beq.s	.done16AS
 	tst.w	(Two_player_mode_copy).w
@@ -68356,6 +68768,13 @@ CoopBossSelectTarget16AS:
 	bne.s	.onlyTails16AS
 	btst	#1,($FFFFFF6E).w
 	bne.s	.done16AS
+	bra.s	.computeTarget16CG
+.splitTarget16CG:
+	cmpi.b	#2,(MainCharacter+routine).w
+	bne.s	.onlyTails16AS
+	cmpi.b	#2,(Sidekick+routine).w
+	bne.s	.done16AS
+.computeTarget16CG:
 	; Ambos vivos: comparar a distancia horizontal e vertical ao chefe.
 	move.l	d2,-(sp)
 	move.w	x_pos(a1),d0
@@ -68413,6 +68832,18 @@ Obj51_Index:	offsetTable
 Obj51_Init:
 	move.l	#Obj51_MapUnc_320EA,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_CNZBoss_Fudge,0,0),art_tile(a0)
+	; TESTE 16CG: mapa especifico 2P com tiles recalculados para 8x16.
+	; Base $420 >> 1 = $210; primeira peca $30 -> $240 (= VRAM $9000).
+	tst.w	(Two_player_mode).w
+	beq.s	.originalArt16CG
+	move.l	#Obj51_MapUnc_320EA_2P,mappings(a0)
+	; TESTE 16CN: mapa 2P usa indices absolutos de tiles, sem base $420.
+	; A cauda agora esta em $340-$35B, liberando $780 para Sonic.
+	move.w	#make_art_tile(0,0,0),art_tile(a0)
+	jsr	(Adjust2PArtPointer).l
+	; Teste 16CP: primeira explosao forca carregamento do quadro.
+	move.b	#$FF,(CNZ_FieryDMALastFrame16CP).w
+.originalArt16CG:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
     if ~~fixBugs
 	; Multi-sprite objects cannot use the 'priority' SST as it is
@@ -68756,17 +69187,35 @@ loc_31D42:
 	jsrto	JmpTo7_AddPoints
 	; TESTE 16AR: recompensa do chefe CNZ2 para ambos, somente na arena coop.
 	tst.b	($FFFFFF60).w
+	bne.s	.giveCoopBonus16CG
+	tst.w	(Two_player_mode).w
 	beq.s	.bossBonusDone16AR
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.bossBonusDone16AR
+.giveCoopBonus16CG:
 	moveq	#100,d0
 	lea	(Sidekick).w,a3
 	jsr	(AddPoints2).l
-	; TESTE 16BA: sinalizar a vitoria coop para soltar camera e limites.
+	; Bonus de 1000 para ambos; apenas uma vez na derrota.
 	move.b	#1,(Boss_defeated_flag).w
 .bossBonusDone16AR:
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#6,boss_routine(a0)
+	; TESTE 16CS: adiantar a arte da capsula CNZ2 2P assim que
+	; o chefe perde. O destino $680-$6B0 e separado do boss, poeira,
+	; anel e HUD; durante a fuga os graficos sao carregados em paralelo.
+	; A capsula podera aparecer antes de a dupla chegar ao final.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalCapsulePLC16CS
+	moveq	#70,d0	; PlrList_CnzCapsule_Coop16CG
+	jsr	(LoadPLC).l
+	; bit 0: pedido enviado. Obj3E marca bit 1 ao terminar a fila.
+	move.b	#1,(CNZ_CapsuleArtState16CR).w
+	bra.s	.finishCapsulePLC16CS
+.originalCapsulePLC16CS:
 	moveq	#PLCID_Capsule,d0
 	jsrto	JmpTo10_LoadPLC
+.finishCapsulePLC16CS:
 	rts
 ; ===========================================================================
 
@@ -68841,7 +69290,15 @@ loc_31DFA:
 loc_31E02:
 	clr.w	(Boss_Y_vel).w
 	jsrto	JmpTo6_PlayLevelMusic
+	; TESTE 16CO: nao carregar animais/explosao comum na fuga CNZ2 2P.
+	; A PLC original sobrescreve $580-$5FF, usado pelas partes do Eggman
+	; e da bomba em tela dividida. A capsula ja carrega os animais quando
+	; e aberta (PlrList_CnzRelease_Coop16CG), depois que o chefe sai.
+	; No modo 1 Player, manter exatamente a chamada original.
+	tst.w	(Two_player_mode).w
+	bne.s	.skipAnimalPLC16CO
 	jsrto	JmpTo6_LoadPLC_AnimalExplosion
+.skipAnimalPLC16CO:
 
 loc_31E0E:
 	bsr.w	Boss_MoveObject
@@ -68862,8 +69319,30 @@ loc_31E0E:
 ; ===========================================================================
 
 loc_31E2A:
+	; TESTE 16CS: a capsula ja foi carregada em $680 durante a
+	; derrota. Agora so marcar que o chefe saiu das duas cameras;
+	; a capsula passa a aceitar a abertura sem sobrescrever o boss.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalFlee16CM
+	move.w	(Camera_X_pos).w,d0
+	cmp.w	(Camera_X_pos_P2).w,d0
+	bhs.s	.maxCamera16CM
+	move.w	(Camera_X_pos_P2).w,d0
+.maxCamera16CM:
+	addi.w	#$220,d0	; largura da camera + margem do sprite
+	cmp.w	x_pos(a0),d0
+	bhs.s	.normalFlee16CM
+	; bit 2: fuga completa, sem nenhuma peca do boss na tela.
+	bset	#2,(CNZ_CapsuleArtState16CR).w
+	jmp	(DeleteObject).l
+.normalFlee16CM:
 	move.w	#$400,(Boss_X_vel).w
 	move.w	#-$40,(Boss_Y_vel).w
+	; TESTE 16CX: no modo 2P a fuga segue normalmente, mas nao
+	; expande o limite da camera para alem da capsula. A verificacao
+	; de saida de ambas as cameras acima continua ativa.
+	tst.w	(Two_player_mode).w
+	bne.s	loc_31E4A
 	cmpi.w	#$2B20,(Camera_Max_X_pos).w
 	beq.s	loc_31E44
 	addq.w	#2,(Camera_Max_X_pos).w
@@ -68895,6 +69374,13 @@ loc_31E4A:
 ; ===========================================================================
 
 JmpTo58_DeleteObject ; JmpTo
+	; TESTE 16CX: a rotina original pode apagar o boss assim que
+	; ele sai da tela, sem passar pelo sinal de fuga do 2P. Nessa
+	; situacao, autorizar a capsula a seguir para a abertura.
+	tst.w	(Two_player_mode).w
+	beq.s	.deleteBoss16CX
+	bset	#2,(CNZ_CapsuleArtState16CR).w
+.deleteBoss16CX:
 	jmp	(DeleteObject).l
 ; ===========================================================================
 
@@ -68992,6 +69478,14 @@ off_31F40:	offsetTable
 loc_31F48:
 	move.l	#Obj51_MapUnc_320EA,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_CNZBoss_Fudge,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.normalSpark16CG
+	move.l	#Obj51_MapUnc_320EA_2P,mappings(a0)
+	; TESTE 16CN: mapa 2P usa indices absolutos de tiles, sem base $420.
+	; A cauda agora esta em $340-$35B, liberando $780 para Sonic.
+	move.w	#make_art_tile(0,0,0),art_tile(a0)
+	jsr	(Adjust2PArtPointer).l
+.normalSpark16CG:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#7,priority(a0)
 	addq.b	#2,routine_secondary(a0)
@@ -69063,6 +69557,11 @@ loc_32030:
 	move.b	#SndID_BossExplosion,d0
 	jsrto	JmpTo9_PlaySound
 	move.w	#make_art_tile(ArtTile_ArtNem_CNZBoss_Fudge,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.normalSparkArt16CG
+	; TESTE 16CN: filho utiliza o mesmo mapa de indices absolutos.
+	move.w	#make_art_tile(0,0,0),art_tile(a0)
+.normalSparkArt16CG:
 	move.b	#7,anim(a0)
 	move.w	#-$300,y_vel(a0)
 	move.w	#-$100,x_vel(a0)
@@ -69141,6 +69640,7 @@ byte_320E4:	dc.b   1, $F,$10,$11,$FF
 ; sprite mappings
 ; ----------------------------------------------------------------------------
 Obj51_MapUnc_320EA:	include "mappings/sprite/obj51.asm"
+Obj51_MapUnc_320EA_2P:	include "mappings/sprite/obj51_coop2p.asm"
 ; ===========================================================================
 
 	jmpTos JmpTo39_DisplaySprite,JmpTo59_DeleteObject,JmpTo16_AllocateObject,JmpTo9_PlaySound,JmpTo23_AllocateObjectAfterCurrent,JmpTo20_AnimateSprite,JmpTo10_LoadPLC,JmpTo7_AddPoints,JmpTo6_PlayLevelMusic,JmpTo6_LoadPLC_AnimalExplosion
@@ -86803,7 +87303,30 @@ Obj8A_MapUnc_3EB4E:	include "mappings/sprite/obj8A.asm"
 ; Object 3E - Egg prison
 ; ----------------------------------------------------------------------------
 ; Sprite_3F1E4:
+; TESTE 16CS: estado da capsula CNZ2 (Boss_variables, byte $FFFFF73B).
+; bit 0=PLC iniciado, bit 1=arte pronta, bit 2=Eggman fora de ambas cameras.
+; Separar "visivel" de "pode abrir": carregamento antecipado nao
+; deve permitir liberar animais sobre os graficos do boss em fuga.
+CNZ_CapsuleArtState16CR = $FFFFF73B
 Obj3E:
+	tst.w	(Two_player_mode).w
+	beq.s	.normal16CR
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normal16CR
+	btst	#1,(CNZ_CapsuleArtState16CR).w
+	bne.s	.normal16CR
+	btst	#0,(CNZ_CapsuleArtState16CR).w
+	beq.s	.wait16CR
+	; Aguardar o PLC Nemesis completo antes de desenhar a capsula.
+	tst.l	(Plc_Buffer).w
+	bne.s	.wait16CR
+	tst.w	(Plc_PatternsLeft).w
+	bne.s	.wait16CR
+	bset	#1,(CNZ_CapsuleArtState16CR).w
+	bra.s	.normal16CR
+.wait16CR:
+	rts
+.normal16CR:
 	moveq	#0,d0
 	move.b	routine(a0),d0
 	move.w	Obj3E_Index(pc,d0.w),d1
@@ -86828,6 +87351,20 @@ Obj3E_ObjLoadData:
 ; ===========================================================================
 
 loc_3F212:
+	; TESTE 16CB: o objeto nativo EHZ2 2P pode surgir/desaparecer
+	; antes do fim do chefe. Apenas a capsula criada pelo evento
+	; (subtype=1) deve prosseguir. Sem efeito no 1 PLAYER/outras fases.
+	tst.w	(Two_player_mode).w
+	beq.s	.startCapsule16CB
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.requireMarker16CG
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.startCapsule16CB
+.requireMarker16CG:
+	cmpi.b	#1,subtype(a0)
+	beq.s	.startCapsule16CB
+	jmp	(DeleteObject).l
+.startCapsule16CB:
 	movea.l	a0,a1
 	lea	objoff_38(a0),a3
 	lea	Obj3E_ObjLoadData(pc),a2
@@ -86847,6 +87384,14 @@ loc_3F228:
 	move.w	y_pos(a0),objoff_30(a1)
 	move.l	#Obj3E_MapUnc_3F436,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_Capsule,1,0),art_tile(a1)
+	; TESTE 16CS: no CNZ2 split, usar o art tile ORIGINAL $680.
+	; Ele e pre-carregado na derrota do Eggman em uma regiao que nao
+	; conflita com os sprites do boss ($580) nem com o HUD ($6BC+).
+	; TESTE 16CA: a capsula de EHZ2 no modo 2P deve usar o indice
+	; grafico 8x16, como as pecas do chefe. Sem ajustar o art pointer,
+	; os sprites apontam para graficos de outro trecho da VRAM.
+	; A funcao e neutra no modo 1P e ajusta cada peca uma unica vez.
+	jsr	(Adjust2PArtPointer2).l
 	move.b	#1<<render_flags.on_screen|1<<render_flags.level_fg,render_flags(a1)
 	moveq	#0,d0
 	move.b	(a2)+,d0
@@ -86880,12 +87425,87 @@ off_3F2AE:	offsetTable
 		offsetTableEntry.w loc_3F2B4	; 0
 		offsetTableEntry.w loc_3F2FC	; 2
 		offsetTableEntry.w return_3F352	; 4
+		offsetTableEntry.w Obj3E_CNZWaitBoss16CU	; 6 - botao acionado, aguardar fuga
+		offsetTableEntry.w Obj3E_CNZWaitArt16CU	; 8 - aguardar graficos antes de abrir
+; ===========================================================================
+; TESTE 16CV: registrar o botao no primeiro toque, mas manter a
+; capsula FECHADA enquanto o Eggman foge e os tiles dos animais carregam.
+; Somente depois da fuga liberar a tampa, explosao e animais juntos.
+; O usuario nao precisa pressionar novamente. Estados 6/8 apenas CNZ2 2P.
+Obj3E_CNZWaitBoss16CU:
+	btst	#2,(CNZ_CapsuleArtState16CR).w
+	beq.s	.wait16CU
+	; Agora os tiles $580-$5FF estao livres. Enfileirar os animais.
+	movem.l	d0-d2/a0-a2,-(sp)
+	moveq	#71,d0	; PlrList_CnzRelease_Coop16CG
+	jsr	(LoadPLC).l
+	movem.l	(sp)+,d0-d2/a0-a2
+	move.b	#8,routine_secondary(a0)
+.wait16CU:
+	rts
+; ===========================================================================
+Obj3E_CNZWaitArt16CU:
+	; TESTE 16CV: manter a tampa parada/fechada ate que o PLC
+	; dos animais e da explosao esteja completamente carregado.
+	tst.l	(Plc_Buffer).w
+	bne.s	.wait16CU
+	tst.w	(Plc_PatternsLeft).w
+	bne.s	.wait16CU
+	; Abertura atomica: so AGORA animar a capsula, lancar a tampa
+	; e criar a explosao, como na rotina original. O botao ja foi
+	; acionado e nao precisa ser tocado novamente.
+	move.b	#1,anim(a0)
+	movea.w	objoff_3A(a0),a2
+	jsr	(AllocateObject).l
+	bne.s	.noExplosion16CV
+	_move.b	#ObjID_Explosion,id(a1)
+	addq.b	#2,routine(a1)
+	move.w	x_pos(a2),x_pos(a1)
+	move.w	y_pos(a2),y_pos(a1)
+.noExplosion16CV:
+	move.w	#-$400,y_vel(a2)
+	move.w	#$800,x_vel(a2)
+	addq.b	#2,routine_secondary(a2)
+	move.w	#$1D,objoff_34(a0)
+	move.b	#2,routine_secondary(a0)
+.wait16CU:
+	rts
 ; ===========================================================================
 
 loc_3F2B4:
 	movea.w	objoff_38(a0),a1 ; a1=object
 	tst.w	objoff_32(a1)
-	beq.s	++	; rts
+	beq.w	++	; rts
+	; TESTE 16CV: CNZ2 cooperativo registra o botao imediatamente,
+	; mas SO abre depois da fuga e do carregamento dos animais.
+	; Inclusive se Eggman ja saiu, usa o mesmo caminho seguro.
+	; Assim a capsula nunca fica aberta/vazia esperando sprites.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalRelease16CU
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalRelease16CU
+	move.b	#6,routine_secondary(a0)
+	rts
+.normalRelease16CU:
+	; TESTE 16CE: ao abrir a capsula em EHZ2 split, os animais e a
+	; explosao usam tiles relocados abaixo de $A000, preservando os
+	; $B000-$BFFF da carcaca do Eggman enquanto qualquer camera a ve.
+	tst.w	(Two_player_mode).w
+	beq.s	.noDeferredPLC16BZ
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.loadEhzRelease16CG
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noDeferredPLC16BZ
+	movem.l	d0-d2/a0-a2,-(sp)
+	moveq	#71,d0	; PlrList_CnzRelease_Coop16CG
+	bra.s	.loadRelease16CG
+.loadEhzRelease16CG:
+	movem.l	d0-d2/a0-a2,-(sp)
+	moveq	#68,d0	; PlrList_EhzRelease_Coop16CE
+.loadRelease16CG:
+	jsr	(LoadPLC).l
+	movem.l	(sp)+,d0-d2/a0-a2
+.noDeferredPLC16BZ:
 	movea.w	objoff_3A(a0),a2 ; a2=object
 	jsr	(AllocateObject).l
 	bne.s	+
@@ -86939,13 +87559,66 @@ loc_3F354:
 	move.w	x_pos(a0),d4
 	jsr	(SolidObject).l
 	move.w	objoff_30(a0),y_pos(a0)
+	; TESTE 16CV: o botao e acionado no primeiro toque, mas a
+	; tampa permanece FECHADA ate a fuga e o PLC terminarem.
+	; Os estados 6/8 do objeto raiz lembram o acionamento.
 	move.b	status(a0),d0
 	andi.b	#standing_mask,d0
-	beq.s	+
+	beq.w	.noPress16CC
+	; TESTE 16CC: em EHZ2 2P split, a capsula para AMBOS os
+	; cronometros no mesmo instante e compartilha o tempo final.
+	; Se Sonic ativou, usar o timer dele; caso contrario, o de Tails.
+	; Se o ativador ja tinha seu timer parado, usar o outro ativo.
+	; Nao reaplicar nos quadros seguintes (os dois flags ja estao zerados).
+	tst.w	(Two_player_mode).w
+	beq.s	.originalStop16CC
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopTime16CG
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.originalStop16CC
+.coopTime16CG:
+	move.b	(Update_HUD_timer).w,d1
+	or.b	(Update_HUD_timer_2P).w,d1
+	beq.s	.originalStop16CC
+	btst	#p1_standing_bit,d0
+	beq.s	.chooseTails16CC
+	tst.b	(Update_HUD_timer).w
+	beq.s	.chooseTails16CC
+	move.l	(Timer).w,(Timer_2P).w
+	bra.s	.stopBoth16CC
+.chooseTails16CC:
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.chooseSonic16CC
+	move.l	(Timer_2P).w,(Timer).w
+	bra.s	.stopBoth16CC
+.chooseSonic16CC:
+	move.l	(Timer).w,(Timer_2P).w
+.stopBoth16CC:
+	clr.b	(Update_HUD_timer_2P).w
+.originalStop16CC:
 	addq.w	#8,y_pos(a0)
 	clr.b	(Update_HUD_timer).w
 	move.w	#1,objoff_32(a0)
-+
+	; TESTE 16CX: marcar que a capsula foi acionada. Assim, o evento
+	; da fase nao desfaz o bloqueio configurado na 16CW.
+	tst.w	(Two_player_mode).w
+	beq.s	.skipPressedFlag16CX
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.skipPressedFlag16CX
+	bset	#3,(CNZ_CapsuleArtState16CR).w
+.skipPressedFlag16CX:
+	; TESTE 16CY: nao comprimir o enquadramento depois do toque.
+	; Os dois jogadores podem acionar a capsula com o scroll final
+	; no mesmo ponto do boss 1P ($2B20). Uma parede independente
+	; protege contra o buraco e nao modifica o scroll.
+	tst.w	(Two_player_mode).w
+	beq.s	.noCapsuleCamLock16CW
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noCapsuleCamLock16CW
+	move.w	#$2B20,(Camera_Max_X_pos).w
+	move.w	#$2B20,(Tails_Max_X_pos).w
+.noCapsuleCamLock16CW:
+.noPress16CC:
 	jmp	(MarkObjGone).l
 ; ===========================================================================
 
@@ -87009,9 +87682,17 @@ loc_3F406:
 	; TESTE 15R: apos a libertacao dos animais, a capsula conclui o ato
 	; automaticamente, independentemente da posicao e sobrevivencia da dupla.
 	; O scan acima preserva a animacao original ate todos os animais sairem.
-	; Fora da arena cooperativa, preservar a conclusao original de 1 PLAYER.
+	; TESTE 16BV: permitir Results coop tambem com EHZ2 em tela
+	; dividida. O teste de zona evita alterar outros bosses e o 1P.
 	tst.b	($FFFFFF60).w
+	bne.s	.coopFinish16BV
+	tst.w	(Two_player_mode).w
 	beq.s	.singleFinish15E
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopFinish16BV
+	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.singleFinish15E
+.coopFinish16BV:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
 	move.w	#VsRSID_Act,(Results_Screen_2P).w
@@ -92086,6 +92767,10 @@ PLCptr_Capsule:		offsetTableEntry.w PlrList_Capsule		; 64
 PLCptr_Explosion:	offsetTableEntry.w PlrList_Explosion		; 65
 PLCptr_ResultsTails:	offsetTableEntry.w PlrList_ResultsTails		; 66
 PLCptr_EhzBoss_Coop:	offsetTableEntry.w PlrList_EhzBoss_Coop	; 67 (TESTE15C)
+PLCptr_EhzRelease_Coop16CE: offsetTableEntry.w PlrList_EhzRelease_Coop16CE ; 68
+PLCptr_CnzBoss_Coop16CG: offsetTableEntry.w PlrList_CnzBoss_Coop16CG ; 69
+PLCptr_CnzCapsule_Coop16CG: offsetTableEntry.w PlrList_CnzCapsule_Coop16CG ; 70
+PLCptr_CnzRelease_Coop16CG: offsetTableEntry.w PlrList_CnzRelease_Coop16CG ; 71
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -92504,17 +93189,33 @@ PlrList_EhzBoss: plrlistheader
 	plreq ArtTile_ArtNem_EggChoppers, ArtNem_EggChoppers
 	plreq ArtTile_ArtNem_FieryExplosion, ArtNem_FieryExplosion
 PlrList_EhzBoss_End
-; TESTE 15C: todos os sprites do boss ficam fora dos mapas em 2P:
-;  Eggpod: $7400-$7FFF (a original ja cabe)
-;  EHZBoss: $B000-$BFFF (128 tiles)
-;  EggChoppers: $C000-$C27F (20 tiles)
-;  FieryExplosion: $C280-$CEFF (100 tiles)
+; TESTE 16BW: layout seguro para os dois planos A em tela dividida.
+;  P1 plane A: $C000-$CFFF; P2 plane A: $A000-$AFFF;
+;  B: $E000-$EFFF, B2P: $8000-$8FFF. Nunca escrever nesses mapas.
+;  Eggpod: $7400-$7FFF (96 tiles, ja usado em 15C)
+;  EHZBoss: $B000-$BFFF (128 tiles, area livre)
+;  EggChoppers: $9000-$927F (20 tiles, apenas sprites temporarios)
+;  FieryExplosion: $9280-$9EFF (100 tiles, apenas sprites temporarios)
+; Este banco normalmente contem parte dos efeitos comuns (poeira,
+; escudo, etc.); durante a luta alguns deles podem sofrer conflito.
+; Nenhum dos dois planos A ou o HUD fica sobrescrito.
 PlrList_EhzBoss_Coop: plrlistheader
 	plreq ArtTile_ArtNem_Eggpod_1, ArtNem_Eggpod
 	plreq $580, ArtNem_EHZBoss
-	plreq $600, ArtNem_EggChoppers
-	plreq $614, ArtNem_FieryExplosion
+	plreq $480, ArtNem_EggChoppers
+	plreq $494, ArtNem_FieryExplosion
 PlrList_EhzBoss_Coop_End
+; TESTE 16CE - libertacao da capsula EHZ2 split sem sobrescrever a carcaca.
+; $480-$493: helices do Eggman (preservadas se ainda visiveis).
+; $494-$4A7: Squirrel (20 tiles); $4A8-$4B7: Flicky (16 tiles);
+; $4B8-$4FB: explosao comum (68 tiles). $4FC-$4FF nao utilizados.
+; Toda a arte fica abaixo do plano A de Tails, que inicia em $A000.
+; Esta PLC substitui a explosao grande depois de derrotar o boss.
+PlrList_EhzRelease_Coop16CE: plrlistheader
+	plreq $494, ArtNem_Squirrel
+	plreq $4A8, ArtNem_Flicky
+	plreq $4B8, ArtNem_Explosion
+PlrList_EhzRelease_Coop16CE_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; HTZ Boss
@@ -92552,6 +93253,50 @@ PlrList_CnzBoss: plrlistheader
 	plreq ArtTile_ArtNem_CNZBoss, ArtNem_CNZBoss
 	plreq ArtTile_ArtNem_FieryExplosion, ArtNem_FieryExplosion
 PlrList_CnzBoss_End
+; TESTE 16CG - Banco de graficos CNZ2 nativo em duas telas.
+; Plano A P2 $A000-$AFFF, plano A P1 $C000-$CFFF,
+; planos B $8000-$8FFF / $E000-$EFFF: nenhum tocado.
+; $9000-$9FFF boss (128 tiles), $B000-$BBFF eggpod (96 tiles),
+; $D000-$DC7F explosao grande (100 tiles), $F000-$F17F 12 tiles finais.
+; TESTE 16CH: atlas 8x16 reconstruido para sprites compostos CNZ 2P.
+; Cada peca com altura impar recebe uma linha transparente por coluna,
+; sem ler tiles da proxima peca. Os desenhos do Eggman estao nos bancos.
+; TESTE 16CL: manter a poeira original de Sonic e Tails.
+;  Sonic: $49C-$4AB e Tails: $48C-$49B sao carregados dinamicamente
+;  por Obj08 (spin dash e frenagem) e nunca devem conter arte do boss.
+;  Banco baixo: $480-$48B, banco alto: $4AC-$4FF, banco B: $580-$5FF.
+; TESTE 16CN: $780-$79B esta RESERVADO para graficos DINAMICOS do Sonic.
+; Quando Sonic andava/animava, seus sprites sobrescreviam o Eggman e a
+; bomba. Mover a cauda (28 tiles) para $340-$35B. A animacao de CNZ
+; utiliza $330-$33F, e os objetos da arena comecam em $37C.
+; A arte original de Crawl ($340+) nao e necessaria na arena do chefe:
+; todos os Crawls do layout CNZ2 2P estao muito antes da entrada.
+; Indices dos sprites do chefe/filho agora sao ABSOLUTOS, base 0.
+; O banco de HUD $6E4-$6FF, poeira $48C-$4AB e Sonic $780+ ficam intactos.
+; TESTE 16CS: capsula $680-$6B0, carregada no inicio da derrota.
+; Abertura so liberada apos o boss sair de ambas cameras, portanto
+; os animais podem usar novamente $580-$5FF sem sobrepor o veiculo.
+PlrList_CnzBoss_Coop16CG: plrlistheader
+	plreq $480, ArtNem_CNZBoss_2P_16CL_Low12
+	plreq $4AC, ArtNem_CNZBoss_2P_16CL_Upper84
+	plreq $580, ArtNem_CNZBoss_2P_16CL_High128
+	plreq $340, ArtNem_CNZBoss_2P_16CL_Tail28
+	; TESTE 16CP: nao sobrepor Ring ($6BC) e HUD ($6CA+).
+	; Explosoes sao transmitidas ao buffer $35C-$36B no Obj58.
+PlrList_CnzBoss_Coop16CG_End
+; TESTE 16CS: arte da capsula em $D000-$D61F, livre durante
+; toda a luta (explosao grande agora usa buffer $35C da 16CP).
+; Ultimo tile $6B0: anel $6BC e HUD $6CA+ ficam intactos.
+PlrList_CnzCapsule_Coop16CG: plrlistheader
+	plreq $680, ArtNem_Capsule
+PlrList_CnzCapsule_Coop16CG_End
+; Os animais so chegam apos a abertura, ja com Eggman fora das
+; duas cameras. Reciclar a arte do chefe em $B000, $B280 e $B480.
+PlrList_CnzRelease_Coop16CG: plrlistheader
+	plreq $580, ArtNem_Bear
+	plreq $594, ArtNem_Flicky
+	plreq $5A4, ArtNem_Explosion
+PlrList_CnzRelease_Coop16CG_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; MTZ Boss
@@ -93461,6 +94206,7 @@ ArtNem_Eggpod:			BINCLUDE	"art/nemesis/Eggpod.nem" ; Robotnik's main ship
 ArtNem_CPZBoss:			BINCLUDE	"art/nemesis/CPZ boss.nem"
 	even
 ArtNem_FieryExplosion:		BINCLUDE	"art/nemesis/Large explosion.nem"
+ArtUnc_CNZFieryFrames16CP: BINCLUDE "art/uncompressed/CNZ fiery frames 16CP.bin"
 	even
 ArtNem_EggpodJets:		BINCLUDE	"art/nemesis/Horizontal jet.nem"
 	even
@@ -93477,6 +94223,24 @@ ArtNem_ARZBoss:			BINCLUDE	"art/nemesis/ARZ boss.nem"
 ArtNem_MCZBoss:			BINCLUDE	"art/nemesis/MCZ boss.nem"
 	even
 ArtNem_CNZBoss:			BINCLUDE	"art/nemesis/CNZ boss.nem"
+	even
+ArtNem_CNZBoss_Coop16CG_First128: BINCLUDE "art/nemesis/CNZ boss 2P first128.nem"
+	even
+ArtNem_CNZBoss_Coop16CG_Tail12: BINCLUDE "art/nemesis/CNZ boss 2P tail12.nem"
+	even
+; TESTE 16CH: atlas do chefe e do Eggpod recomposto em celulas 8x16.
+ArtNem_CNZBoss_2P_16CH_BankA: BINCLUDE "art/nemesis/CNZ boss 2P 16CH bankA.nem"
+	even
+ArtNem_CNZBoss_2P_16CH_BankB: BINCLUDE "art/nemesis/CNZ boss 2P 16CH bankB.nem"
+	even
+; TESTE 16CL: arte rearranjada em quatro bancos livres de poeira 2P.
+ArtNem_CNZBoss_2P_16CL_Low12: BINCLUDE "art/nemesis/CNZ boss 2P 16CL low12.nem"
+	even
+ArtNem_CNZBoss_2P_16CL_Upper84: BINCLUDE "art/nemesis/CNZ boss 2P 16CL upper84.nem"
+	even
+ArtNem_CNZBoss_2P_16CL_High128: BINCLUDE "art/nemesis/CNZ boss 2P 16CL high128.nem"
+	even
+ArtNem_CNZBoss_2P_16CL_Tail28: BINCLUDE "art/nemesis/CNZ boss 2P 16CL tail28.nem"
 	even
 ArtNem_OOZBoss:			BINCLUDE	"art/nemesis/OOZ boss.nem"
 	even
