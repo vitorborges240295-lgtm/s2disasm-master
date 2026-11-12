@@ -4587,7 +4587,7 @@ TitleScreen_Loop:
 ; loc_3CF6:
 TitleScreen_CheckIfChose2P:
 	subq.b	#1,d0
-	bne.s	TitleScreen_ChoseOptions
+	bne.w	TitleScreen_ChoseOptions
 
 	moveq	#1,d1
 	move.w	d1,(Two_player_mode_copy).w
@@ -4604,6 +4604,31 @@ TitleScreen_CheckIfChose2P:
 	clr.w	(Current_Special_StageAndAct).w
 	clr.b	(Emerald_count).w
 	clr.b	($FFFFFF6F).w	; flag de special stage cooperativo
+	clr.b	($FFFFFF94).w	; TESTE 16ER: limpa sinalizador exclusivo do atalho
+
+	; TESTE 16EQ: atalho para a TELA das sete esmeraldas (nao para jogar SS).
+	; Escolher 2 PLAYERS no titulo, segurar B+C e apertar START (sem A).
+	; A+B+C+START permanece reservado ao atalho SS existente.
+	btst	#button_B,(Ctrl_1_Held).w
+	beq.s	.normalCoopTitle16EQ
+	btst	#button_C,(Ctrl_1_Held).w
+	beq.s	.normalCoopTitle16EQ
+	move.b	#1,($FFFFFF94).w	; sinalizador exclusivo B+C+START
+	move.b	#$FF,(Current_Special_Stage).w	; sentinela de teste
+	move.b	#7,(Emerald_count).w
+	move.b	#1,(Got_Emerald).w
+	move.l	#$01010101,(Got_Emeralds_array).w
+	move.l	#$01010100,(Got_Emeralds_array+4).w
+	move.w	#57,(Ring_count).w
+	move.w	#14,(Ring_count_2P).w
+	clr.w	(Level_Inactive_flag).w
+	clr.b	(Perfect_rings_flag).w
+	move.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
+	move.b	#1,($FFFFFF6F).w	; usar resultado SS cooperativo
+	clr.w	(Two_player_mode).w
+	move.b	#GameModeID_SpecialStage,(Game_Mode).w
+	rts
+.normalCoopTitle16EQ:
 
 	; COOP TEST 01: start Emerald Hill Act 1 directly in split-screen 2P.
 	; TESTE 15G: reinicia estado da arena e do atalho de desenvolvimento.
@@ -5087,6 +5112,7 @@ Level_FromCheckpoint:
 	move.w	d0,(Monitors_Broken).w				; clear monitors broken by player 1
 	move.w	d0,(Monitors_Broken_2P).w			; clear monitors broken by player 2
 	move.w	d0,(Loser_Time_Left).w				; clear 2P time limit
+	clr.b	(CoopSuperTails_flag).w			; 16EX: estado exclusivo de Tails por ato
     if fixBugs
 	; S3K adds this. The game leaves this flag set after a Game Over or a reset,
 	; which can have bizarre effects when playing as Tails.
@@ -6683,6 +6709,17 @@ LoadZoneTiles:
 ; ===========================================================================
 ; loc_4F64:
 SpecialStage:
+	; TESTE 16EQ: entrada direta no resultado de 7 Chaos Emeralds.
+	cmpi.b	#$FF,(Current_Special_Stage).w
+	bne.s	.normalSpecial16EQ
+	move.b	#6,(Current_Special_Stage).w
+	move.w	#SndID_SpecStageEntry,d0
+	bsr.w	PlaySound
+	move.b	#MusID_FadeOut,d0
+	bsr.w	PlayMusic
+	bsr.w	Pal_FadeToWhite
+	jmp	(SpecialStage_ResultsScreenInit16EQ).l
+.normalSpecial16EQ:
 	cmpi.b	#7,(Current_Special_Stage).w
 	blo.s	+
 	move.b	#0,(Current_Special_Stage).w
@@ -6900,6 +6937,7 @@ SpecialStage:
 	tst.w	(Two_player_mode_copy).w
 	bne.w	loc_540C
 .coopOriginalResults15Y:
+SpecialStage_ResultsScreenInit16EQ:
 	move	#$2700,sr
 	lea	(VDP_control_port).l,a6
 	move.w	#$8200|(VRAM_Menu_Plane_A_Name_Table/$400),(a6)		; PNT A base: $C000
@@ -6974,6 +7012,13 @@ SSResults_NoTailsRefresh16W:
 	; TESTE 15Y: nao encaminhar a conquista da esmeralda para o placar VS.
 	tst.b	($FFFFFF6F).w
 	beq.s	.normalSSReturn15Y
+	; TESTE 16ER: atalho para ver a tela das sete esmeraldas termina
+	; em Emerald Hill 1. A campanha SEM este sinalizador permanece igual.
+	tst.b	($FFFFFF94).w
+	beq.s	.coopNormalReturn16ER
+	jsr	(CoopSS7EmeraldShortcutReturn16ER).l
+	rts
+.coopNormalReturn16ER:
 	jsr	(CoopAdvanceAfterResults15Y).l
 	rts
 .normalSSReturn15Y:
@@ -10470,7 +10515,8 @@ used := used|1<<strstr(llookup,"char")	; if not, mark it as used
 
 ;word_7822:
 SpecialStage_ResultsLetters:
-	titleLetters	"ACDGHILMPRSTUW."
+	; TESTE 16EQ: acrescentar V ao fim; novos tiles iniciam em $3E.
+	titleLetters	"ACDGHILMPRSTUW.V"
 
  charset ; revert character set
 
@@ -11109,6 +11155,37 @@ CoopCheckSpecialAfterResults15Y:
 ; Reutilizada apos o resultado do Special Stage, com ou sem esmeralda.
 CoopAdvanceAfterResults15Y:
 	jmp	(CoopProgression16AH).l
+
+; TESTE 16ER: somente para atalho B+C+START da tela de 7 esmeraldas.
+; A campanha cooperativa continua usando CoopProgression16AH inalterada.
+CoopSS7EmeraldShortcutReturn16ER:
+	clr.b	($FFFFFF94).w
+	clr.b	($FFFFFF6F).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF61).w
+	clr.b	($FFFFFF6E).w
+	clr.b	($FFFFFF7E).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	clr.w	(Player_mode).w
+	move.w	#1,(Two_player_mode).w
+	move.w	#1,(Two_player_mode_copy).w
+	move.w	#emerald_hill_zone_act_1,(Current_ZoneAndAct).w
+	; Voltar ao inicio da fase sem carregar aneis/pontuacao do teste.
+	clr.w	(Ring_count).w
+	clr.w	(Ring_count_2P).w
+	clr.l	(Score).w
+	clr.l	(Score_2P).w
+	clr.l	(Timer).w
+	clr.l	(Timer_2P).w
+	move.l	#50000,(Next_Extra_life_score).w
+	move.l	#50000,(Next_Extra_life_score_2P).w
+	move.b	#3,(Life_count).w
+	move.b	#3,(Life_count_2P).w
+	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||||||
 
@@ -12256,7 +12333,7 @@ MenuScreen:
 	move.w	(VDP_Reg1_val).w,d0
 	andi.b	#$BF,d0
 	move.w	d0,(VDP_control_port).l
-	bsr.w	ClearScreen
+	jsr	(ClearScreen).l
 	lea	(VDP_control_port).l,a6
 	move.w	#$8004,(a6)		; H-INT disabled
 	move.w	#$8200|(VRAM_Menu_Plane_A_Name_Table/$400),(a6)		; PNT A base: $C000
@@ -13684,7 +13761,7 @@ EndingSequence:
 EndgameCredits:
 	tst.b	(Credits_Trigger).w
 	beq.w	.return
-	bsr.w	Pal_FadeToBlack
+	jsr	(Pal_FadeToBlack).l
 	lea	(VDP_control_port).l,a6
 	move.w	#$8004,(a6)		; H-INT disabled
 	move.w	#$8200|(VRAM_EndSeq_Plane_A_Name_Table/$400),(a6)	; PNT A base: $C000
@@ -20973,6 +21050,9 @@ RunDynamicLevelEvents:
 	; Cancelar escudo, invencibilidade e velocidade de ambos ainda neste quadro.
 	; Funciona com 2 cameras e com a antiga arena coop em tela unica.
 	jsr	(CoopBossCancelEntryPowerups16DQ).l
+	; TESTE 16EX: controlar as transformacoes por jogador a cada frame,
+	; mesmo depois que Sonic terminou e deixou de executar Sonic_Super.
+	jsr	(CoopSuper2PManager16EX).l
 	; TESTE 16EJ: suavizar o limite vertical de Tails em EHZ2
 	; usando a mesma logica de RunDynamicLevelEvents para Sonic.
 	jsr	(CoopEHZ2CamVerticalP2_16EJ).l
@@ -21172,6 +21252,19 @@ CoopBossShortcutStart:
 ; Recarrega o ato em modo 1P para recriar VRAM, planos e sprites corretamente.
 ; ---------------------------------------------------------------------------
 CoopArenaEnterFullScreen:
+	; 16EX: entrada fisica na arena encerra Super de ambos antes
+	; de alterar o modo 2P (Current_Boss_ID pode ainda estar zerado).
+	move.l	a0,-(sp)
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.noSonicSuper16EX
+	lea	(MainCharacter).w,a0
+	jsr	(Sonic_RevertToNormal).l
+.noSonicSuper16EX:
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.noTailsSuper16EX
+	jsr	(CoopSuperTailsRevert16EW).l
+.noTailsSuper16EX:
+	movea.l	(sp)+,a0
 	move.b	#1,($FFFFFF60).w
 	; TESTE 15Q: bit 0 = Sonic fora da luta, bit 1 = Tails fora.
 	clr.b	($FFFFFF6E).w
@@ -24722,7 +24815,7 @@ Obj17_Init:
 	moveq	#0,d6
 ; loc_10372:
 Obj17_MakeHelix:
-	bsr.w	AllocateObjectAfterCurrent
+	jsr	(AllocateObjectAfterCurrent).l	; 16ES: destino fora do alcance BSR.w
 	bne.s	Obj17_Main
 	addq.b	#1,subtype(a0)
     if object_size<>$40
@@ -27716,8 +27809,19 @@ shield_monitor:
 ; ---------------------------------------------------------------------------
 invincible_monitor:
 	addq.w	#1,(a2)
+	; TESTE 16EX: monitor de invencibilidade olha Super do DONO,
+	; nao a flag global de Sonic quando Tails continua sozinho.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalInvMonitor16EX
+	cmpa.w	#Sidekick,a1
+	bne.s	.originalInvMonitor16EX
+	tst.b	(CoopSuperTails_flag).w
+	bne.w	.skipInvMonitor16EX
+	bra.s	.grantInvMonitor16EX
+.originalInvMonitor16EX:
 	tst.b	(Super_Sonic_flag).w	; is Sonic super?
-	bne.s	+++	; rts		; if yes, branch
+	bne.w	.skipInvMonitor16EX
+.grantInvMonitor16EX:
 	bset	#status_secondary.invincible,status_secondary(a1)	; give invincibility status
 	move.w	#20*60,invincibility_time(a1) ; 20 seconds
 	tst.b	(Current_Boss_ID).w	; don't change music during boss battles
@@ -27737,6 +27841,7 @@ invincible_monitor:
 	move.b	#ObjID_InvStars,(Tails_InvincibilityStars+id).w ; load Obj35 (invincibility stars) at $FFFFD300
 	move.w	a1,(Tails_InvincibilityStars+parent).w
 +
+.skipInvMonitor16EX:
 	rts
 ; ===========================================================================
 ; ---------------------------------------------------------------------------
@@ -30088,10 +30193,14 @@ Obj6F_Init_Normal16K:
 	lea	next_object(a1),a1 ; go to next object ; a1=object
 	dbf	d1,- ; loop
 
-	; Objeto extra: TAILS SCORE logo abaixo de SONIC SCORE,
-	; agora com a mesma entrada animada das outras labels.
+	; TESTE 16ES: reservar SpecialStageResults2 exclusivamente para
+	; a terceira linha da mensagem "SUPER SONIC". A versao 16ER
+	; colocou TAILS SCORE nesse mesmo slot, que era substituido pela
+	; linha de Super Sonic quando a setima esmeralda era obtida.
+	; O slot seguinte fica livre no RAM de objetos SS para TAILS SCORE.
 	tst.b	($FFFFFF6F).w
 	beq.s	Obj6F_Init_NoExtraTailScore16K
+	lea	next_object(a1),a1
 	move.b	#ObjID_SSResults,id(a1)
 	move.w	#spriteScreenPositionX(screen_width+384),x_pixel(a1)
 	move.w	#spriteScreenPositionX(screen_width+384),titlecard_x_source(a1)
@@ -30121,7 +30230,13 @@ Obj6F_InitEmeraldText:
 	beq.s	.normalEmeraldText16C
 	tst.b	(Got_Emerald).w
 	beq.s	.normalEmeraldText16C
+	cmpi.b	#7,(Emerald_count).w
+	bne.s	.singleEmerald16EQ
+	move.l	#CoopSSAllSecondLine16EQ,mappings(a0)
+	bra.s	.setCoopLine16EQ
+.singleEmerald16EQ:
 	move.l	#CoopSSSecondLineMap16C,mappings(a0)
+.setCoopLine16EQ:
 	clr.b	mapping_frame(a0)
 .normalEmeraldText16C:
 	move.w	titlecard_x_target(a0),d0
@@ -30140,7 +30255,13 @@ Obj6F_InitResultTitle:
 	beq.s	.originalSSResultTitle16A
 	tst.b	(Got_Emerald).w
 	beq.w	DeleteObject
+	cmpi.b	#7,(Emerald_count).w
+	bne.s	.singleEmerald16EQ
+	move.l	#CoopSSAllFirstLine16EQ,mappings(a0)
+	bra.s	.setCoopTitle16EQ
+.singleEmerald16EQ:
 	move.l	#CoopSSTitleMap16A,mappings(a0)
+.setCoopTitle16EQ:
 	clr.b	mapping_frame(a0)
 	bra.w	Obj34_MoveTowardsTargetPosition
 .originalSSResultTitle16A:
@@ -30382,6 +30503,11 @@ Obj6F_InitAndMoveSuperMsg:
 	cmp.w	titlecard_x_source(a0),d0
 	bne.s	Obj6F_MoveTowardsSourcePosition
 	move.b	#$14,next_object+routine(a0)			; => BranchTo3_Obj34_MoveTowardsTargetPosition
+	; TESTE 16ER: o texto de 7 esmeraldas usa mappings com apenas um
+	; frame. Antes de selecionar $1A/$1B, voltar aos mappings NATIVOS
+	; que contêm as tres frases originais sobre Super Sonic.
+	move.l	#Obj6F_MapUnc_14ED0,next_object+mappings(a0)
+	move.l	#Obj6F_MapUnc_14ED0,mappings(a0)
 	subq.w	#8,next_object+y_pixel(a0)
 	move.b	#$1A,next_object+mapping_frame(a0)		; "Now Sonic can"
 	move.b	#$34,routine(a0)						; => Obj6F_MoveAndDisplay
@@ -33459,6 +33585,14 @@ ChkDrawSprite_2P:
 	; Corrigir somente Obj57 em MCZ2, sem modificar o resto do 2P.
 	cmpi.b	#80,d5
 	bhs.s	.mczFlipDone16EB
+	; TESTE 16ET: a rotina 2P original ignora espelhamento X/Y;
+	; isso distorce os quadros de Super Sonic durante a transformacao.
+	; Usar a rotina completa apenas para Sonic enquanto Super.
+	cmpi.b	#ObjID_Sonic,id(a0)
+	bne.s	.checkMCZBoss16ET
+	tst.b	(Super_Sonic_flag).w
+	bne.w	DrawSprite_2P
+.checkMCZBoss16ET:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	bne.w	DrawSprite_2P_Loop
 	cmpi.b	#ObjID_MCZBoss,id(a0)
@@ -35820,7 +35954,16 @@ CoopSSTallyScore16K_Done:
 	addq.b	#2,routine(a0)
 	move.w	#$78,anim_frame_duration(a0)
 	tst.w	(Perfect_rings_flag).w
+	bne.s	.perfect16EQ
+	; TESTE 16EQ: manter o texto ORIGINAL sobre Super Sonic ao obter
+	; a setima esmeralda, tambem no RESULT cooperativo.
+	tst.b	(Got_Emerald).w
 	beq.s	CoopSSTallyScore16K_Normal
+	cmpi.b	#7,(Emerald_count).w
+	bne.s	CoopSSTallyScore16K_Normal
+	move.b	#$30,routine(a0)
+	bra.s	CoopSSTallyScore16K_Normal
+.perfect16EQ:
 	move.b	#$24,routine(a0)
 	move.w	#$5A,anim_frame_duration(a0)
 CoopSSTallyScore16K_Normal:
@@ -35851,6 +35994,13 @@ CoopSSTallyPerfect16K_Done:
 	jsr	(PlaySound).l
 	addq.b	#4,routine(a0)
 	move.w	#$78,anim_frame_duration(a0)
+	; Mesmo gatilho nativo do texto sobre Super Sonic depois de Perfect.
+	tst.b	(Got_Emerald).w
+	beq.s	.perfectDone16EQ
+	cmpi.b	#7,(Emerald_count).w
+	bne.s	.perfectDone16EQ
+	move.b	#$30,routine(a0)
+.perfectDone16EQ:
 	rts
 
 ; TESTE 16M: TAILS SCORE com o bloco real de TAILS e digitos no
@@ -36849,6 +36999,8 @@ Obj0D_Main:
 	move.w	#SndID_Signpost,d0
 	jsr	(PlayMusic).l	; play spinning sound
 	clr.b	(Update_HUD_timer).w
+	; TESTE 16FC: cancelar os poderes de monitor apenas de Sonic.
+	jsr	(CoopSignpostClearMonitorPowers16FC).l
 	move.w	#(0<<8)|(1<<0),anim(a0)
 	move.w	#0,obj0D_spinframe(a0)
 	move.w	(Camera_Max_X_pos).w,(Camera_Min_X_pos).w	; lock screen
@@ -36872,7 +37024,7 @@ loc_192BC:
 	move.w	#$3C3C,(Loser_Time_Left).w	; valor legado mantido para audio da placa; timer desativado no HUD
 	move.w	#SndID_Signpost2P,d0	; play different spinning sound
 	jsr	(PlaySound).l
-	bra.s	loc_19350
+	bra.w	loc_19350
 ; ---------------------------------------------------------------------------
 
 loc_192D6:
@@ -36889,6 +37041,8 @@ loc_192D6:
 	move.w	#SndID_Signpost,d0
 	jsr	(PlayMusic).l
 	clr.b	(Update_HUD_timer_2P).w
+	; TESTE 16FC: cancelar os poderes de monitor apenas de Tails.
+	jsr	(CoopSignpostClearMonitorPowers16FC).l
 	move.w	#(0<<8)|(1<<0),anim(a0)
 	move.w	#0,obj0D_spinframe(a0)
 	move.w	(Tails_Max_X_pos).w,(Tails_Min_X_pos).w
@@ -38431,6 +38585,18 @@ Obj01_Control:
 	bmi.s	+				; if yes, branch
 	jsr	(TouchResponse).l	; handle object interactions with Sonic
 +
+	; TESTE 16ET: Sonic Super em duas cameras precisa de mappings 8x16
+	; e arte preenchida para evitar partes trocadas durante a transformacao.
+	; Na campanha normal e no 1P, preservar os mappings originais.
+	tst.w	(Two_player_mode).w
+	beq.s	.superMapDone16ET
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.sonicNormalMap16ET
+	move.l	#CoopSuper2P_Map,mappings(a0)
+	bra.s	.superMapDone16ET
+.sonicNormalMap16ET:
+	move.l	#MapUnc_Sonic,mappings(a0)
+.superMapDone16ET:
 	bra.w	LoadSonicDynPLC	; update Sonic's graphics if necessary
 
 ; ===========================================================================
@@ -39624,11 +39790,42 @@ return_1AB36:
 ; loc_1AB38: test_set_SS:
 Sonic_CheckGoSuper:
 	tst.b	(Super_Sonic_flag).w	; is Sonic already Super?
-	bne.s	return_1ABA4		; if yes, branch
+	bne.w	return_1ABA4		; if yes, branch
 	cmpi.b	#7,(Emerald_count).w	; does Sonic have exactly 7 emeralds?
-	bne.s	return_1ABA4		; if not, branch
-	cmpi.w	#50,(Ring_count).w	; does Sonic have at least 50 rings?
-	blo.s	return_1ABA4		; if not, branch
+	bne.w	return_1ABA4		; if not, branch
+	; TESTE 16EW: so Sonic dispara a transformacao, mas no 2P
+	; conta-se a soma dos dois jogadores. No 1P continua 50 de Sonic.
+	tst.w	(Two_player_mode).w
+	beq.s	.soloRings16EW
+	; 16FA: depois de Tails terminar, os aneis dele estao congelados.
+	; Sonic so pode iniciar outro Super com >= 50 aneis PROPRIOS.
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.soloRings16EW
+	move.w	(Ring_count).w,d0
+	add.w	(Ring_count_2P).w,d0
+	cmpi.w	#50,d0
+	blo.w	return_1ABA4
+	bra.s	.ringsOk16EW
+.soloRings16EW:
+	cmpi.w	#50,(Ring_count).w
+	blo.w	return_1ABA4
+.ringsOk16EW:
+	; TESTE 16ET: a REV01 nao tem a protecao do fim de ato.
+	; Em 2P, quando Sonic atravessa placa/capsula, o cronometro
+	; para. Nao iniciar Super Sonic de novo apos essa passagem.
+	; Preservar a logica original de 1 Player.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.coopSuperAllowed16ET
+	; TESTE 16EV: bloqueio ativo desde o gatilho de qualquer boss
+	; ate terminar o ato, mesmo apos a morte do chefe. O jogo
+	; original limpa Current_Boss_ID ao iniciar o proximo ato.
+	tst.b	(Current_Boss_ID).w
+	bne.w	return_1ABA4
+	tst.b	(Boss_defeated_flag).w
+	bne.w	return_1ABA4
+	tst.b	(Update_HUD_timer).w
+	beq.w	return_1ABA4
+.coopSuperAllowed16ET:
     if gameRevision>=2
 	; fixes a bug where the player can get stuck if transforming at the end of a level
 	tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
@@ -39654,6 +39851,12 @@ Sonic_CheckGoSuper:
 	move.w	#$100,(Sonic_deceleration).w
 	move.w	#0,invincibility_time(a0)
 	bset	#status_secondary.invincible,status_secondary(a0)	; make Sonic invincible
+	; TESTE 16EW: aplicar a Tails o estado Super enquanto Sonic ativa.
+	tst.w	(Two_player_mode).w
+	beq.s	.noCoopTails16EW
+	move.w	#60,(Super_Sonic_frame_count).w
+	jsr	(CoopSuperTailsActivate16EW).l
+.noCoopTails16EW:
 	move.w	#SndID_SuperTransform,d0
 	jsr	(PlaySound).l	; Play transformation sound effect.
 	move.w	#MusID_SuperSonic,d0
@@ -39673,6 +39876,10 @@ return_1ABA4:
 
 ; loc_1ABA6:
 Sonic_Super:
+	; 16EX: o timer Super cooperativo roda nas rotinas de fase,
+	; nao aqui, pois Sonic pode ter terminado antes de Tails.
+	tst.w	(Two_player_mode).w
+	bne.w	return_1AC3C
 	tst.b	(Super_Sonic_flag).w	; Ignore all this code if not Super Sonic
 	beq.w	return_1AC3C
 	tst.b	(Update_HUD_timer).w
@@ -39680,6 +39887,16 @@ Sonic_Super:
 	subq.w	#1,(Super_Sonic_frame_count).w
 	bpl.w	return_1AC3C
 	move.w	#60,(Super_Sonic_frame_count).w	; Reset frame counter to 60
+	; TESTE 16EW: no cooperativo consumir um anel de cada jogador
+	; por segundo, sem subtrair de contadores ja zerados. So voltar
+	; ao normal quando os dois estiverem sem aneis.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalDrain16EW
+	jsr	(CoopSuperDualDrain16EW).l
+	tst.b	d0
+	beq.w	Sonic_RevertToNormal
+	bra.w	return_1AC3C
+.originalDrain16EW:
 	tst.w	(Ring_count).w
 	beq.s	Sonic_RevertToNormal
 	ori.b	#1,(Update_HUD_rings).w
@@ -39704,6 +39921,7 @@ Sonic_RevertToNormal:
 	move.w	#$600,(Sonic_top_speed).w
 	move.w	#$C,(Sonic_acceleration).w
 	move.w	#$80,(Sonic_deceleration).w
+	; 16EX: Sonic so destransforma Sonic. Super Tails eh independente.
 	btst	#status.player.underwater,status(a0)	; Check if underwater, return if not
 	beq.s	return_1AC3C
 	move.w	#$300,(Sonic_top_speed).w
@@ -39713,6 +39931,204 @@ Sonic_RevertToNormal:
 return_1AC3C:
 	rts
 ; End of subroutine Sonic_Super
+
+; TESTE 16EW - Gatilho unico de Sonic, estado Super compartilhado
+; no cooperativo. O escudo de Tails e apenas sprite: o status de
+; shield verdadeiro permanece intacto e volta a aparecer no final.
+CoopSuperTailsActivate16EW:
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.done16EX		; Tails ja concluiu o ato
+	move.b	#1,(CoopSuperTails_flag).w
+	move.w	#60,(Super_Sonic_frame_count).w
+	bset	#status_secondary.invincible,(Sidekick+status_secondary).w
+	clr.w	(Sidekick+invincibility_time).w
+	; Remover eventuais estrelas de um monitor de invencibilidade
+	; anterior, pois o efeito visual Super de Tails e o escudo dourado.
+	clr.b	(Tails_InvincibilityStars+id).w
+	clr.b	(Tails_InvincibilityStars+object_size+id).w
+	clr.b	(Tails_InvincibilityStars+2*object_size+id).w
+	clr.b	(Tails_InvincibilityStars+3*object_size+id).w
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+	; Evitar sprite duplicado, mesmo quando o shield ja existia.
+	clr.b	(Tails_Shield+routine).w
+	move.b	#ObjID_Shield,(Tails_Shield+id).w
+	move.w	#Sidekick,(Tails_Shield+parent).w
+	; 16FB: substituir a arte do escudo apenas durante Super Tails.
+	movem.l	d0/a0,-(sp)
+	moveq	#PLCID_CoopSuperGold16FB,d0
+	jsr	(LoadPLC).l
+	movem.l	(sp)+,d0/a0
+.done16EX:
+	rts
+
+; Um anel de cada jogador por segundo, se estiver disponivel.
+; d0.b=1: ainda ha aneis; d0.b=0: ambos zerados.
+CoopSuperDualDrain16EW:
+	tst.w	(Ring_count).w
+	beq.s	.skipSonic16EW
+	ori.b	#1,(Update_HUD_rings).w
+	cmpi.w	#1,(Ring_count).w
+	beq.s	.sonicLeading16EW
+	cmpi.w	#10,(Ring_count).w
+	beq.s	.sonicLeading16EW
+	cmpi.w	#100,(Ring_count).w
+	bne.s	.sonicLeadingDone16EW
+.sonicLeading16EW:
+	ori.b	#$80,(Update_HUD_rings).w
+.sonicLeadingDone16EW:
+	subq.w	#1,(Ring_count).w
+.skipSonic16EW:
+	tst.w	(Ring_count_2P).w
+	beq.s	.skipTails16EW
+	ori.b	#1,(Update_HUD_rings_2P).w
+	cmpi.w	#1,(Ring_count_2P).w
+	beq.s	.tailsLeading16EW
+	cmpi.w	#10,(Ring_count_2P).w
+	beq.s	.tailsLeading16EW
+	cmpi.w	#100,(Ring_count_2P).w
+	bne.s	.tailsLeadingDone16EW
+.tailsLeading16EW:
+	ori.b	#$80,(Update_HUD_rings_2P).w
+.tailsLeadingDone16EW:
+	subq.w	#1,(Ring_count_2P).w
+.skipTails16EW:
+	move.w	(Ring_count).w,d0
+	or.w	(Ring_count_2P).w,d0
+	beq.s	.noMoreRings16EW
+	moveq	#1,d0
+	rts
+.noMoreRings16EW:
+	moveq	#0,d0
+	rts
+
+CoopSuperTailsRevert16EW:
+	clr.b	(CoopSuperTails_flag).w
+	bclr	#status_secondary.invincible,(Sidekick+status_secondary).w
+	clr.w	(Sidekick+invincibility_time).w
+	move.w	#$600,(Tails_top_speed).w
+	move.w	#$C,(Tails_acceleration).w
+	move.w	#$80,(Tails_deceleration).w
+	btst	#status.player.underwater,(Sidekick+status).w
+	beq.s	.normalEnd16EW
+	move.w	#$300,(Tails_top_speed).w
+	move.w	#6,(Tails_acceleration).w
+	move.w	#$40,(Tails_deceleration).w
+.normalEnd16EW:
+	; 16FB: restaurar tiles do escudo original assim que Tails sai
+	; de Super, deixando o monitor e os demais objetos intactos.
+	movem.l	d0/a0,-(sp)
+	moveq	#PLCID_CoopSuperNormal16FB,d0
+	jsr	(LoadPLC).l
+	movem.l	(sp)+,d0/a0
+	; Com escudo verdadeiro, o azul original volta a aparecer.
+	rts
+
+; ---------------------------------------------------------------------------
+; 16EX: rotina unica por frame, no evento de fase, para Sonic e Tails Super.
+; Na placa cada cronometro eh desligado independentemente. O jogador que
+; terminou nao perde aneis; o parceiro continua Super sem interferencias.
+; Cada jogador usa exclusivamente os seus proprios aneis.
+; ---------------------------------------------------------------------------
+CoopSuper2PManager16EX:
+	tst.w	(Two_player_mode).w
+	beq.w	.done16EX
+	; A entrada no chefe cancela Super na rotina CoopBossCancelEntryPowerups.
+	tst.b	(Current_Boss_ID).w
+	bne.w	.done16EX
+	; Quando Sonic cruza a placa, revert apenas Sonic.
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.checkTailsFinish16EX
+	tst.b	(Update_HUD_timer).w
+	bne.s	.checkTailsFinish16EX
+	move.l	a0,-(sp)
+	lea	(MainCharacter).w,a0
+	jsr	(Sonic_RevertToNormal).l
+	movea.l	(sp)+,a0
+.checkTailsFinish16EX:
+	; Quando Tails cruza a placa, revert apenas Tails.
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.checkActive16EX
+	tst.b	(Update_HUD_timer_2P).w
+	bne.s	.checkActive16EX
+	jsr	(CoopSuperTailsRevert16EW).l
+.checkActive16EX:
+	bsr.w	.checkTeamEmpty16EY
+	move.b	(Super_Sonic_flag).w,d0
+	or.b	(CoopSuperTails_flag).w,d0
+	beq.w	.done16EX
+	subq.w	#1,(Super_Sonic_frame_count).w
+	bpl.w	.done16EX
+	move.w	#60,(Super_Sonic_frame_count).w
+	; Sonic ainda em jogo: retirar anel somente se houver, sem
+	; encerrar o Super dele ate a dupla ativa zerar seus aneis.
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.checkTailsRings16EX
+	tst.w	(Ring_count).w
+	beq.s	.checkTailsRings16EX
+	ori.b	#1,(Update_HUD_rings).w
+	cmpi.w	#1,(Ring_count).w
+	beq.s	.sonicLeading16EX
+	cmpi.w	#10,(Ring_count).w
+	beq.s	.sonicLeading16EX
+	cmpi.w	#100,(Ring_count).w
+	bne.s	.sonicSubtract16EX
+.sonicLeading16EX:
+	ori.b	#$80,(Update_HUD_rings).w
+.sonicSubtract16EX:
+	subq.w	#1,(Ring_count).w
+.checkTailsRings16EX:
+	; Tails ainda em jogo: retirar anel somente se houver, sem
+	; encerrar seu Super enquanto Sonic ativo tiver aneis.
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.verifyTeamRings16EY
+	tst.w	(Ring_count_2P).w
+	beq.s	.verifyTeamRings16EY
+	ori.b	#1,(Update_HUD_rings_2P).w
+	cmpi.w	#1,(Ring_count_2P).w
+	beq.s	.tailsLeading16EX
+	cmpi.w	#10,(Ring_count_2P).w
+	beq.s	.tailsLeading16EX
+	cmpi.w	#100,(Ring_count_2P).w
+	bne.s	.tailsSubtract16EX
+.tailsLeading16EX:
+	ori.b	#$80,(Update_HUD_rings_2P).w
+.tailsSubtract16EX:
+	subq.w	#1,(Ring_count_2P).w
+.verifyTeamRings16EY:
+	bsr.w	.checkTeamEmpty16EY
+.done16EX:
+	rts
+
+; 16EY: somar somente os aneis dos jogadores ainda transformados,
+; ignorando qualquer quantidade congelada de quem terminou o ato.
+; Quando os dois ainda estao ativos, zero em apenas um nao cancela
+; a transformacao de nenhum deles.
+.checkTeamEmpty16EY:
+	moveq	#0,d0
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.checkTailsPool16EY
+	move.w	(Ring_count).w,d0
+.checkTailsPool16EY:
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.testPool16EY
+	or.w	(Ring_count_2P).w,d0
+.testPool16EY:
+	tst.w	d0
+	bne.s	.poolAvailable16EY
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.checkTailsRevert16EY
+	move.l	a0,-(sp)
+	lea	(MainCharacter).w,a0
+	jsr	(Sonic_RevertToNormal).l
+	movea.l	(sp)+,a0
+.checkTailsRevert16EY:
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.poolAvailable16EY
+	jsr	(CoopSuperTailsRevert16EW).l
+.poolAvailable16EY:
+	rts
 
 ; ---------------------------------------------------------------------------
 ; Subroutine to check for starting to charge a spindash
@@ -41039,6 +41455,17 @@ LoadSonicDynPLC:
 
 	moveq	#0,d0
 	move.b	mapping_frame(a0),d0	; load frame number
+	; TESTE 16ET: quadro Super 2P uses art repacked for 8x16 interlace.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalSonicPLC16ET
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.normalSonicPLC16ET
+	cmpi.b	#$6D,d0
+	blo.s	.normalSonicPLC16ET
+	cmpi.b	#$C8,d0
+	bhi.s	.normalSonicPLC16ET
+	bra.w	CoopSuper2P_LoadArt
+.normalSonicPLC16ET:
 ; loc_1B84E:
 LoadSonicDynPLC_Part2:
 	cmp.b	(Sonic_LastLoadedDPLC).w,d0
@@ -41069,6 +41496,26 @@ SPLC_ReadEntry:
 	dbf	d5,SPLC_ReadEntry	; repeat for number of entries
 
 return_1B89A:
+	rts
+; ===========================================================================
+; TESTE 16ET: carregamento grafico de Super Sonic em duas cameras.
+; A tabela possui (dc.l endereco de arte, dc.w tamanho em words) por frame,
+; do $6D ao $C8. Carrega no mesmo endereco VRAM original do Sonic.
+CoopSuper2P_LoadArt:
+	cmp.b	(Sonic_LastLoadedDPLC).w,d0
+	beq.s	CoopSuper2P_LoadArt_Done
+	move.b	d0,(Sonic_LastLoadedDPLC).w
+	subi.w	#$6D,d0
+	move.w	d0,d1
+	add.w	d0,d0
+	add.w	d1,d0
+	add.w	d0,d0	; 6 bytes por entrada
+	lea	(CoopSuper2P_ArtTable).l,a2
+	move.l	(a2,d0.w),d1
+	move.w	4(a2,d0.w),d3
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Sonic),d2
+	jmp	(QueueDMATransfer).l
+CoopSuper2P_LoadArt_Done:
 	rts
 ; ===========================================================================
 
@@ -41226,6 +41673,27 @@ Obj02_Modes:	offsetTable
 
 ; loc_1BA56:
 Tails_Display:
+	; TESTE 16EX: manter somente o Super de Tails, inclusive depois
+	; de Sonic terminar o ato. Nunca recriar depois do fim de Tails.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalTailsDisplay16EW
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.normalTailsDisplay16EW
+	bset	#status_secondary.invincible,status_secondary(a0)
+	cmpi.b	#ObjID_Shield,(Tails_Shield+id).w
+	beq.s	.shieldReady16EW
+	clr.b	(Tails_Shield+routine).w
+	move.b	#ObjID_Shield,(Tails_Shield+id).w
+	move.w	#Sidekick,(Tails_Shield+parent).w
+.shieldReady16EW:
+	btst	#status.player.underwater,status(a0)
+	bne.s	.normalTailsDisplay16EW
+	btst	#status_secondary.speed_shoes,status_secondary(a0)
+	bne.s	.normalTailsDisplay16EW
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+.normalTailsDisplay16EW:
 	move.w	invulnerable_time(a0),d0
 	beq.s	Obj02_Display
 	subq.w	#1,invulnerable_time(a0)
@@ -41262,6 +41730,15 @@ Obj02_ChkShoes:		; Checks if Speed Shoes have expired and disables them if they 
 	move.w	#$600,(Tails_top_speed).w
 	move.w	#$C,(Tails_acceleration).w
 	move.w	#$80,(Tails_deceleration).w
+	; 16EX: Tails continua com sua velocidade Super independentemente.
+	tst.w	(Two_player_mode).w
+	beq.s	.noSuperShoes16EW
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.noSuperShoes16EW
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+.noSuperShoes16EW:
 ; Obj02_RmvSpeed:
 	bclr	#status_secondary.speed_shoes,status_secondary(a0)
 	move.w	#MusID_SlowDown,d0	; Slow down tempo
@@ -41785,7 +42262,15 @@ Obj02_OutWater:
 	move.w	#$600,(Tails_top_speed).w
 	move.w	#$C,(Tails_acceleration).w
 	move.w	#$80,(Tails_deceleration).w
-
+	; TESTE 16EW: sair da agua conserva velocidade Super.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalWaterSpeed16EW
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.normalWaterSpeed16EW
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+.normalWaterSpeed16EW:
 	cmpi.b	#4,routine(a0)	; is Tails falling back from getting hurt?
 	beq.s	+		; if yes, branch
 	asl	y_vel(a0)
@@ -42725,7 +43210,7 @@ return_1C75C:
 Tails_UpdateSpindash:
 	move.b	(Ctrl_2_Held_Logical).w,d0
 	btst	#button_down,d0
-	bne.s	Tails_ChargingSpindash
+	bne.w	Tails_ChargingSpindash
 
 	; unleash the charged spindash and start rolling quickly:
 	move.b	#$E,y_radius(a0)
@@ -42737,6 +43222,14 @@ Tails_UpdateSpindash:
 	move.b	spindash_counter(a0),d0
 	add.w	d0,d0
 	move.w	Tails_SpindashSpeeds(pc,d0.w),inertia(a0)
+	; TESTE 16EW: spindash de Tails com a mesma tabela Super.
+	tst.w	(Two_player_mode).w
+	beq.s	.noSuperSpindash16EW
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.noSuperSpindash16EW
+	lea	(SpindashSpeedsSuper).l,a1
+	move.w	(a1,d0.w),inertia(a0)
+.noSuperSpindash16EW:
 
 	; Determine how long to lag the camera for.
 	; Notably, the faster Tails goes, the less the camera lags.
@@ -44681,10 +45174,33 @@ Obj38_Main:
 ; loc_1D92C:
 Obj38_Shield:
 	movea.w	parent(a0),a2 ; a2=character
+	; TESTE 16EW: apenas no cooperativo, manter o escudo visual
+	; dourado de Tails enquanto Super, mesmo sem escudo real.
+	; O bit do shield verdadeiro nao e modificado.
+	cmpa.w	#Sidekick,a2
+	bne.s	.regularShield16EW
+	tst.w	(Two_player_mode).w
+	beq.s	.regularShield16EW
+	tst.b	(CoopSuperTails_flag).w
+	bne.s	.tailsGoldenShield16EX
+.regularShield16EW:
+	; Escudo normal do jogador tem paleta azul original.
+	cmpa.w	#Sidekick,a2
+	bne.s	.notTailsShield16EX
+	andi.w	#$9FFF,art_tile(a0)
+.notTailsShield16EX:
 	btst	#status_secondary.invincible,status_secondary(a2)
-	bne.s	return_1D976
+	bne.w	return_1D976
 	btst	#status_secondary.shield,status_secondary(a2)
-	beq.s	JmpTo7_DeleteObject
+	beq.w	JmpTo7_DeleteObject
+	bra.s	.renderShield16EW
+.tailsGoldenShield16EX:
+	; 16EZ: a paleta 0 mantem a aura dourada do Super Sonic.
+	; O segundo comando permanece com mesmo tamanho para conservar
+	; todos os enderecos da ROM; nao forca mais a paleta 1 (azulada).
+	andi.w	#$9FFF,art_tile(a0)
+	ori.w	#$0000,art_tile(a0)
+.renderShield16EW:
 	move.w	x_pos(a2),x_pos(a0)
 	move.w	y_pos(a2),y_pos(a0)
 	move.b	status(a2),status(a0)
@@ -44726,6 +45242,30 @@ CoopBossCancelEntryPowerups16DQ:
 .checkBoss16DQ:
 	tst.b	(Current_Boss_ID).w
 	beq.w	.done16DQ
+	; TESTE 16EV: TODOS os chefes cooperativos que utilizam
+	; Current_Boss_ID removem Super Sonic no proprio gatilho,
+	; exatamente como escudo, invencibilidade e Speed Shoes.
+	; Chama a reversao original para recuperar paleta, animacao,
+	; velocidade e as estrelas; nao gasta aneis nem altera a musica.
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.noSuperBoss16EV
+	move.l	a0,-(sp)
+	lea	(MainCharacter).w,a0
+	jsr	(Sonic_RevertToNormal).l
+	; Se o gatilho ocorreu no meio da animacao de transformacao,
+	; devolver imediatamente o movimento normal do Sonic.
+	cmpi.b	#AniIDSupSonAni_Transform,anim(a0)
+	bne.s	.superAnimationDone16EV
+	clr.b	obj_control(a0)
+	move.b	#AniIDSonAni_Run,anim(a0)
+.superAnimationDone16EV:
+	movea.l	(sp)+,a0
+.noSuperBoss16EV:
+	; 16EX: o estado de Tails nao depende da flag Super de Sonic.
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.noTailsSuper16EX
+	jsr	(CoopSuperTailsRevert16EW).l
+.noTailsSuper16EX:
 	; Sonic: remover escudo e invencibilidade sem afetar invulnerable_time.
 	bclr	#status_secondary.shield,(MainCharacter+status_secondary).w
 	bclr	#status_secondary.invincible,(MainCharacter+status_secondary).w
@@ -44759,6 +45299,63 @@ CoopBossCancelEntryPowerups16DQ:
 .noTailsSpeed16DQ:
 	clr.w	(Sidekick+speedshoes_time).w
 .done16DQ:
+	rts
+
+; ---------------------------------------------------------------------------
+; TESTE 16FC: fim de ato cooperativo pela placa (individual).
+; Entrada: a1 = personagem que acabou de tocar na placa; a0 = placa.
+; Remove somente os efeitos temporarios dos monitores desse personagem:
+; escudo, invencibilidade e tenis de velocidade. Nao mexe em aneis,
+; vidas, bonus, invulnerabilidade de dano nem nos poderes do parceiro.
+; O gerenciador Super 2P continua responsavel pela reversao do Super.
+; Nao altera o audio, pois o giro da placa ja comecou a tocar.
+; ---------------------------------------------------------------------------
+CoopSignpostClearMonitorPowers16FC:
+	tst.w	(Two_player_mode).w
+	beq.w	.done16FC
+	bclr	#status_secondary.shield,status_secondary(a1)
+	bclr	#status_secondary.invincible,status_secondary(a1)
+	clr.w	invincibility_time(a1)
+	bclr	#status_secondary.speed_shoes,status_secondary(a1)
+	beq.w	.clearSpeedTimer16FC
+	; So recalcular velocidade se o monitor de tenis estava ativo.
+	cmpa.w	#Sidekick,a1
+	beq.s	.tailsSpeed16FC
+	tst.b	(Super_Sonic_flag).w
+	bne.s	.sonicSuperSpeed16FC
+	move.w	#$600,(Sonic_top_speed).w
+	move.w	#$C,(Sonic_acceleration).w
+	move.w	#$80,(Sonic_deceleration).w
+	btst	#status.player.underwater,status(a1)
+	beq.w	.clearSpeedTimer16FC
+	move.w	#$300,(Sonic_top_speed).w
+	move.w	#6,(Sonic_acceleration).w
+	move.w	#$40,(Sonic_deceleration).w
+	bra.s	.clearSpeedTimer16FC
+.sonicSuperSpeed16FC:
+	move.w	#$A00,(Sonic_top_speed).w
+	move.w	#$30,(Sonic_acceleration).w
+	move.w	#$100,(Sonic_deceleration).w
+	bra.s	.clearSpeedTimer16FC
+.tailsSpeed16FC:
+	tst.b	(CoopSuperTails_flag).w
+	bne.s	.tailsSuperSpeed16FC
+	move.w	#$600,(Tails_top_speed).w
+	move.w	#$C,(Tails_acceleration).w
+	move.w	#$80,(Tails_deceleration).w
+	btst	#status.player.underwater,status(a1)
+	beq.w	.clearSpeedTimer16FC
+	move.w	#$300,(Tails_top_speed).w
+	move.w	#6,(Tails_acceleration).w
+	move.w	#$40,(Tails_deceleration).w
+	bra.s	.clearSpeedTimer16FC
+.tailsSuperSpeed16FC:
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+.clearSpeedTimer16FC:
+	clr.w	speedshoes_time(a1)
+.done16FC:
 	rts
 
 ; ===========================================================================
@@ -45142,7 +45739,7 @@ Obj08_ResetDisplayMode:
 ; ===========================================================================
 
 BranchTo16_DeleteObject ; BranchTo
-	bra.w	DeleteObject
+	jmp	(DeleteObject).l
 ; ===========================================================================
 ; loc_1DE4A:
 Obj08_CheckSkid:
@@ -45248,6 +45845,14 @@ Obj08_MapRUnc_1E074:	include "mappings/spriteDPLC/obj08.asm"
 ; ----------------------------------------------------------------------------
 ; Sprite_1E0F0:
 Obj7E:
+	; TESTE 16EV: o efeito de estrelas do Super Sonic nao possui
+	; espaco de tiles seguro na VRAM de duas cameras. Desativar so
+	; o efeito visual 2P; Sonic continua Super, com cor, velocidade
+	; e consumo de aneis normais. Modo 1P fica original.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalStars16EV
+	jmp	(DeleteObject).l
+.originalStars16EV:
 	moveq	#0,d0
 	move.b	routine(a0),d0
 	move.w	Obj7E_Index(pc,d0.w),d1
@@ -47502,7 +48107,7 @@ Obj44_BumpCharacter:
 	moveq	#1,d0
 	movea.w	a1,a3
 	jsr	(AddPoints2).l
-	bsr.w	AllocateObject
+	jsr	(AllocateObject).l
 	bne.s	return_1F83C
 	_move.b	#ObjID_Points,id(a1) ; load obj29
 	move.w	x_pos(a0),x_pos(a1)
@@ -47685,7 +48290,7 @@ loc_1FA2A:
 	jsr	(RandomNumber).l
 	andi.w	#$1F,d0
 	move.w	d0,objoff_38(a0)
-	bsr.w	AllocateObject
+	jsr	(AllocateObject).l
 	bne.s	loc_1FAA6
 	_move.b	id(a0),id(a1) ; load obj24
 	move.w	x_pos(a0),x_pos(a1)
@@ -49738,7 +50343,7 @@ Obj06_Cylinder:
 	addq.w	#3,d2
 	move.w	d2,y_pos(a1)
 	move.b	#1,flip_turned(a1) ; face the other way
-	bsr.w	RideObject_SetRide
+	jsr	(RideObject_SetRide).l
 	move.w	#(AniIDSonAni_Walk<<8)|(AniIDSonAni_Run<<0),anim(a1)
 	move.b	#0,(a2)
 	tst.w	inertia(a1)
@@ -76307,7 +76912,9 @@ Obj8D_Directions:
 ; ===========================================================================
 
 loc_36B34:
-	jsrto	JmpTo26_ObjectMove
+	; TESTE 16EP: chamada longa equivalente; o codigo extra em Obj99
+	; afastou o trampoline original alem do alcance de bsr.w.
+	jsr	(ObjectMove).l
 	jsr	(ObjCheckFloorDist).l
 	cmpi.w	#-1,d1
 	blt.s	loc_36B5C
@@ -77689,6 +78296,18 @@ Obj99_Index:	offsetTable
 ; ===========================================================================
 ; loc_377DC:
 Obj99_Init:
+	; TESTE 16EP: remover apenas o trio final de Nebulas no Sky Chase
+	; cooperativo, antes da Wing Fortress. A flag FF7E distingue o
+	; Sky Chase 2P, que usa Two_player_mode=0 por estar em tela unica.
+	; Entradas originais SCZ1: ($1180,$030), ($1190,$060), ($11A0,$090).
+	tst.b	($FFFFFF7E).w
+	beq.s	.normalNebula16EP
+	cmpi.w	#$1180,x_pos(a0)
+	blo.s	.normalNebula16EP
+	cmpi.w	#$11A0,x_pos(a0)
+	bhi.s	.normalNebula16EP
+	jmp	(DeleteObject).l
+.normalNebula16EP:
 	bsr.w	LoadSubObject
 	move.w	#-$C0,x_vel(a0)
 	rts
@@ -93248,6 +93867,8 @@ PLCptr_CnzBoss_Coop16CG: offsetTableEntry.w PlrList_CnzBoss_Coop16CG ; 69
 PLCptr_CnzCapsule_Coop16CG: offsetTableEntry.w PlrList_CnzCapsule_Coop16CG ; 70
 PLCptr_CnzRelease_Coop16CG: offsetTableEntry.w PlrList_CnzRelease_Coop16CG ; 71
 PLCptr_MczBoss_Coop16DY: offsetTableEntry.w PlrList_MczBoss_Coop16DY ; 72
+PLCptr_CoopSuperGold16FB: offsetTableEntry.w PlrList_CoopSuperGold16FB ; 73
+PLCptr_CoopSuperNormal16FB: offsetTableEntry.w PlrList_CoopSuperNormal16FB ; 74
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -93342,6 +93963,14 @@ PlrList_MilesLife_End
 PlrList_TailsLife2P: plrlistheader
 	plreq ArtTile_ArtNem_2p_life_counter, ArtNem_TailsLife
 PlrList_TailsLife2P_End
+; 16FB: carregar o dourado SOMENTE quando Tails entrar em Super.
+; Reutiliza o endereco fixo do escudo original, sem reservar VRAM extra.
+PlrList_CoopSuperGold16FB: plrlistheader
+	plreq ArtTile_ArtNem_Shield, ArtNem_CoopSuperTailsShield16FA
+PlrList_CoopSuperGold16FB_End
+PlrList_CoopSuperNormal16FB: plrlistheader
+	plreq ArtTile_ArtNem_Shield, ArtNem_Shield
+PlrList_CoopSuperNormal16FB_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; Tails life counter
@@ -94424,7 +95053,12 @@ MapUnc_Sonic:			include		"mappings/sprite/Sonic.asm"
 
 MapRUnc_Sonic:			include		"mappings/spriteDPLC/Sonic.asm"
 
+; TESTE 16ET: somente quando Super Sonic em tela dividida.
+CoopSuper2P_MapData:		include		"mappings/sprite/Sonic super coop 2P.asm"
+CoopSuper2P_ArtData:		include		"mappings/sprite/Sonic super coop 2P data.asm"
+
 ArtNem_Shield:			BINCLUDE	"art/nemesis/Shield.nem"
+ArtNem_CoopSuperTailsShield16FA: BINCLUDE "art/nemesis/Coop Super Tails shield 16FA.nem"
 	even
 ArtNem_Invincible_stars:	BINCLUDE	"art/nemesis/Invincibility stars.nem"
 	even
@@ -95946,6 +96580,17 @@ Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 	finishBank
 
 CoopTitleBossShortcuts16AI:
+	; TESTE 16ET: todos os atalhos de FASE/CHEFE 2P iniciam com as
+	; 7 Chaos Emeralds. Inicio normal (START sozinho) nao muda.
+	; A+B+C+START (Special Stage 1) e interceptado antes daqui.
+	move.b	(Ctrl_1_Held).w,d0
+	andi.b	#button_A_mask|button_B_mask|button_C_mask,d0
+	beq.s	.noDebugGems16ET
+	move.b	#7,(Emerald_count).w
+	clr.b	(Got_Emerald).w
+	move.l	#$01010101,(Got_Emeralds_array).w
+	move.l	#$01010100,(Got_Emeralds_array+4).w
+.noDebugGems16ET:
 	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
 	; Verificar a combinacao ANTES dos atalhos individuais A e B.
 	btst	#button_A,(Ctrl_1_Held).w
@@ -96228,6 +96873,54 @@ CoopSSSecondLine16C:	spriteHeader
 	spritePiece	112,0,2,2,$18,0,0,0,1	; L
 	spritePiece	128,0,2,2,$A,0,0,0,1	; D
 CoopSSSecondLine16C_End
+
+; TESTE 16EQ: mensagem completa ao obter as sete Chaos Emeralds.
+; Reutiliza apenas os glifos nativos; modo 1 Player nao muda.
+CoopSSAllFirstLine16EQ:	mappingsTable
+	mappingsTableEntry.w	CoopSSAllFirstLine16EQ_Frame
+CoopSSAllFirstLine16EQ_Frame:	spriteHeader
+	spritePiece	-146,0,2,2,$2A,0,0,0,1	; S
+	spritePiece	-130,0,2,2,$588,0,0,0,1	; O
+	spritePiece	-114,0,2,2,$584,0,0,0,1	; N
+	spritePiece	-98,0,1,2,$16,0,0,0,1	; I
+	spritePiece	-90,0,2,2,$6,0,0,0,1	; C
+	spritePiece	-62,0,2,2,$2,0,0,0,1	; A
+	spritePiece	-46,0,2,2,$584,0,0,0,1	; N
+	spritePiece	-30,0,2,2,$A,0,0,0,1	; D
+	spritePiece	-2,0,2,2,$2E,0,0,0,1	; T
+	spritePiece	14,0,2,2,$2,0,0,0,1	; A
+	spritePiece	30,0,1,2,$16,0,0,0,1	; I
+	spritePiece	38,0,2,2,$18,0,0,0,1	; L
+	spritePiece	54,0,2,2,$2A,0,0,0,1	; S
+	spritePiece	82,0,2,2,$12,0,0,0,1	; H
+	spritePiece	98,0,2,2,$2,0,0,0,1	; A
+	spritePiece	114,0,2,2,$3E,0,0,0,1	; V
+	spritePiece	130,0,2,2,$580,0,0,0,1	; E
+CoopSSAllFirstLine16EQ_Frame_End
+
+CoopSSAllSecondLine16EQ:	mappingsTable
+	mappingsTableEntry.w	CoopSSAllSecondLine16EQ_Frame
+CoopSSAllSecondLine16EQ_Frame:	spriteHeader
+	spritePiece	-153,0,2,2,$2,0,0,0,1	; A
+	spritePiece	-139,0,2,2,$18,0,0,0,1	; L
+	spritePiece	-125,0,2,2,$18,0,0,0,1	; L
+	spritePiece	-101,0,2,2,$2E,0,0,0,1	; T
+	spritePiece	-87,0,2,2,$12,0,0,0,1	; H
+	spritePiece	-73,0,2,2,$580,0,0,0,1	; E
+	spritePiece	-49,0,2,2,$6,0,0,0,1	; C
+	spritePiece	-35,0,2,2,$12,0,0,0,1	; H
+	spritePiece	-21,0,2,2,$2,0,0,0,1	; A
+	spritePiece	-7,0,2,2,$588,0,0,0,1	; O
+	spritePiece	7,0,2,2,$2A,0,0,0,1	; S
+	spritePiece	31,0,2,2,$580,0,0,0,1	; E
+	spritePiece	45,0,3,2,$1C,0,0,0,1	; M
+	spritePiece	67,0,2,2,$580,0,0,0,1	; E
+	spritePiece	81,0,2,2,$26,0,0,0,1	; R
+	spritePiece	95,0,2,2,$2,0,0,0,1	; A
+	spritePiece	109,0,2,2,$18,0,0,0,1	; L
+	spritePiece	123,0,2,2,$A,0,0,0,1	; D
+	spritePiece	137,0,2,2,$2A,0,0,0,1	; S
+CoopSSAllSecondLine16EQ_Frame_End
 
 ; end of 'ROM'
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)

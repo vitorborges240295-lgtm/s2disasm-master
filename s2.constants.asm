@@ -594,6 +594,8 @@ PLCID_Tornado =		id(PLCptr_Tornado) ; 3F
 PLCID_Capsule =		id(PLCptr_Capsule) ; 40
 PLCID_Explosion =	id(PLCptr_Explosion) ; 41
 PLCID_ResultsTails =	id(PLCptr_ResultsTails) ; 42
+PLCID_CoopSuperGold16FB = id(PLCptr_CoopSuperGold16FB) ; 49
+PLCID_CoopSuperNormal16FB = id(PLCptr_CoopSuperNormal16FB) ; 4A
 
 ; Object IDs
 offset :=	Obj_Index
@@ -1463,7 +1465,8 @@ Sonic_Look_delay_counter:	ds.w	1	; 2 bytes
 Tails_Look_delay_counter:	ds.w	1	; 2 bytes
 Super_Sonic_frame_count:	ds.w	1
 Camera_ARZ_BG_X_pos:		ds.l	1
-				ds.b	$A	; $FFFFF676-$FFFFF67F ; seems unused
+CoopSuperTails_flag:		ds.b	1	; 16EX: $FFFFF676 (independente de Sonic)
+				ds.b	9	; $FFFFF677-$FFFFF67F ; unused
 MiscLevelVariables_End
 
 Plc_Buffer:			ds.b	6*16	; Pattern load queue (each entry is 6 bytes)
