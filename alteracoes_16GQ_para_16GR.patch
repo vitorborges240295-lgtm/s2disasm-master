@@ -1,0 +1,114 @@
+--- a/s2.asm
++++ b/s2.asm
+@@ -36015,6 +36015,26 @@
+ ; ===========================================================================
+ ;loc_17F80:
+ ChkLoadObj_2P:
++	; 16GR: o Rexon da HTZ1 2P derrotado nao reaparece ao
++	; reentrar na regiao. A flag bit 1 nao e apagada pelo
++	; descarregamento normal de blocos; bit 7 continua "loaded".
++	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
++	bne.s	.normalLoad16GR
++	tst.w	(Two_player_mode).w
++	beq.s	.normalLoad16GR
++	cmpi.b	#ObjID_Rexon2,4(a0)
++	beq.s	.checkRexon16GR
++	cmpi.b	#ObjID_Rexon,4(a0)
++	bne.s	.normalLoad16GR
++.checkRexon16GR:
++	tst.b	2(a0)	; somente objetos com indice de respawn
++	bpl.s	.normalLoad16GR
++	btst	#1,2(a2,d2.w)
++	beq.s	.normalLoad16GR
++	addq.w	#6,a0
++	moveq	#0,d0
++	rts
++.normalLoad16GR:
+ 	tst.b	2(a0)		; does the object get a respawn table entry?
+ 	bpl.s	+		; if not, branch
+ 	bset	#7,2(a2,d2.w)	; mark object as loaded
+@@ -78435,7 +78455,16 @@
+ 	bsr.w	Obj_MoveStop
+ 	lea	objoff_2C(a0),a2
+ 	moveq	#0,d1
++	; 16GR: corpo Rexon 2P HTZ1: tres segmentos (0,4,8)
++	; no lugar de cinco (0,2,4,6,8). Mantem a cabeca 8
++	; para conservar o ataque e a logica de derrota.
+ 	moveq	#4,d6
++	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
++	bne.s	.normalSegments16GR
++	tst.w	(Two_player_mode).w
++	beq.s	.normalSegments16GR
++	moveq	#2,d6
++.normalSegments16GR:
+ 
+ loc_375CE:
+ 	jsrto	JmpTo19_AllocateObject
+@@ -78448,7 +78477,23 @@
+ 	move.w	d1,objoff_2E(a1)
+ 	move.w	x_pos(a0),x_pos(a1)
+ 	move.w	y_pos(a0),y_pos(a1)
++	; 16GR: na forma reduzida, saltar indices 0 -> 4 -> 8.
++	; O pai precisa guardar a cabeca em objoff_32 e _34,
++	; pois os segmentos leem esses dois ponteiros.
++	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
++	bne.s	.nextNormal16GR
++	tst.w	(Two_player_mode).w
++	beq.s	.nextNormal16GR
++	cmpi.w	#8,d1
++	bne.s	.notHead16GR
++	move.w	a1,objoff_32(a0)
++	move.w	a1,objoff_34(a0)
++.notHead16GR:
++	addq.w	#4,d1
++	bra.s	.nextDone16GR
++.nextNormal16GR:
+ 	addq.w	#2,d1
++.nextDone16GR:
+ 	dbf	d6,loc_375CE
+ +
+ 	rts
+@@ -89539,6 +89584,33 @@
+ 	rts
+ ; ===========================================================================
+ ; loc_3F78C:
++; 16GR: marca apenas a cabeca principal do Rexon da HTZ1 cooperativa.
++; a1 = inimigo derrotado (ainda nao convertido em explosao).
++; Conserva a flag bit 7 gerenciada pelo carregador e usa bit 1 para
++; impedir recriacao ao regressar pela fase. Nao interfere no modo 1P.
++HTZ1_RexonMarkDead16GR:
++	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
++	bne.s	.done16GR
++	tst.w	(Two_player_mode).w
++	beq.s	.done16GR
++	cmpi.b	#ObjID_RexonHead,id(a1)
++	bne.s	.done16GR
++	cmpi.w	#8,objoff_2E(a1)	; somente cabeca de indice 8
++	bne.s	.done16GR
++	movea.w	objoff_2C(a1),a2	; pai Obj94/Obj96
++	cmpi.b	#ObjID_Rexon2,id(a2)
++	beq.s	.parent16GR
++	cmpi.b	#ObjID_Rexon,id(a2)
++	bne.s	.done16GR
++.parent16GR:
++	moveq	#0,d0
++	move.b	respawn_index(a2),d0
++	beq.s	.done16GR
++	lea	(Obj_respawn_data).w,a2
++	bset	#1,(a2,d0.w)
++.done16GR:
++	rts
++; ===========================================================================
+ Touch_Enemy:
+ 	btst	#status_secondary.invincible,status_secondary(a0)	; is Sonic invincible?
+ 	bne.s	+			; if yes, branch
+@@ -89594,6 +89666,9 @@
+ loc_3F81C:
+ 	movea.w	a0,a3
+ 	bsr.w	AddPoints2
++	; 16GR: quando a cabeca principal do Rexon morrer, registrar
++	; a derrota do corpo original antes de virar explosao.
++	bsr.w	HTZ1_RexonMarkDead16GR
+ 	_move.b	#ObjID_Explosion,id(a1) ; load obj
+ 	move.b	#0,routine(a1)
+ 
