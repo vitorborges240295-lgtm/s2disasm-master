@@ -1,0 +1,58 @@
+--- a/s2.asm
++++ b/s2.asm
+@@ -78050,12 +78050,16 @@
+ ; loc_37338:
+ Obj94_Init:
+ 	bsr.w	LoadSubObject
++	; 16GF: mapa Rexon interlace exclusivo do HTZ1 cooperativo.
++	; Cada tile fisico em 2P tem 8x16, logo os quadros de 16px
++	; usam altura 1. Offsets permanecem originais (spritePiece
++	; aplica automaticamente o >>1 no campo da tela 2P).
+ 	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
+-	bne.s	.normalMap16FN_Obj94
++	bne.s	.normalMap16GF_Obj94
+ 	tst.w	(Two_player_mode).w
+-	beq.s	.normalMap16FN_Obj94
++	beq.s	.normalMap16GF_Obj94
+ 	move.l	#Obj94_Map2P16FK,mappings(a0)
+-.normalMap16FN_Obj94:
++.normalMap16GF_Obj94:
+ 	move.b	#2,mapping_frame(a0)
+ 	move.w	#-$20,x_vel(a0)
+ 	move.b	#$80,objoff_2A(a0)
+@@ -78144,11 +78148,11 @@
+ Obj97_Init:
+ 	bsr.w	LoadSubObject
+ 	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
+-	bne.s	.normalMap16FN_Obj97
++	bne.s	.normalMap16GF_Obj97
+ 	tst.w	(Two_player_mode).w
+-	beq.s	.normalMap16FN_Obj97
++	beq.s	.normalMap16GF_Obj97
+ 	move.l	#Obj94_Map2P16FK,mappings(a0)
+-.normalMap16FN_Obj97:
++.normalMap16GF_Obj97:
+ 	move.b	#8,width_pixels(a0)
+ 	moveq	#$28,d0
+ 	btst	#render_flags.x_flip,render_flags(a0)
+@@ -78496,14 +78500,15 @@
+ ; loc_376FA:
+ Obj98_Init: ;;
+ 	bsr.w	LoadSubObject
++	; 16GF: usar mapa com index correto tambem nas bombas do Rexon.
+ 	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
+-	bne.s	.normalMap16FN_Obj98
++	bne.s	.normalMap16GF_Obj98
+ 	tst.w	(Two_player_mode).w
+-	beq.s	.normalMap16FN_Obj98
+-	cmpi.b	#$10,subtype(a0) ; somente projetil do Rexon
+-	bne.s	.normalMap16FN_Obj98
++	beq.s	.normalMap16GF_Obj98
++	cmpi.b	#$10,subtype(a0)
++	bne.s	.normalMap16GF_Obj98
+ 	move.l	#Obj94_Map2P16FK,mappings(a0)
+-.normalMap16FN_Obj98:
++.normalMap16GF_Obj98:
+ 	rts
+ ; ===========================================================================
+ ; loc_376FE:

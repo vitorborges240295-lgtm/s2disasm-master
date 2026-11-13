@@ -1,0 +1,19 @@
+--- a/s2.asm
++++ b/s2.asm
+@@ -22359,10 +22359,16 @@
+ LevEvents_HTZ:
+ 	tst.b	(Current_Act).w
+ 	bne.w	LevEvents_HTZ2
++	; 16GK: Hill Top Act 1 cooperativa sem terremoto.
++	; O evento original e preservado no modo 1 Player e no Act 2.
++	tst.w	(Two_player_mode).w
++	bne.s	.noEarthquake16GK
+ 	moveq	#0,d0
+ 	move.b	(Dynamic_Resize_Routine).w,d0
+ 	move.w	LevEvents_HTZ_Index(pc,d0.w),d0
+ 	jmp	LevEvents_HTZ_Index(pc,d0.w)
++.noEarthquake16GK:
++	rts
+ ; ===========================================================================
+ ; off_E99C:
+ LevEvents_HTZ_Index: offsetTable

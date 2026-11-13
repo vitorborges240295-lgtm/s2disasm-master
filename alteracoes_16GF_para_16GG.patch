@@ -1,0 +1,16 @@
+--- a/mappings/sprite/obj97_2p_16FK.asm
++++ b/mappings/sprite/obj97_2p_16FK.asm
+@@ -17,8 +17,12 @@
+ 	spritePiece	-$10, -8, 4, 1, $A, 0, 0, 0, 0
+ Map16FK_obj97_001C_End
+ 
++; 16GG: a bomba de Rexon usa a chama completa ja carregada em HTZ1.
++; Base Rexon $37E + offset $30 = tile $3AE (HTZ Fireball1).
++; Em modo 2P, 2x1 representa dois tiles de 8x16: 16x16 pixels.
++; O antigo offset $12 apontava para o tile 19 que nao existe na arte Rexon.
+ Map16FK_obj97_0026:	spriteHeader
+-	spritePiece	-4, -4, 1, 1, $12, 0, 0, 0, 0
++	spritePiece	-8, -8, 2, 1, $30, 0, 0, 0, 0
+ Map16FK_obj97_0026_End
+ 
+ 	even
