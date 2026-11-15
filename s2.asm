@@ -38807,6 +38807,16 @@ Obj01_Modes:	offsetTable
 
 ; loc_1A0C6:
 Sonic_Display:
+	; 16GK: se Sonic retornar ainda Super no cooperativo,
+	; restaurar a invencibilidade permanente (sem temporizador).
+	; A flag de transformacao continua sendo a fonte de verdade.
+	tst.w	(Two_player_mode).w
+	beq.s	.superStateChecked16GK
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.superStateChecked16GK
+	bset	#status_secondary.invincible,status_secondary(a0)
+	clr.w	invincibility_time(a0)
+.superStateChecked16GK:
 	move.w	invulnerable_time(a0),d0	; get Sonic's remaining invulnerability frames after getting hurt
 	beq.s	Obj01_Display				; if there are none, branch
 	subq.w	#1,invulnerable_time(a0)	; decrease invulnerability frames
@@ -40217,12 +40227,20 @@ CoopSuperTailsRevert16EW:
 	move.w	#6,(Tails_acceleration).w
 	move.w	#$40,(Tails_deceleration).w
 .normalEnd16EW:
-	; 16FB: restaurar tiles do escudo original assim que Tails sai
-	; de Super, deixando o monitor e os demais objetos intactos.
+	; 16GH: o boss usa os mesmos tiles $4BE do escudo.
+	; NUNCA enfileirar o PLC do escudo normal depois de carregar
+	; o boss: ele sobrescreve a arte da explosao (EHZ e outros).
+	; No chefe, o escudo verdadeiro tambem ja foi cancelado.
+	tst.b	(Current_Boss_ID).w
+	bne.s	.skipShieldReload16GH
+	tst.b	($FFFFFF60).w
+	bne.s	.skipShieldReload16GH
+	; 16FB: restauracao normal apenas durante as fases.
 	movem.l	d0/a0,-(sp)
 	moveq	#PLCID_CoopSuperNormal16FB,d0
 	jsr	(LoadPLC).l
 	movem.l	(sp)+,d0/a0
+.skipShieldReload16GH:
 	; Com escudo verdadeiro, o azul original volta a aparecer.
 	rts
 
@@ -41200,6 +41218,14 @@ Obj01_Respawning:
 	; TESTE 16CD: conceder 3s piscando quando Sonic retoma o controle
 	; no boss EHZ2 em duas cameras, nao no comeco do respawn.
 	jsr	(CoopEHZBossRespawnGrace16CD).l
+	; 16GK: restaurar o estado Super antes de liberar o controle.
+	tst.w	(Two_player_mode).w
+	beq.s	.sonicRespawnSuperDone16GK
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.sonicRespawnSuperDone16GK
+	bset	#status_secondary.invincible,status_secondary(a0)
+	clr.w	invincibility_time(a0)
+.sonicRespawnSuperDone16GK:
 	move.b	#2,routine(a0)	; => Obj01_Control
 +
 	bsr.w	Sonic_Animate
@@ -44198,6 +44224,14 @@ Obj02_Respawning:
 	bne.s	+
 	; TESTE 16CD: Tails recebe a mesma protecao ao voltar ao jogo.
 	jsr	(CoopEHZBossRespawnGrace16CD).l
+	; 16GK: Tails tambem sai do respawn invencivel enquanto Super.
+	tst.w	(Two_player_mode).w
+	beq.s	.tailsRespawnSuperDone16GK
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.tailsRespawnSuperDone16GK
+	bset	#status_secondary.invincible,status_secondary(a0)
+	clr.w	invincibility_time(a0)
+.tailsRespawnSuperDone16GK:
 	move.b	#2,routine(a0)
 +
 	bsr.w	Tails_Animate
@@ -45487,6 +45521,18 @@ CoopBossCancelEntryPowerups16DQ:
 	bclr	#status_secondary.shield,(Sidekick+status_secondary).w
 	bclr	#status_secondary.invincible,(Sidekick+status_secondary).w
 	clr.w	(Sidekick+invincibility_time).w
+	; 16GH: os objetos visuais anteriores nao podem reaparecer
+	; sobre o chefe depois de cancelados os poderes.
+	clr.b	(Sonic_Shield+id).w
+	clr.b	(Tails_Shield+id).w
+	clr.b	(Sonic_InvincibilityStars+id).w
+	clr.b	(Sonic_InvincibilityStars+object_size+id).w
+	clr.b	(Sonic_InvincibilityStars+2*object_size+id).w
+	clr.b	(Sonic_InvincibilityStars+3*object_size+id).w
+	clr.b	(Tails_InvincibilityStars+id).w
+	clr.b	(Tails_InvincibilityStars+object_size+id).w
+	clr.b	(Tails_InvincibilityStars+2*object_size+id).w
+	clr.b	(Tails_InvincibilityStars+3*object_size+id).w
 	; Evitar reaplicacao de escudos pela restauracao de tela unica.
 	clr.b	($FFFFFF7F).w
 	; Apenas cancelar o Speed Shoes, sem enviar comando de musica.
@@ -46032,6 +46078,8 @@ Obj08_LoadDustOrSplashArt:
 
 return_1DF36:
 	rts
+
+
 ; ===========================================================================
 ; animation script
 ; off_1DF38:
@@ -66697,6 +66745,7 @@ Obj56_Init:
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,0,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_ehz_4
+	move.l	#Obj56_MapUnc_2FA58_Coop,mappings(a1)
 	move.w	#make_art_tile($580,0,0),art_tile(a1)
 .bossTileOriginal_ehz_4:
 	jsrto	JmpTo9_Adjust2PArtPointer2
@@ -66721,7 +66770,7 @@ Obj56_Init:
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_chop_1
-	move.w	#make_art_tile($480,1,0),art_tile(a1)
+	move.w	#make_art_tile($5EA,1,0),art_tile(a1)
 .bossTileOriginal_chop_1:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
@@ -66737,7 +66786,7 @@ Obj56_Init:
 
 loc_2F098:
 	jsr	(AllocateObjectAfterCurrent).l	; first foreground wheel
-	bne.s	+
+	bne.w	+
 
 	_move.b	#ObjID_EHZBoss,id(a1) ; load obj56
 	move.l	a0,objoff_34(a1)	; linked to main object
@@ -66745,6 +66794,7 @@ loc_2F098:
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_ehz_3
+	move.l	#Obj56_MapUnc_2FA58_Coop,mappings(a1)
 	move.w	#make_art_tile($580,1,0),art_tile(a1)
 .bossTileOriginal_ehz_3:
 	jsrto	JmpTo9_Adjust2PArtPointer2
@@ -66764,7 +66814,7 @@ loc_2F098:
 	move.b	#0,subtype(a1)
 +
 	jsr	(AllocateObjectAfterCurrent).l	; second foreground wheel
-	bne.s	+
+	bne.w	+
 
 	_move.b	#ObjID_EHZBoss,id(a1) ; load obj56
 	move.l	a0,objoff_34(a1)	; linked to main object
@@ -66772,6 +66822,7 @@ loc_2F098:
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_ehz_2
+	move.l	#Obj56_MapUnc_2FA58_Coop,mappings(a1)
 	move.w	#make_art_tile($580,1,0),art_tile(a1)
 .bossTileOriginal_ehz_2:
 	jsrto	JmpTo9_Adjust2PArtPointer2
@@ -66791,7 +66842,7 @@ loc_2F098:
 	move.b	#1,subtype(a1)
 +
 	jsr	(AllocateObjectAfterCurrent).l	; background wheel
-	bne.s	+
+	bne.w	+
 
 	_move.b	#ObjID_EHZBoss,id(a1) ; load obj56
 	move.l	a0,objoff_34(a1)	; linked to main object
@@ -66799,6 +66850,7 @@ loc_2F098:
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_ehz_1
+	move.l	#Obj56_MapUnc_2FA58_Coop,mappings(a1)
 	move.w	#make_art_tile($580,1,0),art_tile(a1)
 .bossTileOriginal_ehz_1:
 	jsrto	JmpTo9_Adjust2PArtPointer2
@@ -66818,7 +66870,7 @@ loc_2F098:
 	move.b	#2,subtype(a1)
 +
 	jsr	(AllocateObjectAfterCurrent).l	; Spike
-	bne.s	+
+	bne.w	+
 
 	_move.b	#ObjID_EHZBoss,id(a1) ; load obj56
 	move.l	a0,objoff_34(a1)	; linked to main object
@@ -66826,6 +66878,7 @@ loc_2F098:
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZBoss,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_ehz_0
+	move.l	#Obj56_MapUnc_2FA58_Coop,mappings(a1)
 	move.w	#make_art_tile($580,1,0),art_tile(a1)
 .bossTileOriginal_ehz_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
@@ -66978,7 +67031,7 @@ loc_2F3A2:	; Obj56_VehicleMain_SubA_0:
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_chop_0
-	move.w	#make_art_tile($480,1,0),art_tile(a1)
+	move.w	#make_art_tile($5EA,1,0),art_tile(a1)
 .bossTileOriginal_chop_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
@@ -67564,6 +67617,7 @@ byte_2FA53:
 ; sprite mappings
 ; ----------------------------------------------------------------------------
 Obj56_MapUnc_2FA58:	include "mappings/sprite/obj56_b.asm"
+Obj56_MapUnc_2FA58_Coop:	include "mappings/sprite/obj56_b_coop.asm"
 	; ground vehicle
 	; frame 0 = vehicle itself
 	; frame 1-3 = spike
@@ -94517,19 +94571,19 @@ PlrList_EhzBoss_End
 ;  B: $E000-$EFFF, B2P: $8000-$8FFF. Nunca escrever nesses mapas.
 ;  Eggpod: $7400-$7FFF (96 tiles, ja usado em 15C)
 ;  EHZBoss: $B000-$BFFF (128 tiles, area livre)
-;  EggChoppers: $9000-$927F (20 tiles, apenas sprites temporarios)
+;  EggChoppers: $BD40-$BFBF ($5EA-$5FD, 20 tiles, dentro do banco compactado)
 ;  FieryExplosion: $9280-$9EFF (100 tiles, apenas sprites temporarios)
-; Este banco normalmente contem parte dos efeitos comuns (poeira,
-; escudo, etc.); durante a luta alguns deles podem sofrer conflito.
+; 16GI: helice realocada fora da poeira Tails $48C, sem suprimir
+; derrapagem. Explosao continua compartilhando $494-$4F7.
 ; Nenhum dos dois planos A ou o HUD fica sobrescrito.
 PlrList_EhzBoss_Coop: plrlistheader
 	plreq ArtTile_ArtNem_Eggpod_1, ArtNem_Eggpod
-	plreq $580, ArtNem_EHZBoss
-	plreq $480, ArtNem_EggChoppers
+	plreq $580, ArtNem_EHZBoss_CoopCompact
+	plreq $5EA, ArtNem_EggChoppers
 	plreq $494, ArtNem_FieryExplosion
 PlrList_EhzBoss_Coop_End
 ; TESTE 16CE - libertacao da capsula EHZ2 split sem sobrescrever a carcaca.
-; $480-$493: helices do Eggman (preservadas se ainda visiveis).
+; $380-$393: helices do Eggman (reservadas na PLC 16GI).
 ; $494-$4A7: Squirrel (20 tiles); $4A8-$4B7: Flicky (16 tiles);
 ; $4B8-$4FB: explosao comum (68 tiles). $4FC-$4FF nao utilizados.
 ; Toda a arte fica abaixo do plano A de Tails, que inicia em $A000.
@@ -95555,6 +95609,7 @@ ArtNem_EggpodJets:		BINCLUDE	"art/nemesis/Horizontal jet.nem"
 ArtNem_BossSmoke:		BINCLUDE	"art/nemesis/Smoke trail from CPZ and HTZ bosses.nem"
 	even
 ArtNem_EHZBoss:			BINCLUDE	"art/nemesis/EHZ boss.nem"
+ArtNem_EHZBoss_CoopCompact:	BINCLUDE	"art/nemesis/EHZ boss coop compact 16GJ.nem"
 	even
 ArtNem_EggChoppers:		BINCLUDE	"art/nemesis/Chopper blades for EHZ boss.nem"
 	even
