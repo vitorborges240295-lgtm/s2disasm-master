@@ -4620,7 +4620,11 @@ TitleScreen_CheckIfChose2P:
 	btst	#button_C,(Ctrl_1_Held).w
 	beq.s	.normalCoopTitle16EQ
 	clr.b	($FFFFFF60).w
-	clr.b	($FFFFFF61).w
+	move.b	#4,($FFFFFF61).w	; 16FQ: HTZ2 checkpoint + Super Sonic no atalho
+	move.b	#7,(Emerald_count).w
+	clr.w	(Got_Emerald).w
+	move.l	#$01010101,(Got_Emeralds_array).w
+	move.l	#$01010100,(Got_Emeralds_array+4).w
 	clr.b	($FFFFFF7E).w
 	clr.b	($FFFFFF94).w
 	move.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
@@ -5140,6 +5144,7 @@ Level_FromCheckpoint:
 	; TESTE 16FD: dar aneis/escudos apenas ao inicio dos atalhos de chefe 2P.
 	jsr	(CoopBossShortcutGrant16FD).l
 	jsr	(CoopHTZShortcutGrant16EZ).l	; aneis HTZ1 apos reset do HUD
+	; 16FT: atalho HTZ2 concede os itens no primeiro quadro, nao aqui.
 	jsr	(BuildSprites).l				; build sprites to show level objects
 	jsrto	JmpTo_AniArt_Load				; load animated stage artwork
 	bsr.w	SetLevelEndType					; determine if we should be using a signpost or capsule
@@ -5237,6 +5242,9 @@ Level_MainLoop:
 	move.b	#VintID_Level,(Vint_routine).w			; set VBlank routine to $08
 	bsr.w	WaitForVint					; wait until VBlank has finished
 	addq.w	#1,(Level_frame_counter).w			; add 1 to level timer
+	; 16FT: preparar esmeraldas, 40/20 aneis e dois escudos no atalho HTZ2.
+	; Nao acionar Super automaticamente; aguardar o pulo de Sonic.
+	jsr	(CoopHTZShortcutGrant16FQ).l
 
 	bsr.w	MoveSonicInDemo					; simulate controls in demos (immediately returns outside demos)
 	bsr.w	WaterEffects					; apply water features
@@ -6309,7 +6317,7 @@ SetLevelEndType:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.w	.normalEnding16AJ
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
-	beq.w	LevelEnd_SetSignpost	; HTZ 16EZ: placa 2P, sem chefe
+	beq.w	.normalEnding16AJ	; 16FF: terminar com chefe e capsula em 2P
 	; TESTE 16AJ: nao deixar a placa finalizar o atalho de boss
 	; antes da transicao de duas cameras para a arena cooperativa.
 	cmpi.b	#2,($FFFFFF61).w
@@ -21107,6 +21115,7 @@ RunDynamicLevelEvents:
 	jsr	(CoopEHZ2CamVerticalP2_16EJ).l
 	; TESTE 16EK: transicao individual de Tails no boss MCZ2.
 	jsr	(CoopMCZ2CamVerticalP2_16EK).l
+	jsr	(CoopHTZ2CamVerticalP2_16FF).l
 	moveq	#2,d1
 	move.w	(Camera_Max_Y_pos_target).w,d0
 	sub.w	(Camera_Max_Y_pos).w,d0
@@ -21253,10 +21262,12 @@ CoopBossShortcutStart:
 	cmpi.b	#2,($FFFFFF61).w
 	beq.s	.cnzShortcut16AJ
 	cmpi.b	#3,($FFFFFF61).w
-	beq.s	.mczShortcut16AJ
+	beq.w	.mczShortcut16AJ
+	cmpi.b	#4,($FFFFFF61).w
+	beq.w	.htzShortcut16FF
 	; EHZ: manter identico o atalho 15G.
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.clearFlag
+	bne.w	.clearFlag
 	move.w	#$27F0,d1
 	move.w	#$03E9,d0
 	bra.s	.setStartAndClear16AJ
@@ -21278,6 +21289,14 @@ CoopBossShortcutStart:
 	move.w	#$1B40,d1	; coordenada do ultimo checkpoint original
 	move.w	#$062D,d0	; centro Sonic: 5px abaixo do centro da placa
 	move.w	#$1AA0,d2	; limite de camera antes do checkpoint
+	bra.w	.setStartAndLock16AJ
+.htzShortcut16FF:
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.clearFlag
+	move.w	#$2C40,d1	; ultimo starpost original HTZ2 1P
+	move.w	#$04F5,d0	; cinco pixels abaixo do centro
+	move.w	#$2BA0,d2	; camera anterior ao checkpoint
+	bra.w	.setStartAndLock16AJ
 .setStartAndLock16AJ:
 	move.w	d2,(Camera_Min_X_pos).w
 	move.w	d2,(Camera_Min_X_pos_target).w
@@ -21304,26 +21323,26 @@ CoopBossShortcutStart:
 ; e consumida aqui; as outras continuam ate a entrada fisica do chefe.
 CoopBossShortcutGrant16FD:
 	tst.w	(Two_player_mode).w
-	beq.s	.done16FD
+	beq.w	.done16FD
 	moveq	#0,d0
 	move.b	($FFFFFF61).w,d0
-	beq.s	.done16FD
+	beq.w	.done16FD
 	cmpi.b	#1,d0
 	bne.s	.checkCNZ16FD
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done16FD
+	bne.w	.done16FD
 	bra.s	.grant16FD
 .checkCNZ16FD:
 	cmpi.b	#2,d0
 	bne.s	.checkMCZ16FD
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done16FD
+	bne.w	.done16FD
 	bra.s	.grant16FD
 .checkMCZ16FD:
 	cmpi.b	#3,d0
-	bne.s	.done16FD
+	bne.w	.done16FD
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done16FD
+	bne.w	.done16FD
 .grant16FD:
 	move.w	#40,(Ring_count).w
 	move.w	#20,(Ring_count_2P).w
@@ -21337,7 +21356,7 @@ CoopBossShortcutGrant16FD:
 	move.w	#Sidekick,(Tails_Shield+parent).w
 	; O atalho EHZ nao precisa manter sua flag ao longo da fase.
 	cmpi.b	#1,d0
-	bne.s	.done16FD
+	bne.w	.done16FD
 	clr.b	($FFFFFF61).w
 .done16FD:
 	rts
@@ -21638,7 +21657,73 @@ CoopBossCameraActive16BH:
 ; Em cada quadro de luta limita Sonic e Tails a uma janela visivel.
 ; 24px nas laterais, 32px acima, 28px abaixo. Ao tocar a barreira,
 ; zera a velocidade nesse eixo sem interferir no contador de pontos.
+; 16FF - two local, invisible boundaries in the boss arena; no shared camera.
+; Only constrain living characters in the active split-screen HTZ2 boss.
+CoopHTZ2Walls16FF:
+	; 16FN: EHZ/MCZ boss approach rule for HTZ2.  Both viewports and
+	; their characters are stopped at the right edge BEFORE both players
+	; trigger Obj52.  After Boss_defeated_flag: unlock for capsule, 1P untouched.
+	tst.w	(Two_player_mode).w
+	beq.w	.done
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done
+	tst.b	(Boss_defeated_flag).w
+	bne.w	.done
+	; Before the event changes to stage 2, Tails might arrive first.
+	; Activate the waiting fence as soon as EITHER camera approaches.
+	cmpi.b	#2,(Dynamic_Resize_Routine).w
+	bhs.s	.apply16FN
+	cmpi.w	#$2C50,(Camera_X_pos).w
+	bhs.s	.apply16FN
+	cmpi.w	#$2C50,(Camera_X_pos_P2).w
+	blo.w	.done
+.apply16FN:
+	btst	#0,($FFFFFF6E).w
+	bne.s	.skipSonic
+	lea	(MainCharacter).w,a0
+	move.w	(Camera_X_pos).w,d2
+	bsr.s	.one
+.skipSonic:
+	btst	#1,($FFFFFF6E).w
+	bne.s	.done
+	lea	(Sidekick).w,a0
+	move.w	(Camera_X_pos_P2).w,d2
+	bsr.s	.one
+.done:
+	rts
+.one:
+	; Never interfere with dying players or native individual respawn.
+	cmpi.b	#2,routine(a0)
+	bne.s	.oneDone
+	; During approach: right fence only, to let trailing player catch up.
+	; Once boss starts: preserve approved 16FM left+right fight fences.
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.right
+	move.w	d2,d3
+	addi.w	#24,d3
+	cmp.w	x_pos(a0),d3
+	ble.s	.right
+	move.w	d3,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.right:
+	; Camera-edge wall (24 px inset) AND absolute fight right bound
+	; $2F5E + 320 - 24 = $3086, matching original HTZ2 boss viewport.
+	addi.w	#(screen_width-24),d2
+	cmpi.w	#($2F5E+screen_width-24),d2
+	bls.s	.rightWithin16FN
+	move.w	#($2F5E+screen_width-24),d2
+.rightWithin16FN:
+	cmp.w	x_pos(a0),d2
+	bge.s	.oneDone
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.oneDone:
+	rts
+
 CoopBossArenaClamp16AU:
+	bsr.w	CoopHTZ2Walls16FF
 	; EHZ: respeitar o limite da fase original apos a derrota.
 	bsr.w	CoopEHZPostBossCapsuleFence
 	; TESTE 16CY: manter a camera original de CNZ com barreira
@@ -22581,17 +22666,235 @@ ScrollBG:
 	rts
 ; ===========================================================================
 
+
+; 16FF - smooth vertical scrolling for Tails, HTZ Act 2 split-screen.
+CoopHTZ2CamVerticalP2_16FF:
+	tst.w	(Two_player_mode).w
+	beq.w	.done
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done
+	tst.b	(Boss_defeated_flag).w
+	bne.w	.done
+	cmpi.w	#$2C50,(Camera_X_pos_P2).w
+	blo.w	.done
+	moveq	#2,d1
+	move.w	#$480,d0
+	sub.w	(Tails_Max_Y_pos).w,d0
+	beq.s	.done
+	bcc.s	.increase
+	neg.w	d1
+	move.w	(Camera_Y_pos_P2).w,d0
+	cmpi.w	#$480,d0
+	bls.s	.decreaseStep
+	move.w	d0,(Tails_Max_Y_pos).w
+	andi.w	#$FFFE,(Tails_Max_Y_pos).w
+.decreaseStep:
+	add.w	d1,(Tails_Max_Y_pos).w
+	rts
+.increase:
+	move.w	(Camera_Y_pos_P2).w,d0
+	addi.w	#8,d0
+	cmp.w	(Tails_Max_Y_pos).w,d0
+	blo.s	.increaseStep
+	btst	#status.player.in_air,(Sidekick+status).w
+	beq.s	.increaseStep
+	add.w	d1,d1
+	add.w	d1,d1
+.increaseStep:
+	add.w	d1,(Tails_Max_Y_pos).w
+.done:
+	rts
+
+; 16FF - HTZ Act 2 cooperative boss, original 1P event remains unchanged.
+; No earthquake triggers. Two independent cameras; both humans required.
+CoopHTZ2BossEvent16FF:
+	clr.b	(Screen_Shaking_Flag_HTZ).w
+	clr.b	(Screen_Shaking_Flag).w
+	moveq	#0,d0
+	move.b	(Dynamic_Resize_Routine).w,d0
+	cmpi.b	#6,d0
+	bhs.w	.htzFight16FF
+	cmpi.b	#4,d0
+	beq.w	.htzSpawn16FF
+	cmpi.b	#2,d0
+	beq.w	.htzApproach16FF
+	; Keep original HTZ Act 2 camera range up to the boss corridor.
+	move.w	#$2F00,(Camera_Max_X_pos).w
+	move.w	#$2F00,(Tails_Max_X_pos).w
+	cmpi.w	#$2B00,(Camera_X_pos).w
+	blo.w	.htzDone16FF
+	move.b	#2,(Dynamic_Resize_Routine).w
+.htzApproach16FF:
+	; 16FN: the same fixed right camera maximum that will be used when
+	; Obj52 starts ($2F5E), already active while waiting for both players.
+	; This is separate from the physical player fence above, just like EHZ.
+	move.w	#$2F5E,(Camera_Max_X_pos).w
+	move.w	#$2F5E,(Tails_Max_X_pos).w
+	; 16FM: same one-time camera cutoff as original HTZ2 1P Routine6:
+	; after X=$2C50 the camera cannot go back into the quake corridor.
+	; Apply separately when EACH viewport reaches the threshold.
+	cmpi.w	#$2C50,(Camera_X_pos).w
+	blo.s	.htzP2Approach16FF
+	cmpi.w	#$2C50,(Camera_Min_X_pos).w
+	bhs.s	.htzSonicAlreadyLimited16FM
+	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
+.htzSonicAlreadyLimited16FM:
+	move.w	#$480,(Camera_Max_Y_pos_target).w
+.htzP2Approach16FF:
+	cmpi.w	#$2C50,(Camera_X_pos_P2).w
+	blo.s	.htzWaitBoth16FF
+	cmpi.w	#$2C50,(Tails_Min_X_pos).w
+	bhs.s	.htzWaitBoth16FF
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+	; Tails' Y approach continues via CoopHTZ2CamVerticalP2_16FF.
+.htzWaitBoth16FF:
+	cmpi.w	#$2EDF,(Camera_X_pos).w
+	blo.w	.htzDone16FF
+	cmpi.w	#$2EDF,(Camera_X_pos_P2).w
+	blo.w	.htzDone16FF
+	cmpi.w	#$2F30,(MainCharacter+x_pos).w
+	blo.w	.htzDone16FF
+	cmpi.w	#$2F30,(Sidekick+x_pos).w
+	blo.w	.htzDone16FF
+	; Boss entry, both players physically present.
+	clr.b	($FFFFFF6E).w
+	move.b	#$FF,(CNZ_FieryDMALastFrame16CP).w ; 16FK: first Obj58 DMA never skipped
+	move.w	#$2FA0,d0	; 16FQ: respawn 32 pixels a esquerda do centro anterior
+	move.w	#$0500,d1
+	jsr	(CoopBossSetRespawnCenter16DH).l
+	move.w	#$2EE0,(Camera_Min_X_pos).w
+	move.w	#$2F5E,(Camera_Max_X_pos).w
+	move.w	#$2EE0,(Tails_Min_X_pos).w
+	move.w	#$2F5E,(Tails_Max_X_pos).w
+	move.b	#4,(Dynamic_Resize_Routine).w
+	move.w	#MusID_FadeOut,d0
+	jsr	(PlayMusic).l
+	clr.b	(Boss_spawn_delay).w
+	move.b	#3,(Current_Boss_ID).w
+	; 16FI: No carregar a PLC comprimida aqui. A arte do Obj52 e DMA de
+	; bancos 8x16 descomprimidos, em quadros distintos do pre-boss.
+	; Deixar os mapeamentos/enderecos 16FH exatamente como estao.
+	rts
+.htzSpawn16FF:
+	cmpi.w	#$478,(Camera_Y_pos).w
+	blo.s	.htzTailsY16FF
+	move.w	#$478,(Camera_Min_Y_pos).w
+.htzTailsY16FF:
+	cmpi.w	#$478,(Camera_Y_pos_P2).w
+	blo.s	.htzCount16FF
+	move.w	#$478,(Tails_Min_Y_pos).w
+.htzCount16FF:
+	addq.b	#1,(Boss_spawn_delay).w
+	; 16FI: DMA por bancos, um por VBlank. Os alvos ja sao usados
+	; pelos spritePieces originais repacotados da 16FH.
+	cmpi.b	#5,(Boss_spawn_delay).w
+	beq.w	.htzDMAEgg16FI
+	cmpi.b	#15,(Boss_spawn_delay).w
+	beq.w	.htzDMABoss0_16FI
+	cmpi.b	#25,(Boss_spawn_delay).w
+	beq.w	.htzDMABoss1_16FI
+	cmpi.b	#35,(Boss_spawn_delay).w
+	beq.w	.htzDMASmoke16FI
+	cmpi.b	#45,(Boss_spawn_delay).w
+	beq.w	.htzDMAFlame16FK
+	cmpi.b	#55,(Boss_spawn_delay).w
+	beq.w	.htzDMALavaBall16FL
+	cmpi.b	#$5A,(Boss_spawn_delay).w
+	blo.w	.htzDone16FF
+	jsr	(AllocateObject).l
+	bne.w	.htzDone16FF	; retry if no object RAM
+	move.b	#ObjID_HTZBoss,id(a1)
+	move.b	#6,(Dynamic_Resize_Routine).w
+	move.w	#MusID_Boss,d0
+	jsr	(PlayMusic).l
+	rts
+	; Source e destino na VRAM sao EXCLUSIVOS para HTZ Act2/2P.
+	; QueueDMATransfer usa d1=origem ROM, d2=VRAM, d3=palavras.
+.htzDMAEgg16FI:
+	move.l	#ArtUnc_HTZ2P_Egg32_16FI,d1
+	move.w	#$7700,d2
+	move.w	#(ArtUnc_HTZ2P_Egg32_16FI_End-ArtUnc_HTZ2P_Egg32_16FI)/2,d3
+	bra.s	.htzDoDMA16FI
+.htzDMABoss0_16FI:
+	move.l	#ArtUnc_HTZ2P_Boss0_16FI,d1
+	move.w	#$9580,d2
+	move.w	#(ArtUnc_HTZ2P_Boss0_16FI_End-ArtUnc_HTZ2P_Boss0_16FI)/2,d3
+	bra.s	.htzDoDMA16FI
+.htzDMABoss1_16FI:
+	move.l	#ArtUnc_HTZ2P_Boss1_16FI,d1
+	move.w	#$B000,d2
+	move.w	#(ArtUnc_HTZ2P_Boss1_16FI_End-ArtUnc_HTZ2P_Boss1_16FI)/2,d3
+	bra.s	.htzDoDMA16FI
+.htzDMASmoke16FI:
+	move.l	#ArtUnc_HTZ2P_Smoke16_16FI,d1
+	move.w	#$BE00,d2 ; 16FL: move boss smoke away from capsule ($D000+)
+	move.w	#(ArtUnc_HTZ2P_Smoke16_16FI_End-ArtUnc_HTZ2P_Smoke16_16FI)/2,d3
+	bra.s	.htzDoDMA16FI
+.htzDMAFlame16FK:
+	move.l	#ArtUnc_HTZ2P_Flame16FK,d1
+	move.w	#$D600,d2
+	move.w	#(ArtUnc_HTZ2P_Flame16FK_End-ArtUnc_HTZ2P_Flame16FK)/2,d3
+	bra.s	.htzDoDMA16FI
+.htzDMALavaBall16FL:
+	move.l	#ArtUnc_HTZ2P_LavaBall16FL,d1
+	move.w	#$D680,d2
+	move.w	#(ArtUnc_HTZ2P_LavaBall16FL_End-ArtUnc_HTZ2P_LavaBall16FL)/2,d3
+.htzDoDMA16FI:
+	jsr	(QueueDMATransfer).l
+	bra.w	.htzDone16FF
+.htzFight16FF:
+	tst.b	(Boss_defeated_flag).w
+	beq.w	.htzDone16FF
+	; 16FM: original 1P HTZ2 Routine9: keep the left edge at the
+	; current camera, preventing a rewind into the boss corridor.
+	; Obj52_Mobile_Flee itself advances the 1P right limit by +2/frame;
+	; mirror that limit to the P2 camera instead of unlocking to $3160
+	; immediately (which skipped the original 1P camera motion).
+	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+	; Original 1P HTZ2 Routine9: at X=$30E0 move the vertical window
+	; up 2px/frame toward MinY=$428 and MaxY=$430. Do it separately
+	; for Sonic/Tails; no global snap, no copying one camera's Y to P2.
+	cmpi.w	#$30E0,(Camera_X_pos).w
+	blo.s	.htzCheckTailsY16FM
+	cmpi.w	#$428,(Camera_Min_Y_pos).w
+	bls.s	.htzSonicMaxY16FM
+	subq.w	#2,(Camera_Min_Y_pos).w
+.htzSonicMaxY16FM:
+	cmpi.w	#$430,(Camera_Max_Y_pos_target).w
+	bls.s	.htzCheckTailsY16FM
+	subq.w	#2,(Camera_Max_Y_pos_target).w
+.htzCheckTailsY16FM:
+	cmpi.w	#$30E0,(Camera_X_pos_P2).w
+	blo.s	.htzCapsule16FM
+	cmpi.w	#$428,(Tails_Min_Y_pos).w
+	bls.s	.htzTailsMaxY16FM
+	subq.w	#2,(Tails_Min_Y_pos).w
+.htzTailsMaxY16FM:
+	cmpi.w	#$430,(Tails_Max_Y_pos).w
+	bls.s	.htzCapsule16FM
+	subq.w	#2,(Tails_Max_Y_pos).w
+.htzCapsule16FM:
+	; Preserve the already validated single 2P capsule spawn.
+	cmpi.b	#8,(Dynamic_Resize_Routine).w
+	bhs.w	.htzDone16FF
+	jsr	(AllocateObject).l
+	bne.w	.htzDone16FF
+	move.b	#ObjID_EggPrison,id(a1)
+	move.w	#$3202,x_pos(a1)
+	move.w	#$04C2,y_pos(a1)
+	move.b	#8,(Dynamic_Resize_Routine).w
+.htzDone16FF:
+	rts
+
 ; sub_EBEA:
 LevEvents_HTZ2:
 	; HTZ 16EZ: no 2P, nao executar terremotos nem o boss original
 	; (rotinas e capsula 1P permanecem inteiramente preservadas).
 	tst.w	(Two_player_mode).w
 	beq.s	.originalHTZ2_16EZ
-	move.w	#$2F00,(Camera_Max_X_pos).w
-	move.w	#$2F00,(Tails_Max_X_pos).w
-	clr.b	(Screen_Shaking_Flag_HTZ).w
-	clr.b	(Screen_Shaking_Flag).w
-	rts
+	bra.w	CoopHTZ2BossEvent16FF
 .originalHTZ2_16EZ:
 	bsr.w	LevEvents_HTZ2_Prepare
 	moveq	#0,d0
@@ -33784,7 +34087,13 @@ ChkDrawSprite_2P:
 	bne.w	DrawSprite_2P
 .checkMCZBoss16ET:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.checkMCZ16FH
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.w	DrawSprite_2P_Loop
+	cmpi.b	#ObjID_HTZBoss,id(a0)
+	bne.w	DrawSprite_2P_Loop
+	bra.w	DrawSprite_2P
+.checkMCZ16FH:
 	cmpi.b	#ObjID_MCZBoss,id(a0)
 	bne.w	DrawSprite_2P_Loop
 	bra.w	DrawSprite_2P
@@ -37304,9 +37613,10 @@ loc_192A0:
 loc_192BC:
 	tst.w	(Two_player_mode).w
 	beq.w	loc_19350
-	move.w	#$3C3C,(Loser_Time_Left).w	; valor legado mantido para audio da placa; timer desativado no HUD
-	move.w	#SndID_Signpost2P,d0	; play different spinning sound
-	jsr	(PlaySound).l
+	move.w	#$3C3C,(Loser_Time_Left).w	; legado mantido, nao alterar estado da placa
+	; 16FU: antes so no PRIMEIRO jogador tocava D3 por cima do CF.
+	; Isso causava o som parecido com sirene. CF ja tocou em loc_1924C.
+	; O segundo jogador toca apenas CF: ambos agora usam exatamente CF.
 	bra.w	loc_19350
 ; ---------------------------------------------------------------------------
 
@@ -37341,9 +37651,9 @@ loc_1932E:
 	move.b	#4,obj0D_finalanim(a0)
 	tst.w	(Two_player_mode).w
 	beq.s	loc_19350
-	move.w	#$3C3C,(Loser_Time_Left).w	; valor legado mantido para audio da placa; timer desativado no HUD
-	move.w	#SndID_Signpost2P,d0
-	jsr	(PlaySound).l
+	move.w	#$3C3C,(Loser_Time_Left).w	; legado mantido, nao alterar estado da placa
+	; 16FU: Tails primeiro tambem nao toca SndID_Signpost2P.
+	; O som CF ja foi acionado em loc_192D6.
 
 loc_19350:
 	moveq	#0,d0
@@ -41192,13 +41502,13 @@ CheckGameOver:
 	tst.b	($FFFFFF7E).w
 	beq.s	.checkNormalDeath16AM
 	tst.b	(Life_count_2P).w
-	beq.s	.coopGameOverSonic15Q
+	beq.w	.coopGameOverSonic15Q
 	subq.b	#1,(Life_count_2P).w
 	move.b	#1,(Update_HUD_lives_2P).w
 	tst.b	(Life_count).w
-	beq.s	.coopGameOverSonic15Q
+	beq.w	.coopGameOverSonic15Q
 	tst.b	(Life_count_2P).w
-	beq.s	.coopGameOverSonic15Q
+	beq.w	.coopGameOverSonic15Q
 	clr.w	(Ring_count).w
 	clr.w	(Ring_count_2P).w
 	clr.l	(Timer).w
@@ -41208,7 +41518,12 @@ CheckGameOver:
 	rts
 .checkNormalDeath16AM:
 	tst.b	(Life_count).w	; preserva a condicao original apos o teste FF7E
-	beq.s	.coopGameOverSonic15Q
+	beq.w	.coopGameOverSonic15Q
+	; 16FH: na HTZ2 cada morte tem respawn individual, como nos outros bosses;
+	; nao reiniciar Obj52, camera, musica nem golpes recebidos.
+	jsr	(CoopHTZBossDeathEligible16FF).l
+	tst.b	d0
+	bne.w	.htzWaitSonic16FF
 	; TESTE 15Q: na arena, o Sonic fica fora ate o fim da tentativa.
 	tst.b	($FFFFFF60).w
 	beq.w	Obj01_ResetLevel
@@ -41222,6 +41537,10 @@ CheckGameOver:
 	jsr	(CoopArenaRestartBoth15Q).l
 .coopOnlyOneDeadSonic15Q:
 	rts
+.htzWaitSonic16FF:
+	; 16FH: Sonic volta sozinho enquanto Tails continua. Sem reiniciar o boss.
+	bclr	#0,($FFFFFF6E).w
+	bra.w	Obj01_ResetLevel_Part2
 .coopGameOverSonic15Q:
 	move.w	#0,restart_countdown(a0)
 	move.b	#ObjID_GameOver,(GameOver_GameText+id).w ; load Obj39 (game over text)
@@ -44203,6 +44522,9 @@ Obj02_CheckGameOver_2Pmode:
 	addq.b	#1,(Update_HUD_lives_2P).w
 	subq.b	#1,(Life_count_2P).w
 	beq.s	.coopGameOverTails15Q
+	jsr	(CoopHTZBossDeathEligible16FF).l
+	tst.b	d0
+	bne.w	.htzWaitTails16FF
 	; TESTE 15Q: Tails so volta se a dupla inteira precisar reiniciar.
 	tst.b	($FFFFFF60).w
 	beq.w	Obj02_ResetLevel
@@ -44218,6 +44540,13 @@ Obj02_CheckGameOver_2Pmode:
 	jsr	(CoopArenaRestartBoth15Q).l
 .coopOnlyOneDeadTails15Q:
 	rts
+.htzWaitTails16FF:
+	; 16FH: Tails volta sozinho enquanto Sonic continua.
+	bclr	#1,($FFFFFF6E).w
+	move.b	#ObjID_TailsTails,(Tails_Tails+id).w
+	clr.b	(Tails_Tails+routine).w
+	move.w	#Sidekick,(Tails_Tails+parent).w
+	bra.w	Obj02_ResetLevel_Part3
 .coopGameOverTails15Q:
 	move.w	#0,restart_countdown(a0)
 	move.b	#ObjID_GameOver,(GameOver_GameText+id).w ; load Obj39
@@ -44344,6 +44673,8 @@ CoopEHZBossRespawnGrace16CD:
 	; TESTE 16DZ: mesma regra 3 aneis + 3s apos respawn
 	; individual de cada jogador no boss MCZ em duas telas.
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.checkGrace16CG
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.done16CD
 .checkGrace16CG:
 	cmpi.b	#6,(Dynamic_Resize_Routine).w	; EHZ2 ja entrou na arena
@@ -64717,7 +65048,16 @@ Obj58_Init:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczUseFiery16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.mczExplArt16FK
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalExplosion16BZ
+	; 16FL: HTZ explosions at $BC00..$BDFF, after the boss atlas,
+	; safely away from capsule PLC at $D000..$D61F.
+	; Adjust2PArtPointer halves $5E0 to $2F0 (2P interlace tile index).
+	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
+	move.w	#make_art_tile($5E0,0,1),art_tile(a0)
+	bra.s	.normalExplosion16BZ
+.mczExplArt16FK:
 	; TESTE 16EB: area de DMA $35C sobrescreve tiles MCZ do fundo.
 	; Buffer alternativo exclusivo $3A8..$3B7 acima dos 936 tiles de MCZ.
 	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
@@ -64745,7 +65085,12 @@ Obj58_Init:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplInit16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.mczExplInit16DY
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.noCnzInit16CP
+	move.w	#56,objoff_2A(a0)
+	bsr.w	HTZ2P_FieryUpdate16FK
+	bra.s	.noCnzInit16CP
 .mczExplInit16DY:
 	move.w	#56,objoff_2A(a0)
 	bsr.w	CNZ2P_FieryUpdate16CP
@@ -64764,7 +65109,13 @@ Obj58_Main:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplMain16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.mczExplMain16DY
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalMain16CP
+	subq.w	#1,objoff_2A(a0)
+	ble.w	JmpTo50_DeleteObject
+	bsr.w	HTZ2P_FieryUpdate16FK
+	jmpto	JmpTo33_DisplaySprite
 .mczExplMain16DY:
 	subq.w	#1,objoff_2A(a0)
 	ble.w	JmpTo50_DeleteObject
@@ -64822,6 +65173,32 @@ CNZ2P_FieryUpdate16CP:
 	move.w	#tiles_to_words(16),d3
 	jsr	(QueueDMATransfer).l
 .noTransfer16CP:
+	movem.l	(sp)+,d0-d3/a1
+	rts
+; ===========================================================================
+
+; 16FK: HTZ2 2P explosions reuse the original 7-frame fiery art converted
+; to 8x16 (ArtUnc_CNZFieryFrames16CP). No boss body/SAT/plane writes.
+HTZ2P_FieryUpdate16FK:
+	movem.l	d0-d3/a1,-(sp)
+	moveq	#0,d0
+	move.w	(Level_frame_counter).w,d0
+	lsr.w	#3,d0
+	divu	#7,d0
+	swap	d0
+	move.b	d0,mapping_frame(a0)
+	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	beq.s	.noDMA16FK
+	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
+	lsl.w	#8,d0
+	add.w	d0,d0 ; 512 bytes/frame
+	lea	(ArtUnc_CNZFieryFrames16CP).l,a1
+	adda.w	d0,a1
+	move.l	a1,d1
+	move.w	#$BC00,d2 ; 16FL: Obj58 separated from capsule / smoke
+	move.w	#$100,d3 ; 256 words / eight 8x16 tiles
+	jsr	(QueueDMATransfer).l
+.noDMA16FK:
 	movem.l	(sp)+,d0-d3/a1
 	rts
 ; ===========================================================================
@@ -67830,6 +68207,11 @@ Obj52_Index:	offsetTable
 Obj52_Init:
 	move.l	#Obj52_MapUnc_302BC,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_Eggpod_2,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.htzInitOrig16FF
+	move.l	#Obj52_MapUnc_Coop16FF,mappings(a0)
+	clr.w	art_tile(a0)
+.htzInitOrig16FF:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$90,mainspr_width(a0)
     if ~~fixBugs
@@ -68017,7 +68399,7 @@ loc_2FE7C:
 	move.w	#-$E0,(Boss_Y_vel).w
 	move.b	#0,boss_routine(a0)
 	sf	objoff_38(a0)
-	move.w	(MainCharacter+x_pos).w,d0
+	jsr	(CoopHTZ2BossTargetX16FF).l
 	subi.w	#$2FC0,d0
 	bmi.s	loc_2FEA8
 	move.w	#$580,(Boss_Y_pos).w
@@ -68032,8 +68414,9 @@ loc_2FEA8:
 	sf	boss_defeated(a0)
 
 loc_2FEB8:
-	move.w	x_pos(a0),d0
-	cmp.w	(MainCharacter+x_pos).w,d0
+	move.w	x_pos(a0),d3
+	jsr	(CoopHTZ2BossTargetX16FF).l
+	cmp.w	d0,d3
 	bgt.s	loc_2FECA
 	bset	#render_flags.x_flip,render_flags(a0)
 	bra.s	loc_2FED0
@@ -68071,6 +68454,12 @@ off_2FEFE:	offsetTable
 loc_2FF02:
 	move.l	#Obj52_MapUnc_302BC,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_HTZBoss,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.htzFlameOrig16FF
+	; 16FK: original fire art at boss tiles $61/$62, from dedicated bank $D600.
+	move.l	#Obj52_MapUnc_Flame2P16FK,mappings(a0)
+	clr.w	art_tile(a0)
+.htzFlameOrig16FF:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#4,priority(a0)
 	addq.b	#2,routine_secondary(a0)
@@ -68128,6 +68517,13 @@ loc_2FF94:
 	move.b	#6,boss_subtype(a1)
 	move.l	#Obj52_MapUnc_302BC,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_HTZBoss,0,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.htzLavaOrig16FF
+	; 16FL: projectile launched upwards (frames $E/$F) has its own
+	; interlaced art; the fire left on the ground (Obj20) is untouched.
+	move.l	#Obj52_MapUnc_LavaBall2P16FL,mappings(a1)
+	clr.w	art_tile(a1)
+.htzLavaOrig16FF:
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#3,priority(a1)
 	addq.b	#2,routine_secondary(a1)
@@ -68238,6 +68634,12 @@ return_300EA:
 Obj52_Defeat:
 	moveq	#100,d0
 	jsrto	JmpTo4_AddPoints
+	tst.w	(Two_player_mode).w
+	beq.s	.htzScoreDone16FF
+	moveq	#100,d0
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+.htzScoreDone16FF:
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#8,boss_routine(a0)
 	moveq	#PLCID_Capsule,d0
@@ -68322,6 +68724,11 @@ Obj52_CreateSmoke
 	move.b	#8,boss_subtype(a1)
 	move.l	#Obj52_MapUnc_30258,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_BossSmoke_2,0,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.htzSmoke1P16FF
+	move.l	#Obj52_MapUnc_Smoke_Coop16FF,mappings(a1)
+	clr.w	art_tile(a1)
+.htzSmoke1P16FF:
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#1,priority(a1)
 	move.w	x_pos(a0),x_pos(a1)
@@ -70214,6 +70621,10 @@ byte_316E8:	dc.b   7,$12,$FF
 ; ----------------------------------------------------------------------------
 Obj57_MapUnc_316EC:	include "mappings/sprite/obj57.asm"
 Obj57_MapUnc_Coop2P16EB: include "mappings/sprite/obj57_coop2p_16EB.asm"
+Obj52_MapUnc_Coop16FF: include "mappings/sprite/obj52_coop16FF.asm"
+Obj52_MapUnc_Smoke_Coop16FF: include "mappings/sprite/obj52_smoke_coop16FF.asm"
+Obj52_MapUnc_Flame2P16FK: include "mappings/sprite/obj52_flame_2p_16FK.asm"
+Obj52_MapUnc_LavaBall2P16FL: include "mappings/sprite/obj52_lavaball_2p_16FL.asm"
 ; ===========================================================================
 
 	jmpTos JmpTo38_DisplaySprite,JmpTo57_DeleteObject,JmpTo15_AllocateObject,JmpTo4_RandomNumber,JmpTo9_LoadPLC,JmpTo6_AddPoints,JmpTo5_PlayLevelMusic,JmpTo5_LoadPLC_AnimalExplosion,JmpTo5_ObjectMoveAndFall
@@ -70223,6 +70634,33 @@ Obj57_MapUnc_Coop2P16EB: include "mappings/sprite/obj57_coop2p_16EB.asm"
 
 ; ===========================================================================
 ; ---------------------------------------------------------------------------
+CoopHTZ2BossTargetX16FF:
+	move.w	(MainCharacter+x_pos).w,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	jsr	(CoopBossSelectTarget16AS).l
+	move.w	x_pos(a1),d0
+.done:
+	rts
+
+CoopHTZBossDeathEligible16FF:
+	moveq	#0,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done
+	cmpi.b	#3,(Current_Boss_ID).w
+	bne.s	.done
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done
+	moveq	#1,d0
+.done:
+	rts
+
 ; TESTE 16AS - Alvo dos chefes CNZ e MCZ na arena cooperativa.
 ; Entrada: a0 = objeto do chefe.
 ; Saida: a1 = personagem vivo mais proximo (distancia |dx|+|dy|).
@@ -70236,6 +70674,8 @@ CoopBossSelectTarget16AS:
 	tst.w	(Two_player_mode).w
 	beq.s	.oldTarget16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.splitTarget16CG
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.splitTarget16CG
 .oldTarget16CG:
 	tst.b	($FFFFFF60).w
@@ -89119,6 +89559,9 @@ loc_3F354:
 	beq.s	.coopTime16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopTime16CG
+	; 16FO: HTZ2 capsule uses the very same shared-clock finish as EHZ/CNZ/MCZ.
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopTime16CG
 	; TESTE 16EE: MCZ2 tambem finaliza os dois timers na capsula.
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.originalStop16CC
@@ -89238,9 +89681,12 @@ loc_3F406:
 	beq.s	.coopFinish16BV
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopFinish16BV
-	; TESTE 16EE: MCZ2 com duas cameras deve abrir RESULT cooperativo,
-	; nao carregar o fim de ato do modo 1 Player.
+	; TESTE 16EE: MCZ2 com duas cameras deve abrir RESULT cooperativo.
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopFinish16BV
+	; 16FO: HTZ2 capsule -> shared 2P results -> award bonuses/lives/
+	; Continue and optional Special Stage, preserving 1P end-of-act unchanged.
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.singleFinish15E
 .coopFinish16BV:
 	clr.b	(Last_star_pole_hit).w
@@ -89284,10 +89730,69 @@ Obj3E_MapUnc_3F436:	include "mappings/sprite/obj3E.asm"
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
 
+; 16FS: somente os DOIS pocos de lava originais no boss HTZ2/2P.
+; A 16FQ introduziu centros falsos perto do checkpoint ($2C00/$2D80),
+; causando dano assim que os personagens entravam. Esses foram removidos.
+; Dois centros 1P originais: $2F40/$3040, ambos Y=$0568, Obj31 subtipo 1.
+; Caixa nativa do marcador: meia largura $40, meia altura $20, acrescida
+; dos raios do jogador ($08 em X e ate $13 em Y).
+; A0 = personagem; d0 = 1 se o contato foi tratado, 0 se nao.
+; So e executado no modo 2P da HTZ2; 1P preservado.
+CoopHTZ2LavaContact16FR:
+	tst.w	(Two_player_mode).w
+	beq.s	.noHit16FR
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noHit16FR
+	btst	#status_secondary.invincible,status_secondary(a0)
+	bne.s	.noHit16FR
+	tst.w	invulnerable_time(a0)
+	bne.s	.noHit16FR
+	move.w	x_pos(a0),d0
+	move.w	y_pos(a0),d1
+	lea	.lavaCenters16FR(pc),a1
+	moveq	#2-1,d2
+.check16FR:
+	move.w	(a1)+,d3
+	sub.w	d0,d3
+	addi.w	#$48,d3
+	cmpi.w	#$90,d3
+	bhi.s	.next16FR
+	move.w	(a1),d3
+	sub.w	d1,d3
+	addi.w	#$33,d3
+	cmpi.w	#$66,d3
+	bhi.s	.next16FR
+	; Contato: processar dano pelo proprio motor (perda de aneis/escudo).
+	; A2 e utilizado apenas para eixo de ricochete e som; usa o
+	; proprio Obj01/Obj02 como referencia, sem tocar em memoria livre.
+	movea.l	a0,a1
+	movem.l	d2-d3,-(sp)
+	jsr	(Touch_Hurt).l
+	movem.l	(sp)+,d2-d3
+	moveq	#1,d0
+	rts
+.next16FR:
+	addq.w	#2,a1
+	dbf	d2,.check16FR
+.noHit16FR:
+	moveq	#0,d0
+	rts
+.lavaCenters16FR:
+	dc.w $2F40,$568	; primeiro poco de lava do boss (Obj31 original)
+	dc.w $3040,$568	; segundo poco de lava do boss (Obj31 original)
+	even
+
 ; loc_3F554:
 TouchResponse:
 	nop
 	jsrto	JmpTo_Touch_Rings
+	; 16FS: salvaguarda apenas para os 2 pocos do boss na HTZ2 2P.
+	; Chama o mesmo Touch_Hurt do Obj31: aneis, escudo e invulnerabilidade nativos.
+	jsr	(CoopHTZ2LavaContact16FR).l
+	tst.b	d0
+	beq.s	.htzLavaContinue16FR
+	rts
+.htzLavaContinue16FR:
 	; Bumpers in CNZ
 	cmpi.b	#casino_night_zone,(Current_Zone).w
 	bne.s	+
@@ -94364,6 +94869,7 @@ PLCptr_CoopSuperGold16FB: offsetTableEntry.w PlrList_CoopSuperGold16FB ; 73
 PLCptr_CoopSuperNormal16FB: offsetTableEntry.w PlrList_CoopSuperNormal16FB ; 74
 ; Passo 7: PLC 2P de HTZ primaria - Spiker na VRAM $EC00.
 PLCptr_Htz2P16GY:	offsetTableEntry.w PlrList_Htz2P16GY ; 75
+PLCptr_HtzBoss_Coop16FF: offsetTableEntry.w PlrList_HtzBoss_Coop16FF ; 76
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -94842,6 +95348,17 @@ PlrList_HtzBoss: plrlistheader
 	plreq ArtTile_ArtNem_FieryExplosion, ArtNem_FieryExplosion
 	plreq ArtTile_ArtNem_BossSmoke_2, ArtNem_BossSmoke
 PlrList_HtzBoss_End
+; 16FH: spritePiece layouts repacked in column-major order, vertical 8x8 pairs.
+; Four SAFE banks, no PNT / split-screen VRAM overwrite.
+; Eggpod $7700-$7EFF (64 8x8 slots). Boss $9580-$9FFF (84 slots),
+; boss continued $B000-$BDBF (110 slots), smoke $D000-$D3FF (32 slots).
+; Keep the shared braking dust ($9180-$957F), HUD ($D780+) and both plane tables.
+PlrList_HtzBoss_Coop16FF: plrlistheader
+	plreq $3B8, ArtNem_HTZ2P_Egg32_16FH
+	plreq $4AC, ArtNem_HTZ2P_Boss0_16FH
+	plreq $580, ArtNem_HTZ2P_Boss1_16FH
+	plreq $680, ArtNem_HTZ2P_Smoke16_16FH
+PlrList_HtzBoss_Coop16FF_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; ARZ Boss
@@ -95853,6 +96370,43 @@ ArtNem_EHZBoss_CoopCompact:	BINCLUDE	"art/nemesis/EHZ boss coop compact 16GJ.nem
 ArtNem_EggChoppers:		BINCLUDE	"art/nemesis/Chopper blades for EHZ boss.nem"
 	even
 ArtNem_HTZBoss:			BINCLUDE	"art/nemesis/HTZ boss.nem"
+ArtNem_HTZBoss_Coop16FF:	BINCLUDE "art/nemesis/HTZ2P boss 16FF.nem"
+ArtNem_HTZEggpod_Coop16FF:	BINCLUDE "art/nemesis/HTZ2P Eggpod 16FF.nem"
+ArtNem_HTZSmoke_Coop16FF: BINCLUDE "art/nemesis/HTZ2P smoke 16FF.nem"
+; 16FG: tile banks exclusively used by the HTZ2 split-screen boss.
+ArtNem_HTZ2P_Egg32_16FG: BINCLUDE "art/nemesis/HTZ2P_Egg32_16FG.nem"
+ArtNem_HTZ2P_Boss0_16FG: BINCLUDE "art/nemesis/HTZ2P_Boss0_16FG.nem"
+ArtNem_HTZ2P_Boss1_16FG: BINCLUDE "art/nemesis/HTZ2P_Boss1_16FG.nem"
+ArtNem_HTZ2P_Smoke16_16FG: BINCLUDE "art/nemesis/HTZ2P_Smoke16_16FG.nem"
+; 16FH: packed vertical original 8x8 pairs into correct interlace 8x16 patterns.
+ArtNem_HTZ2P_Egg32_16FH: BINCLUDE "art/nemesis/HTZ2P_Egg32_16FH.nem"
+ArtNem_HTZ2P_Boss0_16FH: BINCLUDE "art/nemesis/HTZ2P_Boss0_16FH.nem"
+ArtNem_HTZ2P_Boss1_16FH: BINCLUDE "art/nemesis/HTZ2P_Boss1_16FH.nem"
+ArtNem_HTZ2P_Smoke16_16FH: BINCLUDE "art/nemesis/HTZ2P_Smoke16_16FH.nem"
+; 16FI: Bancos ja descomprimidos. Transferir por DMA durante entrada do boss,
+; evitando interpretacao parcial da PLC Nemesis / sobrecarga da fila.
+	even
+ArtUnc_HTZ2P_Egg32_16FI: BINCLUDE "art/nemesis/HTZ2P_Egg32_16FI.bin"
+ArtUnc_HTZ2P_Egg32_16FI_End:
+	even
+ArtUnc_HTZ2P_Boss0_16FI: BINCLUDE "art/nemesis/HTZ2P_Boss0_16FI.bin"
+ArtUnc_HTZ2P_Boss0_16FI_End:
+	even
+ArtUnc_HTZ2P_Boss1_16FI: BINCLUDE "art/nemesis/HTZ2P_Boss1_16FI.bin"
+ArtUnc_HTZ2P_Boss1_16FI_End:
+	even
+ArtUnc_HTZ2P_Smoke16_16FI: BINCLUDE "art/nemesis/HTZ2P_Smoke16_16FI.bin"
+ArtUnc_HTZ2P_Smoke16_16FI_End:
+	even
+; 16FK: only the flame frames needed new graphics, not the Eggpod itself.
+ArtUnc_HTZ2P_Flame16FK: BINCLUDE "art/uncompressed/HTZ2P_fire_16FK.bin"
+ArtUnc_HTZ2P_Flame16FK_End:
+	even
+; 16FL: projectiles (before ground impact, frames E/F) original art.
+ArtUnc_HTZ2P_LavaBall16FL: BINCLUDE "art/uncompressed/HTZ2P_lavaball_16FL.bin"
+ArtUnc_HTZ2P_LavaBall16FL_End:
+	even
+
 	even
 ArtNem_ARZBoss:			BINCLUDE	"art/nemesis/ARZ boss.nem"
 	even
@@ -97124,6 +97678,39 @@ Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 ; A chamada ocorre apos Level_ClrHUD e RunObjects; nenhum poder extra.
 ; Em qualquer outra fase ou no 1P, retorna sem alterar nada.
 ; ---------------------------------------------------------------------------
+; 16FT: Atalho B+C+START, somente HTZ Act 2 / 2P. Concede
+; 40/20 aneis, 7 esmeraldas, escudo para os dois jogadores,
+; mas NUNCA transforma automaticamente em Super Sonic.
+; O comando original de transformacao continua disponivel no pulo do Sonic.
+; Esta rotina so roda uma vez no primeiro quadro da fase, nao no respawn.
+CoopHTZShortcutGrant16FQ:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16FQ
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16FQ
+	cmpi.b	#4,($FFFFFF61).w
+	bne.s	.done16FQ
+	; 16FT: apenas preparar a transformacao, sem disparar Super.
+	; A rotina Sonic_CheckGoSuper eh chamada normalmente no apice do pulo.
+	clr.b	($FFFFFF61).w
+	move.b	#7,(Emerald_count).w
+	clr.b	(Got_Emerald).w
+	move.l	#$01010101,(Got_Emeralds_array).w
+	move.l	#$01010100,(Got_Emeralds_array+4).w
+	move.w	#40,(Ring_count).w
+	move.w	#20,(Ring_count_2P).w
+	ori.b	#1,(Update_HUD_rings).w
+	ori.b	#1,(Update_HUD_rings_2P).w
+	; Identico ao grant de EHZ/CNZ/MCZ: escudo individual e objeto Obj38.
+	bset	#status_secondary.shield,(MainCharacter+status_secondary).w
+	bset	#status_secondary.shield,(Sidekick+status_secondary).w
+	move.b	#ObjID_Shield,(Sonic_Shield+id).w
+	move.w	#MainCharacter,(Sonic_Shield+parent).w
+	move.b	#ObjID_Shield,(Tails_Shield+id).w
+	move.w	#Sidekick,(Tails_Shield+parent).w
+.done16FQ:
+	rts
+
 CoopHTZShortcutGrant16EZ:
 	tst.b	($FFFFFF95).w
 	beq.s	.done16EZ
@@ -97262,7 +97849,9 @@ CoopBossArenaCenterVert16BE:
 
 CoopProgression16AH:
 	; TESTE 16AH: campanha 2P em ordem fixa, com ou sem Special Stage:
-	; EHZ1 > EHZ2 > CNZ1 > CNZ2 > MCZ1 > MCZ2.
+	; 16FU: campanha cooperativa na ordem exigida:
+	; EHZ1 > EHZ2 > CNZ1 > CNZ2 > HTZ1 > HTZ2 > MCZ1 > MCZ2
+	; > Sky Chase > Title Screen. Retorno do Special Stage usa esta tabela.
 	; Esta rotina so e chamada no resultado do ato cooperativo ou
 	; no retorno do Special Stage marcado pelo flag FF6F.
 	clr.b	($FFFFFF6F).w
@@ -97281,7 +97870,7 @@ CoopProgression16AH:
 	cmpi.w	#casino_night_zone_act_1,d0
 	beq.w	.nextCNZ2_16AH
 	cmpi.w	#casino_night_zone_act_2,d0
-	beq.w	.nextMCZ1_16AH
+	beq.w	.nextHTZ1_16FU
 	cmpi.w	#mystic_cave_zone_act_1,d0
 	beq.w	.nextMCZ2_16AH
 	cmpi.w	#mystic_cave_zone_act_2,d0
@@ -97291,12 +97880,19 @@ CoopProgression16AH:
 	cmpi.w	#hill_top_zone_act_1,d0
 	beq.w	.nextHTZ2_16EZ
 	cmpi.w	#hill_top_zone_act_2,d0
-	beq.w	.skyFinished16AO	; fim da demo isolada Hill Top 2P
-	; Sky Chase agora sucede Mystic Cave 2 na campanha 2P.
+	beq.w	.nextMCZ1_16AH	; 16FO: HTZ2 -> MCZ1 after Results / Special Stage
+	; Unknown zone: original 2P level select fallback (not part of coop sequence).
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
 	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
 	rts
+.nextHTZ1_16FU:
+	; HTZ nao consta do menu VS original, mas possui objetos/layout 2P proprios.
+	; Usar a mesma preparacao do atalho HTZ1 aprovado (Current_Zone_2P = 0).
+	move.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	bra.w	.startNext16AH
 .nextHTZ2_16EZ:
 	move.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
