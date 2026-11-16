@@ -4530,7 +4530,9 @@ TitleScreen_Loop:
 	move.b	#MusID_FadeOut,d0 ; prepare to stop music (fade out)
 	bsr.w	PlaySound
 
-	; HTZ RESET: atalho direto A+B+C+START para Hill Top Act 1, somente teste.
+	; HTZ 16EZ: A+B+C+START = Hill Top Act 1 no cooperativo.
+	; FF95 sinaliza um bonus unico aplicado DEPOIS do reset de aneis do level.
+	clr.b	($FFFFFF95).w
 	btst	#button_A,(Ctrl_1_Held).w
 	beq.w	.normalTitleStart16E
 	btst	#button_B,(Ctrl_1_Held).w
@@ -4552,10 +4554,11 @@ TitleScreen_Loop:
 	clr.b	(Current_Act_2P).w
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
-	clr.b	(Emerald_count).w
-	clr.w	(Got_Emerald).w
-	clr.l	(Got_Emeralds_array).w
-	clr.l	(Got_Emeralds_array+4).w
+	move.b	#7,(Emerald_count).w
+	clr.b	(Got_Emerald).w
+	move.l	#$01010101,(Got_Emeralds_array).w
+	move.l	#$01010100,(Got_Emeralds_array+4).w
+	move.b	#1,($FFFFFF95).w	; bonus de 40/20 aneis exclusivo do atalho
 	move.b	#GameModeID_Level,(Game_Mode).w
 	rts
 .normalTitleStart16E:
@@ -4607,6 +4610,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Emerald_count).w
 	clr.b	($FFFFFF6F).w	; flag de special stage cooperativo
 	clr.b	($FFFFFF94).w	; TESTE 16ER: limpa sinalizador exclusivo do atalho
+	clr.b	($FFFFFF95).w	; 16EZ: nao transmitir bonus do HTZ para outros jogos
 
 	; HTZ RESET: B+C+START (sem A) inicia Hill Top Act 2, somente 2P.
 	btst	#button_A,(Ctrl_1_Held).w
@@ -4877,6 +4881,14 @@ Level_NoMusicFade:
 	moveq	#0,d0						; clear d0
 	move.b	(a2),d0						; get first PLC entry
 	beq.s	Level_NoPLC					; if it's null, branch (never the case)
+	; Passo 7 do forum: a Hill Top no 2P usa o novo PLC primario.
+	; No 1P e demais fases a tabela e carregamento originais permanecem.
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.htzPLCOriginal_16GY
+	tst.w	(Two_player_mode).w
+	beq.s	.htzPLCOriginal_16GY
+	moveq	#75,d0				; PlrList_Htz2P16GY
+.htzPLCOriginal_16GY:
 	bsr.w	LoadPLC						; load level patterns for current Zone
 
 Level_NoPLC:
@@ -5127,6 +5139,7 @@ Level_FromCheckpoint:
 	jsr	(RunObjects).l					; execute level objects
 	; TESTE 16FD: dar aneis/escudos apenas ao inicio dos atalhos de chefe 2P.
 	jsr	(CoopBossShortcutGrant16FD).l
+	jsr	(CoopHTZShortcutGrant16EZ).l	; aneis HTZ1 apos reset do HUD
 	jsr	(BuildSprites).l				; build sprites to show level objects
 	jsrto	JmpTo_AniArt_Load				; load animated stage artwork
 	bsr.w	SetLevelEndType					; determine if we should be using a signpost or capsule
@@ -6295,6 +6308,8 @@ SetLevelEndType:
 	beq.w	.normalEnding16AJ
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.w	.normalEnding16AJ
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	LevelEnd_SetSignpost	; HTZ 16EZ: placa 2P, sem chefe
 	; TESTE 16AJ: nao deixar a placa finalizar o atalho de boss
 	; antes da transicao de duas cameras para a arena cooperativa.
 	cmpi.b	#2,($FFFFFF61).w
@@ -20788,12 +20803,20 @@ loadZoneBlockMaps:
 	movea.l	d0,a0
 	lea	(Block_Table).w,a1
 	jsrto	JmpTo_KosDec	; load block maps
+	; 16GX - Step 6: Hill Top 1P and 2P have independent block maps.
+	; Both Acts share the same 2P maps. 1P keeps the backed-up originals.
 	cmpi.b	#hill_top_zone,(Current_Zone).w
-	bne.s	+
+	bne.s	.htzBlockDone16GX
 	lea	(Block_Table+$980).w,a1
+	tst.w	(Two_player_mode).w
+	beq.s	.htzBlock1P16GX
+	lea	(BM16_HTZ_2P_16GX).l,a0
+	bra.s	.htzBlockDecompress16GX
+.htzBlock1P16GX:
 	lea	(BM16_HTZ).l,a0
-	jsrto	JmpTo_KosDec	; patch for Hill Top Zone block map
-+
+.htzBlockDecompress16GX:
+	jsrto	JmpTo_KosDec	; patch Hill Top 16x16 blocks (mode-specific)
+.htzBlockDone16GX:
 	tst.w	(Two_player_mode).w
 	beq.s	+
 	; In 2P mode, adjust the block table to halve the pattern index on each block
@@ -20812,8 +20835,18 @@ loadZoneBlockMaps:
 	move.l	(a2)+,d0
 	andi.l	#$FFFFFF,d0	; pointer to chunk mappings
 	movea.l	d0,a0
+	; 16GX - Step 6: keep standard 128x128 maps for 1P, Emerald Hill,
+	; and every other zone. Only Hill Top 2P loads the edited 128x128 file.
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.htzChunkDone16GX
+	tst.w	(Two_player_mode).w
+	beq.s	.htzChunkDone16GX
+	lea	(BM128_EHZ_HTZ_2P_16GX).l,a0
+.htzChunkDone16GX:
 	lea	(Chunk_Table).l,a1
 	jsrto	JmpTo_KosDec
+	; 16GV - Do not replace $2F1-$2F8: the user will remap the
+	; background chunks manually as instructed by tutorial step five.
 	bsr.w	loadLevelLayout
 	movea.l	(sp)+,a2	; zone specific pointer in LevelArtPointers
 	addq.w	#4,a2
@@ -20840,7 +20873,24 @@ loadLevelLayout:
 	move.w	(a0,d0.w),d0
 	lea	(a0,d0.l),a0
 	lea	(Level_Layout).w,a1
-	jmpto	JmpTo_KosDec
+	jsrto	JmpTo_KosDec
+	; HTZ2 16FE (2P): o abismo inferior usa a propria caverna do
+	; layout original (chunk $6E). NUNCA apagar as tres linhas superiores:
+	; elas possuem ilhas de terreno/apoios integrados aos chunks originais
+	; (ex. $86/$88/$DD/$47/$CF/$DE), perdidos pelo patch 16FB/16FC.
+	; Somente a ultima linha Y=$780..$7FF e reservada como abismo;
+	; no 1P, ela ja e $6E em X=$1700..$19FF. Preserve o modo 1P.
+	tst.w	(Two_player_mode).w
+	beq.s	.done16FE
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16FE
+	lea	(Level_Layout+$F2E).w,a1  ; Y=$780, X=$1700
+	moveq	#5,d0	; seis chunks, sem colisao, com arte de caverna
+.bottomPit16FE:
+	move.b	#$6E,(a1)+
+	dbf	d0,.bottomPit16FE
+.done16FE:
+	rts
 ; End of function loadLevelLayout
 
 ; ===========================================================================
@@ -22289,6 +22339,16 @@ LevEvents_WFZ_RoutineNull:
 ; ===========================================================================
 ; loc_E986:
 LevEvents_HTZ:
+	; HTZ Act 1 cooperative: bypass terrain shaking/event state machine.
+	; The original 1P event routine is preserved unchanged below.
+	tst.b	(Current_Act).w
+	bne.w	LevEvents_HTZ2
+	tst.w	(Two_player_mode).w
+	beq.s	.htz_act1_original
+	move.w	#$2800,(Camera_Max_X_pos).w
+	move.w	#$2800,(Tails_Max_X_pos).w
+	rts
+.htz_act1_original:
 	tst.b	(Current_Act).w
 	bne.w	LevEvents_HTZ2
 	moveq	#0,d0
@@ -22523,6 +22583,16 @@ ScrollBG:
 
 ; sub_EBEA:
 LevEvents_HTZ2:
+	; HTZ 16EZ: no 2P, nao executar terremotos nem o boss original
+	; (rotinas e capsula 1P permanecem inteiramente preservadas).
+	tst.w	(Two_player_mode).w
+	beq.s	.originalHTZ2_16EZ
+	move.w	#$2F00,(Camera_Max_X_pos).w
+	move.w	#$2F00,(Tails_Max_X_pos).w
+	clr.b	(Screen_Shaking_Flag_HTZ).w
+	clr.b	(Screen_Shaking_Flag).w
+	rts
+.originalHTZ2_16EZ:
 	bsr.w	LevEvents_HTZ2_Prepare
 	moveq	#0,d0
 	move.b	(Dynamic_Resize_Routine).w,d0
@@ -25329,6 +25399,25 @@ Obj18_Vertical:
 ; ---------------------------------------------------------------------------
 ; loc_106D8:
 Obj18_Falling:
+	; HTZ2 16FE (2P): preserve the original seven falling-platform
+	; subtypes, dimensions and order, but never start their fall timer
+	; inside the former lower-earthquake corridor. No global manager edit.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalFall16FE
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.originalFall16FE
+	move.w	obj18_x_origin(a0),d0
+	cmpi.w	#$1740,d0
+	blo.s	.originalFall16FE
+	cmpi.w	#$1A00,d0
+	bhs.s	.originalFall16FE
+	move.w	obj18_y_origin(a0),d0
+	cmpi.w	#$04E0,d0
+	blo.s	.originalFall16FE
+	cmpi.w	#$0730,d0
+	bhs.s	.originalFall16FE
+	rts	; stationary only in this 2P HTZ2 corridor
+.originalFall16FE:
 	tst.w	obj18_delay(a0)		; has timer been set?
 	bne.s	.countdown		; if yes, branch
 	move.b	status(a0),d0
@@ -51055,6 +51144,7 @@ Obj16:
 Obj16_Index:	offsetTable
 		offsetTableEntry.w Obj16_Init	; 0
 		offsetTableEntry.w Obj16_Main	; 2
+		offsetTableEntry.w Obj16_Vines_HTZ1_2P_16GM	; 4 - ponto final da tirolesa no 2P Act 1
 ; ===========================================================================
 ; loc_21DBE:
 Obj16_Init:
@@ -51083,6 +51173,13 @@ Obj16_Main:
 	move.w	#-$28,d3
 	move.w	(sp)+,d4
 	jsrto	JmpTo3_PlatformObject
+	; HTZ 16EZ: tirolesa persistente em ambos atos 2P, sem tocar no 1P.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalDespawn16GM
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.normalDespawn16GM
+	jmp	(MarkObjGone_P1).l
+.normalDespawn16GM:
 	jmpto	JmpTo5_MarkObjGone
 ; ===========================================================================
 ; loc_21E2C:
@@ -51123,19 +51220,43 @@ Obj16_Slide:
 +
 	jsrto	JmpTo4_ObjectMove
 	subq.w	#1,objoff_34(a0)
-	bne.s	+	; rts
+	bne.w	.done16GM
 	addq.b	#2,routine_secondary(a0)
 	move.b	#2,mapping_frame(a0)
 	move.w	#0,x_vel(a0)
 	move.w	#0,y_vel(a0)
 	jsrto	JmpTo4_AllocateObjectAfterCurrent
-	bne.s	+	; rts
-	_move.b	#ObjID_Scenery,id(a1) ; load obj1C
+	bne.w	.done16GM
 	move.w	x_pos(a0),x_pos(a1)
 	move.w	y_pos(a0),y_pos(a1)
 	move.b	render_flags(a0),render_flags(a1)
+	; HTZ 16EZ: poste final independente para ambos atos 2P.
+	; Nao mexer na rotina original 1P nem nos bancos de VRAM.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalPost16GM
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.originalPost16GM
+	_move.b	#ObjID_HTZLift,id(a1)
+	move.b	#4,routine(a1)
+	move.l	#Obj16_MapUnc_21F14,mappings(a1)
+	move.w	#make_art_tile(ArtTile_ArtNem_HtzZipline,2,0),art_tile(a1)
+	jsr	(Adjust2PArtPointer2).l
+	ori.b	#1<<render_flags.level_fg,render_flags(a1)
+	move.b	#$20,width_pixels(a1)
+	move.b	#$28,y_radius(a1)
+	move.b	#1,mapping_frame(a1)
+	move.b	#1,priority(a1)
+	bra.s	.done16GM
+.originalPost16GM:
+	_move.b	#ObjID_Scenery,id(a1) ; comportamento original 1P
 	move.b	#6,subtype(a1)
-+	rts
+.done16GM:
+	rts
+; ---------------------------------------------------------------------------
+; Objeto visual final da tirolesa; nao interfere na logica de movimento.
+; Descarrega somente quando ambas as cameras estiverem longe no 2P.
+Obj16_Vines_HTZ1_2P_16GM:
+	jmp	(MarkObjGone_P1).l
 ; ===========================================================================
 ; loc_21EC2:
 Obj16_Fall:
@@ -52580,6 +52701,20 @@ Obj32_Index:	offsetTable
 ; ===========================================================================
 ; loc_2352E:
 Obj32_Init:
+	; HTZ 16FA: mesmos blocos persistentes do Act 1 tambem no Act 2.
+	; Bit 0 do respawn entry sinaliza rocha ja destruida nesta tentativa.
+	tst.w	(Two_player_mode).w
+	beq.s	.notPersistent16GL
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.notPersistent16GL
+	moveq	#0,d0
+	move.b	respawn_index(a0),d0
+	beq.s	.notPersistent16GL
+	lea	(Object_Respawn_Table).w,a2
+	btst	#0,Obj_respawn_data-Object_Respawn_Table(a2,d0.w)
+	beq.s	.notPersistent16GL
+	jmp	(DeleteObject).l
+.notPersistent16GL:
 	addq.b	#2,routine(a0)
 	move.l	#Obj32_MapUnc_23852,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_HtzRock,2,0),art_tile(a0)
@@ -52669,6 +52804,18 @@ Obj32_SupportingSidekick:
 	bsr.s	Obj32_BouncePlayer
 ; loc_23652:
 Obj32_Destroy:
+	; Grave a destruicao antes de dividir em fragmentos, HTZ1/2 2P.
+	; O modo 1P permanece usando exatamente o fluxo original.
+	tst.w	(Two_player_mode).w
+	beq.s	.noPersistentSave16GL
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.noPersistentSave16GL
+	moveq	#0,d0
+	move.b	respawn_index(a0),d0
+	beq.s	.noPersistentSave16GL
+	lea	(Object_Respawn_Table).w,a2
+	bset	#0,Obj_respawn_data-Object_Respawn_Table(a2,d0.w)
+.noPersistentSave16GL:
 	move.w	objoff_38(a0),(Chain_Bonus_counter).w
 	andi.b	#~standing_mask,status(a0)
 	movea.l	objoff_3C(a0),a4
@@ -76603,6 +76750,8 @@ SubObjData_Index: offsetTable
 	offsetTableEntry.w ObjC6_SubObjData4	; $A8
 	offsetTableEntry.w ObjC6_SubObjData	; $AA
 	offsetTableEntry.w ObjC8_SubObjData	; $AC
+	; Passo 7 - novo subtipo para Spiker no 2P, indice $AE.
+	offsetTableEntry.w Obj92_SubObjData2P_16GY	; $AE
 ; ===========================================================================
 ; ---------------------------------------------------------------------------
 ; Get Orientation To Player
@@ -77150,19 +77299,19 @@ loc_36ADC:
 	abs.w	d2
 	cmpi.w	#$60,d2
 	bls.s	+
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l	; 16GU: salto absoluto, fora do alcance BRA.W
 ; ===========================================================================
 +
 	addq.b	#2,routine(a0)
 	st.b	objoff_2B(a0)
 	bsr.w	loc_36C2C
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l	; 16GU: trampoline fora do alcance bra.w
 ; ===========================================================================
 ; loc_36B00:
 Obj8D_Animate:
 	lea	(Ani_obj8D_b).l,a1
-	jsrto	JmpTo25_AnimateSprite
-	jmpto	JmpTo39_MarkObjGone
+	jsr	(JmpTo25_AnimateSprite).l	; 16GU: distancia excedida
+	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B0E:
@@ -77174,7 +77323,7 @@ loc_36B0E:
 	beq.s	+
 	bset	#status.npc.x_flip,status(a0)
 +
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 ; word_36B30:
 Obj8D_Directions:
@@ -77193,27 +77342,27 @@ loc_36B34:
 	bge.s	loc_36B5C
 	add.w	d1,y_pos(a0)
 	lea	(Ani_obj8D_a).l,a1
-	jsrto	JmpTo25_AnimateSprite
-	jmpto	JmpTo39_MarkObjGone
+	jsr	(JmpTo25_AnimateSprite).l	; 16GY: fora do alcance BSR.W
+	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B5C:
 	addq.b	#2,routine(a0)
 	move.b	#$3B,objoff_2A(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B6A:
 	subq.b	#1,objoff_2A(a0)
 	bmi.s	loc_36B74
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B74:
 	move.b	#8,routine(a0)
 	neg.w	x_vel(a0)
 	bchg	#status.npc.x_flip,status(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object 8F - Wall behind which Grounder hides, from ARZ
@@ -77658,6 +77807,14 @@ Obj92_Index:	offsetTable
 ; ===========================================================================
 ; loc_36F24:
 Obj92_Init:
+	; Segue passo 7: seleciona o SubObjData 2P ANTES de LoadSubObject.
+	; O carregador ja executa Adjust2PArtPointer internamente.
+	tst.w	(Two_player_mode).w
+	beq.s	.Spiker1P_16GY
+	cmpi.b	#hill_top_zone,(Current_Zone).w
+	bne.s	.Spiker1P_16GY
+	move.b	#$AE,subtype(a0)
+.Spiker1P_16GY:
 	bsr.w	LoadSubObject
 	move.b	#$40,objoff_2A(a0)
 	move.w	#$80,x_vel(a0)
@@ -77796,6 +77953,9 @@ loc_37066:
 ; off_3707C:
 Obj92_SubObjData:
 	subObjData Obj92_Obj93_MapUnc_37092,make_art_tile(ArtTile_ArtKos_LevelArt,0,0),1<<render_flags.level_fg,4,$10,$12
+; Passo 7 do forum: novo mapa e subtipo em vez de alterar Obj93 no 2P.
+Obj92_SubObjData2P_16GY:
+	subObjData Obj92_Obj93_MapUnc_2P_16GY,make_art_tile(ArtTile_ArtKos_LevelArt,0,0),1<<render_flags.level_fg,4,$10,$12
 ; animation script
 ; off_37086:
 Ani_obj92:	offsetTable
@@ -77808,6 +77968,8 @@ byte_3708E:	dc.b   9,  2,  3,$FF
 ; sprite mappings
 ; ---------------------------------------------------------------------------
 Obj92_Obj93_MapUnc_37092:	include "mappings/sprite/obj93.asm"
+; Passo 7: mapeamento novo em $EC00, sem restaurar solucao 16FJ.
+Obj92_Obj93_MapUnc_2P_16GY:	include "mappings/sprite/obj93_2p_16GY_step7.asm"
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object 95 - Sol (fireball-throwing orbit badnik) from HTZ
@@ -77902,13 +78064,35 @@ Obj95_WaitForPlayer:
 
 loc_371E8:
 	cmpi.w	#$A0,d0
-	bhs.s	loc_3720C
+	bhs.s	Obj95_CheckTails_16GY
 	move.w	(MainCharacter+y_pos).w,d0
 	sub.w	y_pos(a0),d0
 	bcc.s	loc_371FA
 	neg.w	d0
 
 loc_371FA:
+	cmpi.w	#$50,d0
+	bhs.s	Obj95_CheckTails_16GY
+	tst.w	(Debug_placement_mode).w
+	bne.s	Obj95_CheckTails_16GY
+	move.b	#1,anim(a0)
+
+; Passo 7 do forum: no 2P, Sol deve reagir tambem ao Tails.
+Obj95_CheckTails_16GY:
+	tst.w	(Two_player_mode).w
+	beq.s	loc_3720C
+	move.w	(Sidekick+x_pos).w,d0
+	sub.w	x_pos(a0),d0
+	bcc.s	Obj95_TailsXAbs_16GY
+	neg.w	d0
+Obj95_TailsXAbs_16GY:
+	cmpi.w	#$A0,d0
+	bhs.s	loc_3720C
+	move.w	(Sidekick+y_pos).w,d0
+	sub.w	y_pos(a0),d0
+	bcc.s	Obj95_TailsYAbs_16GY
+	neg.w	d0
+Obj95_TailsYAbs_16GY:
 	cmpi.w	#$50,d0
 	bhs.s	loc_3720C
 	tst.w	(Debug_placement_mode).w
@@ -90134,9 +90318,33 @@ Dynamic_Null:
 ; ===========================================================================
 
 Dynamic_HTZ:
-	; More unused two-player code...
+	; 16GX - Step 5 dynamic art for both HTZ acts in split-screen.
+	; The 2P tile/chunk maps are now shared by Acts 1 and 2, so both acts
+	; must also load the $740-$75F art. Original 1P remains unchanged.
+	; VRAM mountains: $E800-$EAFF ($740-$757); clouds: $EB00-$EBFF ($758-$75F).
 	tst.w	(Two_player_mode).w
-	bne.w	Dynamic_Normal
+	beq.w	.onePlayer16GV
+	lea	(Anim_Counters).w,a3
+	; Sem scrolling especial das montanhas em 2P: carregar quadro inicial
+	; uma unica vez. Os 6 buffers sao preparados por PatchHTZTiles.
+	tst.b	1(a3)
+	bpl.w	.doCloudArt
+	clr.b	1(a3)
+	lea	.offsets(pc),a4
+	moveq	#5,d5
+	move.w	#tiles_to_bytes($740),d4
+.twoPlayerMountains16GV:
+	moveq	#-1,d1
+	move.w	(a4)+,d1
+	andi.l	#$FFFFFF,d1
+	move.w	d4,d2
+	moveq	#tiles_to_words(4),d3
+	jsr	(QueueDMATransfer).l
+	addi.w	#$80,d4
+	dbf	d5,.twoPlayerMountains16GV
+	bra.w	.doCloudArt
+.onePlayer16GV:
+	; Original 1P inteiramente preservado abaixo.
 
 ;.doMountainArt:
 	; Upload dynamic mountain art.
@@ -90209,6 +90417,12 @@ Dynamic_HTZ:
 	move.w	(Camera_X_pos).w,d2
 	neg.w	d2
 	asr.w	#3,d2
+	; Tutorial passo 5: em 2P nao aplicar o scroll horizontal de 1P.
+	; Mantem a logica de montagem das nuvens, alterando so o offset.
+	tst.w	(Two_player_mode).w
+	beq.s	.cloudScrollReady16GV
+	moveq	#0,d2
+.cloudScrollReady16GV:
 	move.l	a2,-(sp)
 	lea	(ArtUnc_HTZClouds).l,a0
 	lea	(Chunk_Table+$7C00).l,a2
@@ -90258,6 +90472,11 @@ Dynamic_HTZ:
 .done:
 	move.l	#(Chunk_Table+$7C00) & $FFFFFF,d1
 	move.w	#tiles_to_bytes(ArtTile_ArtUnc_HTZClouds),d2
+	; 2P: $758-$75F, sem invadir os planos $8000/$A000.
+	tst.w	(Two_player_mode).w
+	beq.s	.cloudDestReady16GV
+	move.w	#tiles_to_bytes($758),d2
+.cloudDestReady16GV:
 	move.w	#tiles_to_words(8),d3	; DMA transfer length (in words)
 	jsr	(QueueDMATransfer).l
 	movea.l	(sp)+,a2
@@ -90777,6 +90996,9 @@ Animated_Null:
 LoadAnimatedBlocks:
 	cmpi.b	#hill_top_zone,(Current_Zone).w
 	bne.s	+
+	; 16GV - Reenable the original cliff-pattern preparation for HTZ1 2P.
+	; This runs during level initialization, before dynamic objects spawn.
+	; DMA source patterns are stored at the original .offsets destinations.
 	bsr.w	PatchHTZTiles
 	move.b	#-1,(Anim_Counters+1).w
 	move.w	#-1,(TempArray_LayerDef+$20).w
@@ -94140,6 +94362,8 @@ PLCptr_CnzRelease_Coop16CG: offsetTableEntry.w PlrList_CnzRelease_Coop16CG ; 71
 PLCptr_MczBoss_Coop16DY: offsetTableEntry.w PlrList_MczBoss_Coop16DY ; 72
 PLCptr_CoopSuperGold16FB: offsetTableEntry.w PlrList_CoopSuperGold16FB ; 73
 PLCptr_CoopSuperNormal16FB: offsetTableEntry.w PlrList_CoopSuperNormal16FB ; 74
+; Passo 7: PLC 2P de HTZ primaria - Spiker na VRAM $EC00.
+PLCptr_Htz2P16GY:	offsetTableEntry.w PlrList_Htz2P16GY ; 75
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -94332,6 +94556,21 @@ PlrList_Htz1: plrlistheader
 	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
 	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
 PlrList_Htz1_End
+; Passo 7 do tutorial: lista primaria exclusiva para Hill Top 2P.
+; Mantem os outros Nemesis no lugar original, e move APENAS Spiker.
+; $EC00 / $20 = $760: plreq recebe indice de tile neste disassembly!
+PlrList_Htz2P16GY: plrlistheader
+	plreq ArtTile_ArtNem_HtzFireball1, ArtNem_HtzFireball1
+	plreq ArtTile_ArtNem_HtzRock, ArtNem_HtzRock
+	plreq ArtTile_ArtNem_HtzSeeSaw, ArtNem_HtzSeeSaw
+	plreq ArtTile_ArtNem_Sol, ArtNem_Sol
+	plreq ArtTile_ArtNem_Rexon, ArtNem_Rexon ; mantido para Act 2
+	plreq $760, ArtNem_Spiker ; destino VRAM $EC00
+	plreq ArtTile_ArtNem_Spikes, ArtNem_Spikes
+	plreq ArtTile_ArtNem_DignlSprng, ArtNem_DignlSprng
+	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
+	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
+PlrList_Htz2P16GY_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; Hill Top Zone secondary
@@ -95871,8 +96110,12 @@ ArtNem_EndingTitle:		BINCLUDE	"art/nemesis/Sonic the Hedgehog 2 image at end of 
 BM16_EHZ:	BINCLUDE	"mappings/16x16/EHZ.kos"
 ArtKos_EHZ:	BINCLUDE	"art/kosinski/EHZ_HTZ.kos"
 BM16_HTZ:	BINCLUDE	"mappings/16x16/HTZ.kos"
+; 16GX - User-edited tiles $740-$75F for HTZ 2P only (both acts).
+BM16_HTZ_2P_16GX:	BINCLUDE	"mappings/16x16/HTZ_2P.kos"
 ArtKos_HTZ:	BINCLUDE	"art/kosinski/HTZ_Supp.kos" ; HTZ pattern suppliment to EHZ level patterns
 BM128_EHZ:	BINCLUDE	"mappings/128x128/EHZ_HTZ.kos"
+; 16GX - User-edited chunks $DF and $EC for HTZ 2P only (both acts).
+BM128_EHZ_HTZ_2P_16GX:	BINCLUDE	"mappings/128x128/EHZ_HTZ_2P.kos"
 
 BM16_MTZ:	BINCLUDE	"mappings/16x16/MTZ.kos"
 ArtKos_MTZ:	BINCLUDE	"art/kosinski/MTZ.kos"
@@ -96876,6 +97119,26 @@ Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 
 	finishBank
 
+; ---------------------------------------------------------------------------
+; HTZ 16EZ - Atalho A+B+C+START: Sonic 40 / Tails 20 aneis, uma vez.
+; A chamada ocorre apos Level_ClrHUD e RunObjects; nenhum poder extra.
+; Em qualquer outra fase ou no 1P, retorna sem alterar nada.
+; ---------------------------------------------------------------------------
+CoopHTZShortcutGrant16EZ:
+	tst.b	($FFFFFF95).w
+	beq.s	.done16EZ
+	clr.b	($FFFFFF95).w
+	tst.w	(Two_player_mode).w
+	beq.s	.done16EZ
+	cmpi.w	#hill_top_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.done16EZ
+	move.w	#40,(Ring_count).w
+	move.w	#20,(Ring_count_2P).w
+	move.b	#1,(Update_HUD_rings).w
+	move.b	#1,(Update_HUD_rings_2P).w
+.done16EZ:
+	rts
+
 CoopTitleBossShortcuts16AI:
 	; TESTE 16ET: todos os atalhos de FASE/CHEFE 2P iniciam com as
 	; 7 Chaos Emeralds. Inicio normal (START sozinho) nao muda.
@@ -97025,11 +97288,19 @@ CoopProgression16AH:
 	beq.w	.nextSCZ16AM
 	cmpi.w	#sky_chase_zone_act_1,d0
 	beq.w	.skyFinished16AO
+	cmpi.w	#hill_top_zone_act_1,d0
+	beq.w	.nextHTZ2_16EZ
+	cmpi.w	#hill_top_zone_act_2,d0
+	beq.w	.skyFinished16AO	; fim da demo isolada Hill Top 2P
 	; Sky Chase agora sucede Mystic Cave 2 na campanha 2P.
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
 	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
 	rts
+.nextHTZ2_16EZ:
+	move.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	bra.w	.startNext16AH
 .nextEHZ2_16AH:
 	move.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
@@ -97218,6 +97489,7 @@ CoopSSAllSecondLine16EQ_Frame:	spriteHeader
 	spritePiece	123,0,2,2,$A,0,0,0,1	; D
 	spritePiece	137,0,2,2,$2A,0,0,0,1	; S
 CoopSSAllSecondLine16EQ_Frame_End
+
 
 ; end of 'ROM'
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
