@@ -40664,6 +40664,11 @@ CoopSuper2PManager16EX:
 	lea	(MainCharacter).w,a0
 	jsr	(Sonic_RevertToNormal).l
 	movea.l	(sp)+,a0
+	; 16FV: se Sonic terminou e Tails nao esta Super, terminar a
+	; musica Super sem cancelar poderes ou interromper Tails ativo.
+	tst.b	(CoopSuperTails_flag).w
+	bne.s	.checkTailsFinish16EX
+	jsr	(CoopRefreshActiveMusic16FV).l
 .checkTailsFinish16EX:
 	; Quando Tails cruza a placa, revert apenas Tails.
 	tst.b	(CoopSuperTails_flag).w
@@ -40671,6 +40676,11 @@ CoopSuper2PManager16EX:
 	tst.b	(Update_HUD_timer_2P).w
 	bne.s	.checkActive16EX
 	jsr	(CoopSuperTailsRevert16EW).l
+	; 16FV: Tails terminou; a musica Super so pode acabar se Sonic
+	; tambem nao estiver Super. Nao interferir no jogador ativo.
+	tst.b	(Super_Sonic_flag).w
+	bne.s	.checkActive16EX
+	jsr	(CoopRefreshActiveMusic16FV).l
 .checkActive16EX:
 	bsr.w	.checkTeamEmpty16EY
 	move.b	(Super_Sonic_flag).w,d0
@@ -45990,52 +46000,7 @@ CoopBossCancelEntryPowerups16DQ:
 ; Nao altera o audio, pois o giro da placa ja comecou a tocar.
 ; ---------------------------------------------------------------------------
 CoopSignpostClearMonitorPowers16FC:
-	tst.w	(Two_player_mode).w
-	beq.w	.done16FC
-	bclr	#status_secondary.shield,status_secondary(a1)
-	bclr	#status_secondary.invincible,status_secondary(a1)
-	clr.w	invincibility_time(a1)
-	bclr	#status_secondary.speed_shoes,status_secondary(a1)
-	beq.w	.clearSpeedTimer16FC
-	; So recalcular velocidade se o monitor de tenis estava ativo.
-	cmpa.w	#Sidekick,a1
-	beq.s	.tailsSpeed16FC
-	tst.b	(Super_Sonic_flag).w
-	bne.s	.sonicSuperSpeed16FC
-	move.w	#$600,(Sonic_top_speed).w
-	move.w	#$C,(Sonic_acceleration).w
-	move.w	#$80,(Sonic_deceleration).w
-	btst	#status.player.underwater,status(a1)
-	beq.w	.clearSpeedTimer16FC
-	move.w	#$300,(Sonic_top_speed).w
-	move.w	#6,(Sonic_acceleration).w
-	move.w	#$40,(Sonic_deceleration).w
-	bra.s	.clearSpeedTimer16FC
-.sonicSuperSpeed16FC:
-	move.w	#$A00,(Sonic_top_speed).w
-	move.w	#$30,(Sonic_acceleration).w
-	move.w	#$100,(Sonic_deceleration).w
-	bra.s	.clearSpeedTimer16FC
-.tailsSpeed16FC:
-	tst.b	(CoopSuperTails_flag).w
-	bne.s	.tailsSuperSpeed16FC
-	move.w	#$600,(Tails_top_speed).w
-	move.w	#$C,(Tails_acceleration).w
-	move.w	#$80,(Tails_deceleration).w
-	btst	#status.player.underwater,status(a1)
-	beq.w	.clearSpeedTimer16FC
-	move.w	#$300,(Tails_top_speed).w
-	move.w	#6,(Tails_acceleration).w
-	move.w	#$40,(Tails_deceleration).w
-	bra.s	.clearSpeedTimer16FC
-.tailsSuperSpeed16FC:
-	move.w	#$A00,(Tails_top_speed).w
-	move.w	#$30,(Tails_acceleration).w
-	move.w	#$100,(Tails_deceleration).w
-.clearSpeedTimer16FC:
-	clr.w	speedshoes_time(a1)
-.done16FC:
-	rts
+	jmp	(CoopSignpostClearMonitorPowers16FV).l
 
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
@@ -70621,6 +70586,127 @@ byte_316E8:	dc.b   7,$12,$FF
 ; ----------------------------------------------------------------------------
 Obj57_MapUnc_316EC:	include "mappings/sprite/obj57.asm"
 Obj57_MapUnc_Coop2P16EB: include "mappings/sprite/obj57_coop2p_16EB.asm"
+CoopSignpostClearMonitorPowers16FV:
+	tst.w	(Two_player_mode).w
+	beq.w	.done16FC
+	; 16FV: preservar registradores e identificar o efeito que acabou.
+	movem.l	d4-d5,-(sp)
+	moveq	#0,d4
+	btst	#status_secondary.invincible,status_secondary(a1)
+	beq.s	.noInvMonitor16FV
+	move.w	invincibility_time(a1),d4 ; 0 significa Super/protecao permanente
+.noInvMonitor16FV:
+	moveq	#0,d5
+	bclr	#status_secondary.shield,status_secondary(a1)
+	bclr	#status_secondary.invincible,status_secondary(a1)
+	clr.w	invincibility_time(a1)
+	bclr	#status_secondary.speed_shoes,status_secondary(a1)
+	beq.w	.clearSpeedTimer16FC
+	moveq	#1,d5
+	; So recalcular velocidade se o monitor de tenis estava ativo.
+	cmpa.w	#Sidekick,a1
+	beq.s	.tailsSpeed16FC
+	tst.b	(Super_Sonic_flag).w
+	bne.s	.sonicSuperSpeed16FC
+	move.w	#$600,(Sonic_top_speed).w
+	move.w	#$C,(Sonic_acceleration).w
+	move.w	#$80,(Sonic_deceleration).w
+	btst	#status.player.underwater,status(a1)
+	beq.w	.clearSpeedTimer16FC
+	move.w	#$300,(Sonic_top_speed).w
+	move.w	#6,(Sonic_acceleration).w
+	move.w	#$40,(Sonic_deceleration).w
+	bra.s	.clearSpeedTimer16FC
+.sonicSuperSpeed16FC:
+	move.w	#$A00,(Sonic_top_speed).w
+	move.w	#$30,(Sonic_acceleration).w
+	move.w	#$100,(Sonic_deceleration).w
+	bra.s	.clearSpeedTimer16FC
+.tailsSpeed16FC:
+	tst.b	(CoopSuperTails_flag).w
+	bne.s	.tailsSuperSpeed16FC
+	move.w	#$600,(Tails_top_speed).w
+	move.w	#$C,(Tails_acceleration).w
+	move.w	#$80,(Tails_deceleration).w
+	btst	#status.player.underwater,status(a1)
+	beq.w	.clearSpeedTimer16FC
+	move.w	#$300,(Tails_top_speed).w
+	move.w	#6,(Tails_acceleration).w
+	move.w	#$40,(Tails_deceleration).w
+	bra.s	.clearSpeedTimer16FC
+.tailsSuperSpeed16FC:
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+.clearSpeedTimer16FC:
+	clr.w	speedshoes_time(a1)
+	; Se havia invencibilidade de monitor, escolher a musica que
+	; pertence ao jogador que ainda esta jogando (Super > invencivel > zona).
+	tst.w	d4
+	beq.s	.checkTempo16FV
+	jsr	(CoopRefreshActiveMusic16FV).l
+.checkTempo16FV:
+	; A musica acelerada pertence ao Speed Shoes, nao ao resultado.
+	; Desacelerar somente quando NENHUM jogador ainda ativo tem o monitor.
+	tst.b	d5
+	beq.s	.exit16FV
+	tst.b	(Update_HUD_timer).w
+	beq.s	.checkTailsTempo16FV
+	btst	#status_secondary.speed_shoes,(MainCharacter+status_secondary).w
+	bne.s	.exit16FV
+.checkTailsTempo16FV:
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.slow16FV
+	btst	#status_secondary.speed_shoes,(Sidekick+status_secondary).w
+	bne.s	.exit16FV
+.slow16FV:
+	move.w	#MusID_SlowDown,d0
+	jsr	(PlayMusic).l
+.exit16FV:
+	movem.l	(sp)+,d4-d5
+.done16FC:
+	rts
+
+; 16FV: chamada somente quando o fim do ato (ou a saida de Super)
+; encerrou uma musica temporaria. Nunca cancelar poderes do parceiro.
+; A musica do Super prevalece enquanto QUALQUER Super estiver ativo.
+CoopRefreshActiveMusic16FV:
+	tst.w	(Two_player_mode).w
+	beq.w	.done16FV
+	tst.b	(Current_Boss_ID).w
+	bne.w	.done16FV
+	move.b	(Super_Sonic_flag).w,d0
+	or.b	(CoopSuperTails_flag).w,d0
+	bne.w	.done16FV
+	moveq	#0,d1 ; 1 se ainda resta um jogador ativo
+	tst.b	(Update_HUD_timer).w
+	beq.s	.checkTails16FV
+	moveq	#1,d1
+	btst	#status_secondary.invincible,(MainCharacter+status_secondary).w
+	beq.s	.checkTails16FV
+	tst.w	(MainCharacter+invincibility_time).w
+	bne.s	.playInv16FV
+.checkTails16FV:
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.chooseStage16FV
+	moveq	#1,d1
+	btst	#status_secondary.invincible,(Sidekick+status_secondary).w
+	beq.s	.chooseStage16FV
+	tst.w	(Sidekick+invincibility_time).w
+	bne.s	.playInv16FV
+.chooseStage16FV:
+	tst.b	d1
+	beq.w	.done16FV ; ambos encerraram, nao atropelar musica do resultado
+	move.w	(Level_Music).w,d0
+	bra.s	.play16FV
+.playInv16FV:
+	move.w	#MusID_Invincible,d0
+.play16FV:
+	jmp	(PlayMusic).l
+.done16FV:
+	rts
+
+
 Obj52_MapUnc_Coop16FF: include "mappings/sprite/obj52_coop16FF.asm"
 Obj52_MapUnc_Smoke_Coop16FF: include "mappings/sprite/obj52_smoke_coop16FF.asm"
 Obj52_MapUnc_Flame2P16FK: include "mappings/sprite/obj52_flame_2p_16FK.asm"
