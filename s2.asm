@@ -2318,6 +2318,37 @@ RunPLC_ROM:
 ; End of function RunPLC_ROM
 
 ; ---------------------------------------------------------------------------
+; 16GH: Fast CPZ 2P title-card preload (screen OFF / IRQs masked).
+; Reads the very same PLC queue that RunPLC_RAM would consume; sends
+; each Nemesis resource straight to its configured VRAM destination.
+; NemDec preserves a2. ClearPLC runs after each batch to avoid using
+; the queue while V_Int is enabled later in the title-card animation.
+; Caller: Level_PlayBgm CPZ 2P only, SR=$2700, VDP display OFF.
+; ---------------------------------------------------------------------------
+ ; 16GN: Grabber art must NOT overwrite TitleCard art during its exit.
+ ; $B800-$BDFF is shared with the titlecard graphics while on screen.
+ ; Art is queued only after Obj34_ZoneName has exited completely.
+CPZ2P_FastPreloadQueue16GH:
+	lea	(Plc_Buffer).w,a2
+.loop16GH:
+	tst.l	(a2)
+	beq.s	.finished16GH
+	movea.l	(a2)+,a0	; source (Nemesis, XOR mode supported)
+	moveq	#0,d0
+	move.w	(a2)+,d0	; VRAM destination in bytes
+	lsl.l	#2,d0
+	lsr.w	#2,d0
+	ori.w	#vdpComm($0000,VRAM,WRITE)>>16,d0
+	swap	d0
+	move.l	d0,(VDP_control_port).l
+	bsr.w	NemDec
+	bra.s	.loop16GH
+.finished16GH:
+	bsr.w	ClearPLC
+	clr.w	(Plc_PatternsLeft).w
+	rts
+
+; ---------------------------------------------------------------------------
 ; Enigma Decompression Algorithm
 
 ; ARGUMENTS:
@@ -4927,8 +4958,13 @@ Level_ClrRam:
 	clearRAM CNZ_saucer_data,CNZ_saucer_data_End+$C0	; clear CNZ saucer RAM (and way more than necessary)
     endif
 
-	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w	; is this CPZ2?
-	beq.s	Level_InitWater					; if yes, branch
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkARZ16FW
+	; 16FW: modo 2P experimental SEM agua; nao remover o split-screen.
+	tst.w	(Two_player_mode).w
+	bne.s	+
+	bra.s	Level_InitWater
+.checkARZ16FW:
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w		; is this ARZ?
 	beq.s	Level_InitWater					; if yes, branch
 	cmpi.b	#hidden_palace_zone,(Current_Zone).w		; is this HPZ?
@@ -5013,7 +5049,7 @@ Level_WaterPal:
 ; loc_40AE:
 Level_GetBgm:
 	tst.w	(Demo_mode_flag).w				; is this a credits demo?
-	bmi.s	Level_SkipTtlCard				; if yes, don't load title cards or change music
+	bmi.w	Level_SkipTtlCard				; if yes, don't load title cards or change music
 
 	moveq	#0,d0						; clear d0
 	move.b	(Current_Zone).w,d0				; get current Zone ID
@@ -5027,6 +5063,45 @@ Level_PlayBgm:
 	move.w	d0,(Level_Music).w				; store level music
 	; TESTE 15U: manter a musica do ato durante o cartao EGG BOSS ZONE.
 	bsr.w	PlayMusic
+	; 16GF CPZ2P: preload pattern load cues *before* showing title card.
+	; Original CPZ PLC entries include $8000 and $A000 VRAM writes, which
+	; overlap the 2P name tables. Never let PLCs modify the blue title card.
+	; Unlike 16GD, all extra VBlanks happen BEFORE the Obj34 card exists.
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.w	.cpzPreloadDone16GF
+	tst.w	(Two_player_mode).w
+	beq.w	.cpzPreloadDone16GF
+	move.w	#$8004,(VDP_control_port).l	; suppress split H-int while hidden
+	move.w	(VDP_Reg1_val).w,d0
+	andi.b	#$BF,d0
+	move.w	d0,(VDP_control_port).l	; blank display during PLC preload
+	; 16GH: CPU-decompress the QUEUED Nemesis art directly while screen
+	; is blank. One block at a time, using exactly the same source/dest
+	; tuples as the proven 16GF PLC queue. Unlike ProcessDPLC this does
+	; not throttle to six tiles per VBlank. IRQs must not interleave VRAM
+	; writes with NemDec; disable them only for the hidden preload.
+	move	#$2700,sr
+	jsr	(CPZ2P_FastPreloadQueue16GH).l
+	; Secondary CPZ entries are a separate seven-slot batch (14+7
+	; would overflow the original 16-entry PLC queue).
+	; 16GL: custom 8x16 Spiny and Grabber secondary list.
+	moveq	#0,d0
+	move.b	(CPZ_2P_ArtPtrs16GB+4).l,d0	; second long: secondary PLC ID
+	bsr.w	LoadPLC
+	jsr	(CPZ2P_FastPreloadQueue16GH).l
+	; Rebuild title tables/art after PLC writes to overlapping VRAM.
+	bsr.w	ClearScreen
+	jsr	(LoadTitleCard).l
+	move	#$2300,sr
+	; A single synchronisation VBlank avoids enabling the display in
+	; the middle of a visible scanline; no VBlanks inside the preload.
+	move.b	#VintID_TitleCard,(Vint_routine).w
+	bsr.w	WaitForVint
+	move.w	#$8014,(VDP_control_port).l	; restore 2P split H-int
+	move.w	(VDP_Reg1_val).w,d0
+	ori.b	#$40,d0
+	move.w	d0,(VDP_control_port).l
+.cpzPreloadDone16GF:
 	move.b	#ObjID_TitleCard,(TitleCard+id).w 		; load title card object
 ; ---------------------------------------------------------------------------
 ; loc_40DA:
@@ -5051,6 +5126,7 @@ Level_TtlCard: ; move in title cards, stay on them until PLCs have finished
 	bsr.w	WaitForVint					; wait until VBlank has finished
 
 	jsr	(Hud_Base).l					; load basic HUD graphics
+	; 16GN: No Grabber reload here: title graphics are still visible.
 	; TESTE 15J: Atlas customizado sera carregado depois do title card.
 
 Level_SkipTtlCard:
@@ -5093,6 +5169,9 @@ Level_SkipTtlCard:
 +
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w		; is this CPZ?
 	bne.s	+						; if not, branch
+	; 16FW: pylon desabilitado apenas no CPZ 2P experimental.
+	tst.w	(Two_player_mode).w
+	bne.s	+
 	move.b	#ObjID_CPZPylon,(CPZPylon+id).w			; load CPZ plyon object
 +
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w		; is this OOZ?
@@ -6674,6 +6753,13 @@ LoadZoneTiles:
 	add.w	d1,d0
 	lea	(LevelArtPointers).l,a2
 	lea	(a2,d0.w),a2
+	; 16FX: CPZ 2P uses a separate 8x16 tile bank and block map.
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.s	.cpzArt1P16FX
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzArt1P16FX
+	lea	(CPZ_2P_ArtPtrs16GB).l,a2
+.cpzArt1P16FX:
 	move.l	(a2)+,d0
 	andi.l	#$FFFFFF,d0	; 8x8 tile pointer
 	movea.l	d0,a0
@@ -15687,13 +15773,17 @@ InitCam_CNZ:
 ; ===========================================================================
 ;loc_C372:
 InitCam_CPZ:
+	; 16GA: tutorial CPZ step 4. Initialize both background camera layers
+	; for Tails as well as Sonic. Without these, P2 starts with stale offsets.
 	lsr.w	#2,d0
 	move.w	d0,(Camera_BG_Y_pos).w
 	move.w	d0,(Camera_BG_Y_pos_P2).w
 	lsr.w	#1,d1
 	move.w	d1,(Camera_BG2_X_pos).w
+	move.w	d1,(Camera_BG2_X_pos_P2).w
 	lsr.w	#2,d1
 	move.w	d1,(Camera_BG_X_pos).w
+	move.w	d1,(Camera_BG_X_pos_P2).w
 	rts
 ; ===========================================================================
 ;return_C38A:
@@ -17973,6 +18063,10 @@ SwScrl_CNZ2P_RowHeights_P2:
 ; ===========================================================================
 ; loc_D27C:
 SwScrl_CPZ:
+	; 16GA: CPZ in 2P must not run the 1P line scroll or BG tile streamer.
+	; Plane B is shared in 2P and both cameras need separate parallax.
+	tst.w	(Two_player_mode).w
+	bne.w	SwScrl_CPZ_2P_16GA
 	; Update scroll flags, to dynamically load more of the background as
 	; the player moves around.
 	move.w	(Camera_X_pos_diff).w,d4
@@ -18131,6 +18225,132 @@ SwScrl_CPZ:
 	addq.b	#1,d4	; Next block.
 	dbf	d1,.doFullLineBlock
 	rts
+; ===========================================================================
+; 16GA - Chemical Plant split-screen scroll correction.
+; Implements the logic of Sonic Retro's CPZ VS tutorial step 4.
+; For 2P the full background is loaded by DrawInitialBG. Do not request
+; dynamic Plane B tile updates via SetHorizVertiScrollFlagsBG, since both
+; players use the same Plane B nametable at $8000 in interlace mode.
+SwScrl_CPZ_2P_16GA:
+	; Animate the CPZ line-block ripple every eight frames.
+	move.b	(Vint_runcount+3).w,d1
+	andi.w	#7,d1
+	bne.s	.noRippleTick16GA
+	subq.w	#1,(TempArray_LayerDef).w
+.noRippleTick16GA:
+	; P1 BG1 horizontal parallax = camera delta / 8 (16.16 fixed).
+	move.w	(Camera_X_pos_diff).w,d4
+	ext.l	d4
+	asl.l	#5,d4
+	add.l	d4,(Camera_BG_X_pos).w
+	; P1 BG2 parallax = camera delta / 2.
+	move.w	(Camera_X_pos_diff).w,d4
+	ext.l	d4
+	asl.l	#7,d4
+	add.l	d4,(Camera_BG2_X_pos).w
+	; P1 BG vertical = foreground Y / 4.
+	move.w	(Camera_Y_pos).w,d4
+	lsr.w	#2,d4
+	move.w	d4,(Camera_BG_Y_pos).w
+	move.w	d4,(Camera_BG2_Y_pos).w
+	move.w	d4,(Vscroll_Factor_BG).w
+	; P1 2P-interlace vertical scroll needs even pixel values.
+	andi.l	#$FFFEFFFE,(Vscroll_Factor).w
+	; P1 H-scroll values (112 lines).
+	lea	(Horiz_Scroll_Buf).w,a1
+	move.w	(Camera_X_pos).w,d0
+	neg.w	d0
+	swap	d0
+	move.w	(Camera_BG_Y_pos).w,d1
+	; 16GC: one H-scroll longword covers TWO physical scanlines in 2P.
+	; Convert background camera Y from pixels to scroll-buffer entries.
+	lsr.w	#1,d1
+	move.w	#112-1,d2
+	move.w	(Camera_BG_X_pos).w,d3
+	neg.w	d3
+	move.w	(Camera_BG2_X_pos).w,d4
+	neg.w	d4
+	move.w	(TempArray_LayerDef).w,d5
+	andi.w	#$1F,d5
+	bsr.w	CPZ2P_FillScroll16GA
+
+	; P2 uses its own BG1/BG2 scrolling and camera Y position.
+	move.w	(Camera_X_pos_diff_P2).w,d4
+	ext.l	d4
+	asl.l	#5,d4
+	add.l	d4,(Camera_BG_X_pos_P2).w
+	move.w	(Camera_X_pos_diff_P2).w,d4
+	ext.l	d4
+	asl.l	#7,d4
+	add.l	d4,(Camera_BG2_X_pos_P2).w
+	move.w	(Camera_Y_pos_P2).w,d4
+	lsr.w	#2,d4
+	move.w	d4,(Camera_BG_Y_pos_P2).w
+	move.w	d4,(Camera_BG2_Y_pos_P2).w
+	move.w	d4,(Vscroll_Factor_P2_BG).w
+	subi.w	#screen_height,(Vscroll_Factor_P2_BG).w
+	move.w	(Camera_Y_pos_P2).w,(Vscroll_Factor_P2_FG).w
+	subi.w	#screen_height,(Vscroll_Factor_P2_FG).w
+	andi.l	#$FFFEFFFE,(Vscroll_Factor_P2).w
+
+	; Lower viewport overlaps the upper buffer by 4 rows (HTZ/CNZ 2P
+	; convention) to prevent a seam around the H-int separator.
+	lea	(Horiz_Scroll_Buf+(112-4)*4).w,a1
+	move.w	(Camera_X_pos_P2).w,d0
+	neg.w	d0
+	swap	d0
+	move.w	(Camera_BG_Y_pos_P2).w,d1
+	; 16GC: same two-scanline conversion for Tails independently.
+	lsr.w	#1,d1
+	move.w	#112+4-1,d2
+	move.w	(Camera_BG_X_pos_P2).w,d3
+	neg.w	d3
+	move.w	(Camera_BG2_X_pos_P2).w,d4
+	neg.w	d4
+	move.w	(TempArray_LayerDef).w,d5
+	andi.w	#$1F,d5
+	bsr.w	CPZ2P_FillScroll16GA
+	rts
+
+; Inputs: a1 H-scroll destination, d0 upper 16 bits = FG scroll,
+; d1 BG vertical coordinate, d2 last line index, d3 BG1 scroll,
+; d4 BG2 scroll, d5 ripple phase. Updates only these and d6/a2.
+; Rows 0..17: distant background; row 18: static in 2P since 16GB;
+; rows 19+: closer background. 16GC counts interlaced line pairs, not
+; individual pixels, so both background bands stay registered vertically.
+; The 512-pixel Plane B wraps after 256 interlaced line pairs.
+CPZ2P_FillScroll16GA:
+.nextLine16GA:
+	move.w	d1,d6
+	; 16GC: Plane B 2P is 512px high = 256 interlaced line pairs.
+	; A CPZ section is 16px high = 8 pairs. Wrap at 512px.
+	andi.w	#$FF,d6
+	lsr.w	#3,d6
+	cmpi.w	#18,d6
+	; 16GB: the 2P ripple line in the heat region causes visible distortion.
+	; Keep static BG1 horizontal scroll; 1P original ripple is unchanged.
+	beq.s	.bg1Line16GA
+	blo.s	.bg1Line16GA
+	move.w	d4,d0
+	bra.s	.storeLine16GA
+.bg1Line16GA:
+	move.w	d3,d0
+	bra.s	.storeLine16GA
+.rippleLine16GA:
+	move.w	d3,d0
+	move.w	d1,d6
+	add.w	d5,d6
+	andi.w	#$1F,d6
+	lea_	SwScrl_RippleData,a2
+	move.b	(a2,d6.w),d6
+	ext.w	d6
+	add.w	d6,d0
+.storeLine16GA:
+	move.l	d0,(a1)+
+	addq.w	#1,d1
+	dbf	d2,.nextLine16GA
+	rts
+
 ; ===========================================================================
 ; loc_D382:
 SwScrl_DEZ:
@@ -20696,6 +20916,10 @@ DrawInitialBG:
 	beq.w	+
 	cmpi.b	#mystic_cave_zone,(Current_Zone).w
 	beq.w	DrawInitialBG_LoadWholeBackground_512x512
+	; 16GA: CPZ also requires the complete 2P plane B (512x512 in
+	; interlace). Only drawing the 1P window leaves the lower area empty.
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	beq.w	DrawInitialBG_LoadWholeBackground_512x512
 +
 	moveq	#-block_height,d4
 +
@@ -20804,6 +21028,13 @@ loadZoneBlockMaps:
 	add.w	d1,d0
 	lea	(LevelArtPointers).l,a2
 	lea	(a2,d0.w),a2
+	; 16FX: preserve 1P and other zone pointers.
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.s	.cpzBlock1P16FX
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzBlock1P16FX
+	lea	(CPZ_2P_ArtPtrs16GB).l,a2
+.cpzBlock1P16FX:
 	move.l	a2,-(sp)
 	addq.w	#4,a2
 	move.l	(a2)+,d0
@@ -20861,6 +21092,13 @@ loadZoneBlockMaps:
 	moveq	#0,d0
 	move.b	(a2),d0	; PLC2 ID
 	beq.s	+
+	; 16GF: CPZ2P secondary objects were loaded before the title card.
+	; Queueing them here would overwrite the newly drawn 2P PNTs.
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.s	.cpzSecondaryNormal16GF
+	tst.w	(Two_player_mode).w
+	bne.s	+
+.cpzSecondaryNormal16GF:
 	jsrto	JmpTo_LoadPLC
 +
 	addq.w	#4,a2
@@ -20880,6 +21118,18 @@ loadLevelLayout:
 	lea	(Off_Level).l,a0
 	move.w	(a0,d0.w),d0
 	lea	(a0,d0.l),a0
+	; 16FW: layout separado no SonLVL somente para CPZ 2P.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalLayout16FW
+	cmpi.w	#chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkAct2_16FW
+	lea	(Level_CPZ1_2P_16FW).l,a0
+	bra.s	.normalLayout16FW
+.checkAct2_16FW:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalLayout16FW
+	lea	(Level_CPZ2_2P_16FW).l,a0
+.normalLayout16FW:
 	lea	(Level_Layout).w,a1
 	jsrto	JmpTo_KosDec
 	; HTZ2 16FE (2P): o abismo inferior usa a propria caverna do
@@ -23866,11 +24116,16 @@ LevEvents_CNZ2_Routine5_16CG:
 ; ===========================================================================
 ; loc_F378:
 LevEvents_CPZ:
+	; 16FW: impedir camera/boss CPZ2 1P de capturar apenas Sonic no 2P.
+	tst.w	(Two_player_mode).w
+	bne.s	.experimental2P_16FW
 	tst.b	(Current_Act).w
 	bne.s	LevEvents_CPZ2
 	rts
 ; ===========================================================================
 ; loc_F380:
+.experimental2P_16FW:
+	rts
 LevEvents_CPZ2:
 	moveq	#0,d0
 	move.b	(Dynamic_Resize_Routine).w,d0
@@ -26573,6 +26828,11 @@ Obj2D_Init:
 	bne.s	+
 	move.w	#make_art_tile(ArtTile_ArtNem_ConstructionStripes_2,1,0),art_tile(a0)
 	move.b	#8,width_pixels(a0)
+	; 16GL Step 8: one-way barrier CPZ tile adjusted for interlace 2P.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzBarrier1P16GL
+	move.w	#make_art_tile($398,1,0),art_tile(a0)
+.cpzBarrier1P16GL:
     if fixBugs
 	; This is sort of a hack. Chemical Plant and Death Egg use the wrong subtype,
 	; so a more proper fix would be to replace all instances with subtype 3.
@@ -30024,6 +30284,8 @@ Obj34_LoadStandardWaterAndAnimalArt:
 	move.b	(Current_Zone).w,d0
 	move.b	Animal_PLCTable(pc,d0.w),d0 ; load the animal graphics for the current zone
 	jsrto	JmpTo3_LoadPLC
+	; 16GO: Normal StdWtr and Animal PLCs load unmodified. Spiny/Grabber
+	; already live in the CPZ 2P atlas; no post-title enemy reload.
 +
 	bra.w	DeleteObject		; delete the title card object
 ; ===========================================================================
@@ -30124,10 +30386,20 @@ Obj39_Wait:
 ; ===========================================================================
 ; loc_14014:
 Obj39_Dismiss:
+	; 16GP: flag 2 identifica timeout que esgotou uma das vidas.
+	; Nessa situacao e GAME OVER/CONTINUE, nunca reiniciar o ato.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.originalDismiss16GP
+	cmpi.b	#2,(Time_Over_flag).w
+	beq.s	.coopGameOverDismiss16GP
+	cmpi.b	#2,(Time_Over_flag_2P).w
+	beq.s	.coopGameOverDismiss16GP
+.originalDismiss16GP:
 	tst.b	(Time_Over_flag).w
 	bne.s	Obj39_TimeOver
 	tst.b	(Time_Over_flag_2P).w
 	bne.s	Obj39_TimeOver
+.coopGameOverDismiss16GP:
 	move.b	#GameModeID_ContinueScreen,(Game_Mode).w ; => ContinueScreen
 	tst.b	(Continue_count).w
 	bne.s	Obj39_Check2PMode
@@ -30137,19 +30409,24 @@ Obj39_Dismiss:
 ; loc_14034:
 Obj39_TimeOver:
 	clr.l	(Saved_Timer).w
+	; 16GP: ao recomecar boss cooperativo, descartar camera unica
+	; e atalhos, sem mexer no video durante a animacao da morte.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.normalRestart16GP
+	tst.b	($FFFFFF7E).w
+	bne.s	.normalRestart16GP
+	move.w	#1,(Two_player_mode).w
+	clr.b	($FFFFFF60).w
+	clr.b	($FFFFFF61).w
+	clr.b	($FFFFFF6E).w
+.normalRestart16GP:
 	move.w	#1,(Level_Inactive_flag).w
 ; loc_1403E:
 Obj39_Check2PMode:
-	; TESTE 16BT: Game Over cooperativo conserva a tela original de
-	; CONTINUE (ou Sega Screen sem saldo). Nao passar pelo RESULT VS.
-	; O caminho de TIME OVER existente permanece igual.
+	; 16GP: 2P cooperativo nunca utiliza Results VS para TIME OVER
+	; nem para GAME OVER; manter Level restart ou Continue/SegaScreen.
 	tst.w	(Two_player_mode_copy).w
-	beq.s	.normal2PCheck16BT
-	tst.b	(Time_Over_flag).w
-	bne.s	.normal2PCheck16BT
-	tst.b	(Time_Over_flag_2P).w
-	bne.s	.normal2PCheck16BT
-	rts
+	bne.w	Obj39_Display
 .normal2PCheck16BT:
 	tst.w	(Two_player_mode).w
 	beq.s	Obj39_Display
@@ -34866,6 +35143,16 @@ SelectRings2P_SonLVL:
 	lea	(Rings_HTZ2_2P).l,a1
 	rts
 .nextHTZ2:
+	; 16FW Chemical Plant original 1P files are NEVER selected in 2P.
+	cmpi.w	#chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkCPZ2_16FW
+	lea	(Rings_CPZ1_2P_16FW).l,a1
+	rts
+.checkCPZ2_16FW:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	lea	(Rings_CPZ2_2P_16FW).l,a1
+	rts
 .done:
 	rts
 
@@ -35639,6 +35926,16 @@ SelectObjects2P_SonLVL:
 	lea	(Objects_HTZ2_2P).l,a0
 	rts
 .nextHTZ2:
+	; 16FW: objetos CPZ 2P em arquivos independentes no SonLVL.
+	cmpi.w	#chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkCPZ2_16FW
+	lea	(Objects_CPZ1_2P_16FW).l,a0
+	rts
+.checkCPZ2_16FW:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	lea	(Objects_CPZ2_2P_16FW).l,a0
+	rts
 .done:
 	rts
 
@@ -41504,6 +41801,17 @@ CheckGameOver:
 	addi.w	#$100,d0
 	cmp.w	y_pos(a0),d0
 	bge.w	return_1B31A
+	; 16GP: vida ja debitada no estouro do tempo; exibir texto uma vez.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.normalDeath16GP
+	tst.b	(Time_Over_flag).w
+	beq.s	.checkCoopTailsTimeout16GP
+	jmp	(CoopTimeOverDeath16GP).l
+.checkCoopTailsTimeout16GP:
+	tst.b	(Time_Over_flag_2P).w
+	beq.s	.normalDeath16GP
+	jmp	(CoopTimeOverDeath16GP).l
+.normalDeath16GP:
 	move.b	#8,routine(a0)	; => Obj01_Gone
 	move.w	#60,restart_countdown(a0)
 	addq.b	#1,(Update_HUD_lives).w	; update lives counter
@@ -44520,6 +44828,17 @@ Obj02_CheckGameOver:
 	addi.w	#$100,d0
 	cmp.w	y_pos(a0),d0
 	bge.w	return_1CD8E
+	; 16GP: timeout cooperativo ja retirou vidas dos ativos.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.normalDeath16GP
+	tst.b	(Time_Over_flag).w
+	beq.s	.checkCoopTailsTimeout16GP
+	jmp	(CoopTimeOverDeath16GP).l
+.checkCoopTailsTimeout16GP:
+	tst.b	(Time_Over_flag_2P).w
+	beq.s	.normalDeath16GP
+	jmp	(CoopTimeOverDeath16GP).l
+.normalDeath16GP:
 	move.b	#2,routine(a0)
 	tst.w	(Two_player_mode).w
 	bne.s	Obj02_CheckGameOver_2Pmode
@@ -49488,8 +49807,19 @@ obj0B_delay = objoff_36
 ; loc_200B0:
 Obj0B_Init:
 	addq.b	#2,routine(a0)
+	; 16GI: dedicated mapping for CPZ 2P; keep 1P and all timing/physics.
+	tst.w	(Two_player_mode).w
+	beq.s	.obj0B_1P16GI
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.s	.obj0B_1P16GI
+	move.l	#Map_Obj0B_2P16GJ,mappings(a0)
+	; 16GJ: absolute 8x16 sprite indices, preserve palette and priority.
+	move.w	#make_art_tile(0,3,1),art_tile(a0)
+	bra.s	.obj0B_MapDone16GI
+.obj0B_1P16GI:
 	move.l	#Obj0B_MapUnc_201A0,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_CPZAnimatedBits,3,1),art_tile(a0)
+.obj0B_MapDone16GI:
 	jsrto	JmpTo8_Adjust2PArtPointer
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
@@ -49570,6 +49900,8 @@ byte_20198:
 ; sprite mappings
 ; -------------------------------------------------------------------------------
 Obj0B_MapUnc_201A0:	include "mappings/sprite/obj0B.asm"
+; Chemical Plant split-screen mapping (all 5 animation frames, 16GI).
+Map_Obj0B_2P16GI_Data:	include "mappings/sprite/obj0B_2P_16GJ.asm"
 ; ===========================================================================
 
 	jmpTos JmpTo3_MarkObjGone,JmpTo8_Adjust2PArtPointer
@@ -51440,7 +51772,7 @@ Obj16:
 Obj16_Index:	offsetTable
 		offsetTableEntry.w Obj16_Init	; 0
 		offsetTableEntry.w Obj16_Main	; 2
-		offsetTableEntry.w Obj16_Vines_HTZ1_2P_16GM	; 4 - ponto final da tirolesa no 2P Act 1
+		offsetTableEntry.w Obj16_Vines_HTZ1_2P_16GN	; 4 - ponto final da tirolesa no 2P Act 1
 ; ===========================================================================
 ; loc_21DBE:
 Obj16_Init:
@@ -51471,11 +51803,11 @@ Obj16_Main:
 	jsrto	JmpTo3_PlatformObject
 	; HTZ 16EZ: tirolesa persistente em ambos atos 2P, sem tocar no 1P.
 	tst.w	(Two_player_mode).w
-	beq.s	.normalDespawn16GM
+	beq.s	.normalDespawn16GN
 	cmpi.b	#hill_top_zone,(Current_Zone).w
-	bne.s	.normalDespawn16GM
+	bne.s	.normalDespawn16GN
 	jmp	(MarkObjGone_P1).l
-.normalDespawn16GM:
+.normalDespawn16GN:
 	jmpto	JmpTo5_MarkObjGone
 ; ===========================================================================
 ; loc_21E2C:
@@ -51516,22 +51848,22 @@ Obj16_Slide:
 +
 	jsrto	JmpTo4_ObjectMove
 	subq.w	#1,objoff_34(a0)
-	bne.w	.done16GM
+	bne.w	.done16GN
 	addq.b	#2,routine_secondary(a0)
 	move.b	#2,mapping_frame(a0)
 	move.w	#0,x_vel(a0)
 	move.w	#0,y_vel(a0)
 	jsrto	JmpTo4_AllocateObjectAfterCurrent
-	bne.w	.done16GM
+	bne.w	.done16GN
 	move.w	x_pos(a0),x_pos(a1)
 	move.w	y_pos(a0),y_pos(a1)
 	move.b	render_flags(a0),render_flags(a1)
 	; HTZ 16EZ: poste final independente para ambos atos 2P.
 	; Nao mexer na rotina original 1P nem nos bancos de VRAM.
 	tst.w	(Two_player_mode).w
-	beq.s	.originalPost16GM
+	beq.s	.originalPost16GN
 	cmpi.b	#hill_top_zone,(Current_Zone).w
-	bne.s	.originalPost16GM
+	bne.s	.originalPost16GN
 	_move.b	#ObjID_HTZLift,id(a1)
 	move.b	#4,routine(a1)
 	move.l	#Obj16_MapUnc_21F14,mappings(a1)
@@ -51542,16 +51874,16 @@ Obj16_Slide:
 	move.b	#$28,y_radius(a1)
 	move.b	#1,mapping_frame(a1)
 	move.b	#1,priority(a1)
-	bra.s	.done16GM
-.originalPost16GM:
+	bra.s	.done16GN
+.originalPost16GN:
 	_move.b	#ObjID_Scenery,id(a1) ; comportamento original 1P
 	move.b	#6,subtype(a1)
-.done16GM:
+.done16GN:
 	rts
 ; ---------------------------------------------------------------------------
 ; Objeto visual final da tirolesa; nao interfere na logica de movimento.
 ; Descarrega somente quando ambas as cameras estiverem longe no 2P.
-Obj16_Vines_HTZ1_2P_16GM:
+Obj16_Vines_HTZ1_2P_16GN:
 	jmp	(MarkObjGone_P1).l
 ; ===========================================================================
 ; loc_21EC2:
@@ -51664,11 +51996,15 @@ Obj19_Main:
 	move.w	#$11,d3
 	move.w	(sp)+,d4
 	jsrto	JmpTo4_PlatformObject
+	; 16FY: tutorial CPZ step 9 - do not delete platform via P1-only camera in 2P.
+	tst.w	(Two_player_mode).w
+	bne.s	.displaySprite16FY
 	move.w	objoff_30(a0),d0
 	andi.w	#$FF80,d0
 	sub.w	(Camera_X_pos_coarse).w,d0
 	cmpi.w	#$280,d0
 	bhi.w	JmpTo20_DeleteObject
+.displaySprite16FY:
 	jmpto	JmpTo11_DisplaySprite
 
     if removeJmpTos
@@ -52188,6 +52524,12 @@ Obj1E_Modes:	offsetTable
 loc_225FC:
 	tst.w	(Debug_placement_mode).w
 	bne.w	return_22718
+	; 16GL Step 9: do not recapture a dying player in a spin tube.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzTubeContinue16GL
+	cmpi.b	#$18,anim(a1)
+	beq.w	return_22718
+.cpzTubeContinue16GL:
 	move.w	objoff_2A(a0),d2
 	move.w	x_pos(a1),d0
 	sub.w	x_pos(a0),d0
@@ -53060,6 +53402,11 @@ Obj32_SupportingSomeone:
 	lea	(Sidekick).w,a1 ; a1=character
 	move.b	breakableblock_sidekick_anim(a0),d0
 	bsr.s	Obj32_SetCharacterOffBlock
+	; 16GP: em impacto simultaneo, Sonic tem prioridade caso esteja girando.
+	cmpi.b	#AniIDSonAni_Roll,breakableblock_mainchar_anim(a0)
+	bne.s	.ownerReady16GP
+	lea	(MainCharacter).w,a1
+.ownerReady16GP:
 	bra.w	Obj32_Destroy
 ; ===========================================================================
 ; loc_235EA:
@@ -53115,6 +53462,19 @@ Obj32_Destroy:
 	move.w	objoff_38(a0),(Chain_Bonus_counter).w
 	andi.b	#~standing_mask,status(a0)
 	movea.l	objoff_3C(a0),a4
+	; 16GP: a1 aponta o personagem que destruiu a rocha.
+	; O fragmentador e o alocador reutilizam a1. Conservamos a autoria
+	; em a3 somente ao pontuar, restaurando o valor anterior do chamador.
+	tst.w	(Two_player_mode).w
+	beq.s	.rockOriginal16GP
+	move.l	a3,-(sp)
+	move.l	a1,-(sp)
+	jsrto	JmpTo_BreakObjectToPieces
+	movea.l	(sp)+,a3
+	bsr.w	SmashableObject_LoadPoints
+	movea.l	(sp)+,a3
+	bra.s	Obj32_Fragment
+.rockOriginal16GP:
 	jsrto	JmpTo_BreakObjectToPieces
 	bsr.w	SmashableObject_LoadPoints
 ; loc_2366A:
@@ -53169,7 +53529,22 @@ SmashableObject_LoadPoints:
 	move.w	#1000,d0
 	moveq	#$A,d2
 +
+	; 16GP: distribuir ao responsavel pela quebra (somente 2P).
+	; a3 contem endereco do jogador, nao do objeto de pontos (a1).
+	tst.w	(Two_player_mode).w
+	beq.s	.rockSonic16GP
+	cmpa.w	#Sidekick,a3
+	bne.s	.rockSonic16GP
+	; AddPoints2 pode usar d2: salvar o mapping para o popup.
+	move.w	d2,-(sp)
+	jsr	(AddPoints2).l
+	move.w	(sp)+,d2
+	bra.s	.rockPopup16GP
+.rockSonic16GP:
+	move.w	d2,-(sp)
 	jsr	(AddPoints).l
+	move.w	(sp)+,d2
+.rockPopup16GP:
 	lsr.w	#1,d2
 	move.b	d2,mapping_frame(a1)
 +
@@ -56069,7 +56444,16 @@ loc_2647A:
 loc_26480:
 	lea	(byte_26550).l,a3
 	move.b	(a3,d0.w),d0
+	; 16FY: tutorial CPZ post #17 - 2P spring compensates for unavailable water.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalStrength16FY
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.s	.normalStrength16FY
+	move.w	#-$5A0,y_vel(a1)
+	bra.s	.applyStrength16FY
+.normalStrength16FY:
 	move.w	#-$400,y_vel(a1)
+.applyStrength16FY:
 	sub.b	d0,y_vel(a1)
 	bset	#status.player.x_flip,status(a1)
 	btst	#status.npc.x_flip,status(a0)
@@ -58142,6 +58526,14 @@ Obj6B_Main:
 
 .offScreen:
 	move.w	obj6B_x_origin(a0),d0
+	; 16GL Step 6: CPZ 2P moving blocks use both cameras for unloading.
+	; Otherwise keep original MarkObjGone2 for 1P and all other zones.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzOtherZone16GL
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	bne.s	.cpzOtherZone16GL
+	jmp	(MarkObjGone_P2).l
+.cpzOtherZone16GL:
 	jmpto	JmpTo4_MarkObjGone2
 ; ===========================================================================
 ; off_27E4E:
@@ -77278,6 +77670,13 @@ SubObjData_Index: offsetTable
 	offsetTableEntry.w ObjC8_SubObjData	; $AC
 	; Passo 7 - novo subtipo para Spiker no 2P, indice $AE.
 	offsetTableEntry.w Obj92_SubObjData2P_16GY	; $AE
+	; 16GL CPZ step 8: exclusive subobject data. Do NOT reuse $AE.
+	offsetTableEntry.w CPZ16GL_SpinyRootData    ; $B0
+	offsetTableEntry.w CPZ16GL_SpinyShotData    ; $B2
+	offsetTableEntry.w CPZ16GL_GrabberRootData  ; $B4
+	offsetTableEntry.w CPZ16GL_GrabberLegsData  ; $B6
+	offsetTableEntry.w CPZ16GL_GrabberBoxData   ; $B8
+	offsetTableEntry.w CPZ16GL_GrabberStringData; $BA
 ; ===========================================================================
 ; ---------------------------------------------------------------------------
 ; Get Orientation To Player
@@ -77917,14 +78316,15 @@ loc_36BA6:
 	movea.w	objoff_2C(a0),a1 ; a1=object
 	tst.b	objoff_2B(a1)
 	bne.s	+
-	jmpto	JmpTo39_MarkObjGone
+	; 16GL: absolute tail branch prevents out-of-range JmpTo thunk.
+	jmp	(MarkObjGone).l
 ; ===========================================================================
 +
 	addq.b	#2,routine(a0)
 	move.w	objoff_2E(a0),d0
 	move.b	Obj8F_Directions(pc,d0.w),x_vel(a0)
 	move.b	Obj8F_Directions+1(pc,d0.w),y_vel(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(MarkObjGone).l
 ; ===========================================================================
 ; byte_36BCC:
 Obj8F_Directions:
@@ -77957,7 +78357,7 @@ Obj90_Init:
 	move.b	Obj90_Directions+1(pc,d0.w),y_vel(a0)
 	lsr.w	#1,d0
 	move.b	Obj90_Frames(pc,d0.w),mapping_frame(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(MarkObjGone).l
 ; ===========================================================================
 ; byte_36C0C:
 Obj90_Frames:
@@ -77981,16 +78381,18 @@ Obj90_Directions:
 Obj8F_Move:
 Obj90_Move:
 	_btst	#render_flags.on_screen,render_flags(a0)
-	_beq.w	JmpTo65_DeleteObject
-	jsrto	JmpTo8_ObjectMoveAndFall
-	jmpto	JmpTo39_MarkObjGone
+	_bne.s	.cpzObj90Onscreen16GL
+	jmp	(DeleteObject).l
+.cpzObj90Onscreen16GL:
+	jsr	(ObjectMoveAndFall).l
+	jmp	(MarkObjGone).l
 ; ===========================================================================
 
 loc_36C2C:
 	moveq	#0,d1
 
 	moveq	#4,d6
--	jsrto	JmpTo19_AllocateObject
+-	jsr	(AllocateObject).l
 	bne.s	+	; rts
 	bsr.w	loc_36C40
 	dbf	d6,-
@@ -78013,7 +78415,7 @@ loc_36C64:
 	moveq	#0,d1
 
 	moveq	#3,d6
--	jsrto	JmpTo19_AllocateObject
+-	jsr	(AllocateObject).l
 	bne.s	+	; rts
 	bsr.w	loc_36C78
 	dbf	d6,-
@@ -78188,20 +78590,20 @@ Obj91_Main:
 	bchg	#render_flags.x_flip,render_flags(a0)
 	neg.w	x_vel(a0)		; ...and reverse movement
 +
-	jsrto	JmpTo26_ObjectMove
+	jsr	(ObjectMove).l	; 16GL: former far JmpTo thunk
 	bsr.w	Obj_GetOrientationToPlayer
 	move.w	d2,d4
 	move.w	d3,d5
 	bsr.w	Obj91_TestCharacterPos	; are Sonic or Tails close enough to attack?
 	bne.s	Obj91_PrepareCharge	; if yes, prepare to charge at them
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(MarkObjGone).l	; 16GL: former far JmpTo thunk
 ; ===========================================================================
 ; loc_36E20
 Obj91_PrepareCharge:
 	addq.b	#2,routine(a0)	; => Obj91_Waiting
 	move.b	#$10,Obj91_move_timer(a0)	; time to wait before charging at the player
 	clr.w	x_vel(a0)		; stop movement
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(MarkObjGone).l	; 16GL: former far JmpTo thunk
 ; ===========================================================================
 ; loc_36E32:
 Obj91_Waiting:
@@ -78234,17 +78636,17 @@ Obj91_VerticalSpeeds:
 ; ===========================================================================
 ; loc_36E66:
 Obj91_Charge:
-	jsrto	JmpTo26_ObjectMove
+	jsr	(ObjectMove).l	; 16GL: former far JmpTo thunk
 ; loc_36E6A:
 Obj91_Animate:
 	lea	(Ani_obj91).l,a1
-	jsrto	JmpTo25_AnimateSprite
-	jmpto	JmpTo39_MarkObjGone
+	jsr	(AnimateSprite).l	; 16GL: former far JmpTo thunk
+	jmp	(MarkObjGone).l	; 16GL: former far JmpTo thunk
 ; ===========================================================================
 ; loc_36E78:
 Obj91_MakeBubble:
 	move.w	#$50,Obj91_bubble_timer(a0)	; reset timer
-	jsrto	JmpTo19_AllocateObject
+	jsr	(AllocateObject).l	; 16GL: former far JmpTo thunk
 	bne.s	return_36EB0
 	_move.b	#ObjID_SmallBubbles,id(a1) ; load obj
 	move.b	#6,subtype(a1) ; <== Obj90_SubObjData2
@@ -78355,7 +78757,7 @@ loc_36F3C:
 	bmi.s	loc_36F5A
 
 loc_36F48:
-	jsrto	JmpTo26_ObjectMove
+	jsr	(ObjectMove).l	; 16GL: former far JmpTo thunk
 	lea	(Ani_obj92).l,a1
 	jsrto	JmpTo25_AnimateSprite
 	jmpto	JmpTo39_MarkObjGone
@@ -80953,6 +81355,11 @@ ObjA5_Index:	offsetTable
 ; ===========================================================================
 ; loc_38AFE:
 ObjA5_Init:
+	; 16GL: choose 8x16 mapping in CPZ 2P only.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpz1P16GL
+	move.b	#$B0,subtype(a0)
+.cpz1P16GL:
 	bsr.w	LoadSubObject
 	move.w	#-$40,x_vel(a0)
 	move.w	#$80,objoff_2A(a0)
@@ -81025,6 +81432,11 @@ ObjA6_Index:	offsetTable
 ; ===========================================================================
 ; loc_38B9A:
 ObjA6_Init:
+	; 16GL: choose 8x16 mapping in CPZ 2P only.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpz1P16GL
+	move.b	#$B0,subtype(a0)
+.cpz1P16GL:
 	bsr.w	LoadSubObject
 	move.w	#-$40,y_vel(a0)
 	move.w	#$80,objoff_2A(a0)
@@ -81081,15 +81493,37 @@ loc_38C14:
 
 loc_38C22:
 	jsrto	JmpTo25_AllocateObjectAfterCurrent
-	bne.s	++	; rts
+	bne.w	++	; rts
 	_move.b	#ObjID_Projectile,id(a1) ; load obj98
 	move.b	#6,mapping_frame(a1)
-	move.b	#$34,subtype(a1) ; <== ObjA6_SubObjData
+	move.b	#$34,subtype(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.cpz1PProjectile16GL
+	move.b	#$B2,subtype(a1)
+.cpz1PProjectile16GL: ; <== ObjA6_SubObjData
 	move.w	x_pos(a0),x_pos(a1)
 	move.w	y_pos(a0),y_pos(a1)
 	move.w	#-$300,y_vel(a1)
 	move.w	#$100,d1
 	lea	(MainCharacter).w,a2 ; a2=character
+	; 16GL Step 9: target closest player in coop; 1P path unchanged.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzSpinyTargetSelected16GL
+	move.w	x_pos(a0),d0
+	sub.w	x_pos(a2),d0
+	bpl.s	.cpzSpinySonicAbs16GL
+	neg.w	d0
+.cpzSpinySonicAbs16GL:
+	move.w	x_pos(a0),d2
+	sub.w	(Sidekick+x_pos).w,d2
+	move.w	d2,d3
+	bpl.s	.cpzSpinyTailsAbs16GL
+	neg.w	d3
+.cpzSpinyTailsAbs16GL:
+	cmp.w	d3,d0
+	bls.s	.cpzSpinyTargetSelected16GL
+	lea	(Sidekick).w,a2
+.cpzSpinyTargetSelected16GL:
 	move.w	x_pos(a0),d0
 	cmp.w	x_pos(a2),d0
 	blo.s	+
@@ -81108,6 +81542,10 @@ loc_38C6E:
 	_move.b	#ObjID_Projectile,id(a1) ; load obj98
 	move.b	#6,mapping_frame(a1)
 	move.b	#$34,subtype(a1) ; <== ObjA6_SubObjData
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzWall1P16GL
+	move.b	#$B2,subtype(a1)
+.cpzWall1P16GL:
 	move.w	x_pos(a0),x_pos(a1)
 	move.w	y_pos(a0),y_pos(a1)
 	move.w	#$300,d1
@@ -81124,6 +81562,10 @@ loc_38C6E:
 ; off_38CAE:
 ObjA5_SubObjData:
 	subObjData ObjA5_ObjA6_Obj98_MapUnc_38CCA,make_art_tile(ArtTile_ArtNem_Spiny,1,0),1<<render_flags.level_fg,4,8,$B
+CPZ16GL_SpinyRootData:
+	subObjData Map_CPZ_Spiny2P16GL,make_art_tile(0,1,0),1<<render_flags.level_fg,4,8,$B
+CPZ16GL_SpinyShotData:
+	subObjData Map_CPZ_Spiny2P16GL,make_art_tile(0,1,0),1<<render_flags.on_screen|1<<render_flags.level_fg,5,4,$98
 ; animation scripts
 ; off_38CB8
 Ani_objA5:	offsetTable
@@ -81144,6 +81586,8 @@ Ani_SpinyShot:	offsetTable
 ; sprite mappings
 ; ------------------------------------------------------------------------------
 ObjA5_ObjA6_Obj98_MapUnc_38CCA:	include "mappings/sprite/objA6.asm"
+; 16GL separate 8x16 interlace mappings; original mapping remains for 1P.
+CPZ16GL_SpinyMapInclude:	include "mappings/sprite/CPZ_Spiny_2P_16GO.asm"
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object A7 - Grabber (spider badnik) from CPZ
@@ -81162,6 +81606,11 @@ ObjA7_Index:	offsetTable
 ; ===========================================================================
 ; loc_38DCC:
 ObjA7_Init:
+	; 16GL Step 8: Grabber 2P custom 8x16 art/mappings only.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzGrabber1P16GL
+	move.b	#$B4,subtype(a0)
+.cpzGrabber1P16GL:
 	bsr.w	LoadSubObject
 	move.w	#-$40,d0
 	btst	#render_flags.x_flip,render_flags(a0)
@@ -81344,6 +81793,11 @@ ObjA8_Index:	offsetTable
 ; ===========================================================================
 ; loc_38F7C:
 ObjA8_Init:
+	; 16GL Step 8: Grabber 2P custom 8x16 art/mappings only.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzGrabber1P16GL
+	move.b	#$B6,subtype(a0)
+.cpzGrabber1P16GL:
 	bsr.w	LoadSubObject
 	move.b	#3,mapping_frame(a0)
 	rts
@@ -81429,6 +81883,11 @@ ObjA9_Index:	offsetTable
 ; ===========================================================================
 ; loc_39044:
 ObjA9_Init:
+	; 16GL Step 8: Grabber 2P custom 8x16 art/mappings only.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzGrabber1P16GL
+	move.b	#$B8,subtype(a0)
+.cpzGrabber1P16GL:
 	bsr.w	LoadSubObject
 	move.b	#2,mapping_frame(a0)
 	subi.w	#$C,y_pos(a0)
@@ -81458,6 +81917,11 @@ ObjAA_Index:	offsetTable
 ; ===========================================================================
 ; loc_39078:
 ObjAA_Init:
+	; 16GL Step 8: Grabber 2P custom 8x16 art/mappings only.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzGrabber1P16GL
+	move.b	#$BA,subtype(a0)
+.cpzGrabber1P16GL:
 	bsr.w	LoadSubObject
 	subq.w	#8,y_pos(a0)
 	rts
@@ -81642,6 +82106,14 @@ ObjA8_SubObjData:
 ; off_3920A:
 ObjA8_SubObjData2:
 	subObjData ObjAA_MapUnc_39228,make_art_tile(ArtTile_ArtNem_Grabber,1,1),1<<render_flags.level_fg,5,4,0
+CPZ16GL_GrabberRootData:
+	subObjData Map_CPZ_Grabber2P16GL,make_art_tile(0,1,1),1<<render_flags.level_fg,4,$10,$B
+CPZ16GL_GrabberLegsData:
+	subObjData Map_CPZ_Grabber2P16GL,make_art_tile(0,1,1),1<<render_flags.level_fg,1,$10,$D7
+CPZ16GL_GrabberBoxData:
+	subObjData Map_CPZ_Grabber2P16GL,make_art_tile(0,1,1),1<<render_flags.level_fg,4,4,0
+CPZ16GL_GrabberStringData:
+	subObjData Map_CPZ_GrabberString2P16GL,make_art_tile(0,1,1),1<<render_flags.level_fg,5,4,0
 ; animation script
 ; off_39214:
 Ani_objA7:	offsetTable
@@ -81759,6 +82231,8 @@ word_39350:	spriteHeader
 	spritePiece	-4, $50, 1, 4, $B, 0, 0, 0, 0
 	spritePiece	-4, $70, 1, 4, $B, 0, 0, 0, 0
 word_39350_End
+	; 16GL: Grabber root/children+string use separate 8x16 maps in 2P.
+CPZ16GL_GrabberMapInclude:	include "mappings/sprite/CPZ_Grabber_2P_16GO.asm"
 
 	even
 
@@ -90824,6 +91298,13 @@ loc_3FCA4:
 ; ===========================================================================
 ;loc_3FCC4:
 AniArt_Load:
+	; 16GB: CPZ 2P heat tiles are statically part of CPZ2P art.
+	; Keep all other level animations including original CPZ 1P.
+	tst.w	(Two_player_mode).w
+	beq.s	.animNormal16GB
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	beq.s	.animSkip16GB
+.animNormal16GB:
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
 	add.w	d0,d0
@@ -90832,6 +91313,8 @@ AniArt_Load:
 	lea	PLC_DYNANM(pc,d1.w),a2
 	move.w	PLC_DYNANM(pc,d0.w),d0
 	jmp	PLC_DYNANM(pc,d0.w)
+.animSkip16GB:
+	rts
 ; ===========================================================================
 	rts
 ; ===========================================================================
@@ -91585,6 +92068,13 @@ Animated_Null:
 ; ===========================================================================
 ; loc_402D4:
 LoadAnimatedBlocks:
+	; 16GB: Do not overwrite the animated placeholder block $2FF in CPZ 2P.
+	; Chunk entries now point to new static block $2BB instead.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalBlocks16GB
+	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	beq.w	SkipAnimatedCPZ16GB
+.normalBlocks16GB:
 	cmpi.b	#hill_top_zone,(Current_Zone).w
 	bne.s	+
 	; 16GV - Reenable the original cliff-pattern preparation for HTZ1 2P.
@@ -91625,6 +92115,10 @@ LoadLevelBlocks:
 	rts
 ; ===========================================================================
 ; loc_40338:
+
+SkipAnimatedCPZ16GB:
+	rts
+
 LoadLevelBlocks_2P:
 	move.w	(a0)+,d0
     if fixBugs
@@ -93001,10 +93495,16 @@ CoopArenaHudUpdate15H:
 	tst.w	(Game_paused).w
 	bne.s	.skipTime15I
 	tst.b	(Update_HUD_timer).w
+	bne.s	.activeClock16GP
+	tst.b	(Update_HUD_timer_2P).w
 	beq.s	.skipTime15I
+.activeClock16GP:
 	lea	(Timer).w,a1
 	cmpi.l	#(9<<(8*2))|(59<<(8*1))|(59<<(8*0)),(a1)
-	beq.s	.skipTime15I
+	bne.s	.advanceClock16GP
+	; 16GP: arenas compartilhadas e Sky Chase nao devem congelar em 9:59.
+	jmp	(CoopTimeOver16GP).l
+.advanceClock16GP:
 	addq.b	#1,3(a1)
 	cmpi.b	#60,3(a1)
 	blo.s	.skipTime15I
@@ -93663,6 +94163,11 @@ TimeOver0:
 ; ===========================================================================
 ; loc_4102A:
 TimeOver:
+	; 16GP: interromper TODOS os jogadores ainda ativos na tentativa.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.original16GP
+	jmp	(CoopTimeOver16GP).l
+.original16GP:
 	clr.b	(Update_HUD_timer).w
 	lea	(MainCharacter).w,a0 ; a0=character
 	movea.l	a0,a2
@@ -93672,6 +94177,10 @@ TimeOver:
 	beq.s	+	; rts
 ; loc_41044:
 TimeOver2:
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.original16GP
+	jmp	(CoopTimeOver16GP).l
+.original16GP:
 	clr.b	(Update_HUD_timer_2P).w
 	lea	(Sidekick).w,a0 ; a0=character
 	movea.l	a0,a2
@@ -93681,6 +94190,111 @@ TimeOver2:
 	rts
 ; End of function TimeOver0
 
+
+; ---------------------------------------------------------------------------
+; 16GP - TIME OVER COOPERATIVO (modo 1P nunca chama esta rotina).
+; O tempo e compartilhado nas arenas, independente nos atos split-screen.
+; Cada Update_HUD_timer indica jogador que ainda nao cruzou a placa.
+; Debitar vidas exatamente uma vez; o objeto de morte NAO as debita de novo.
+; Flag TIME_OVER 1 = recomecar, 2 = GAME OVER de um dos jogadores.
+; ---------------------------------------------------------------------------
+CoopTimeOver16GP:
+	tst.w	(Two_player_mode_copy).w
+	beq.w	.done16GP
+	move.b	(Time_Over_flag).w,d0
+	or.b	(Time_Over_flag_2P).w,d0
+	bne.w	.done16GP
+	moveq	#0,d2
+	; Sonic: somente se nao concluiu o ato.
+	tst.b	(Update_HUD_timer).w
+	beq.s	.checkTails16GP
+	tst.b	(Life_count).w
+	beq.s	.sonicNoDebit16GP
+	subq.b	#1,(Life_count).w
+.sonicNoDebit16GP:
+	move.b	#1,(Update_HUD_lives).w
+	move.b	#1,(Time_Over_flag).w
+	ori.b	#1,d2
+	lea	(MainCharacter).w,a0
+	movea.l	a0,a2
+	jsr	(KillCharacter).l
+.checkTails16GP:
+	; Sky Chase usa um aviao em vez do personagem Tails no slot Sidekick.
+	; Ambos estao em jogo, mas apenas o Sonic recebe animacao de morte.
+	tst.b	($FFFFFF7E).w
+	beq.s	.checkTailsTimer16GP
+	ori.b	#2,d2
+	bra.s	.debitTails16GP
+.checkTailsTimer16GP:
+	tst.b	(Update_HUD_timer_2P).w
+	beq.s	.stopTimers16GP
+	ori.b	#2,d2
+.debitTails16GP:
+	tst.b	(Life_count_2P).w
+	beq.s	.tailsNoDebit16GP
+	subq.b	#1,(Life_count_2P).w
+.tailsNoDebit16GP:
+	move.b	#1,(Update_HUD_lives_2P).w
+	move.b	#1,(Time_Over_flag_2P).w
+	tst.b	($FFFFFF7E).w
+	bne.s	.stopTimers16GP
+	lea	(Sidekick).w,a0
+	movea.l	a0,a2
+	jsr	(KillCharacter).l
+.stopTimers16GP:
+	clr.b	(Update_HUD_timer).w
+	clr.b	(Update_HUD_timer_2P).w
+	clr.b	(Last_star_pole_hit).w
+	clr.b	(Last_star_pole_hit_2P).w
+	clr.b	(Saved_Last_star_pole_hit).w
+	clr.b	(Saved_Last_star_pole_hit_2P).w
+	clr.l	(Saved_Timer).w
+	clr.l	(Saved_Timer_2P).w
+	; Nao trocar o modo de video enquanto a animacao TIME OVER roda.
+	; A tela dividida volta somente ao iniciar a nova tentativa.
+	; Quando houver pelo menos uma vida zerada, trocar TIME OVER por
+	; GAME OVER (a apresentacao segue usando Obj39 e Continue original).
+	tst.b	(Life_count).w
+	beq.s	.teamGameOver16GP
+	tst.b	(Life_count_2P).w
+	bne.s	.done16GP
+.teamGameOver16GP:
+	move.b	#2,(Time_Over_flag).w
+	move.b	#2,(Time_Over_flag_2P).w
+.done16GP:
+	rts
+
+; 16GP: chamado quando o personagem morto atravessa o limite da camera.
+; O objeto de texto aparece uma unica vez e faz a transicao apos o atraso.
+CoopTimeOverDeath16GP:
+	move.b	#8,routine(a0)
+	clr.w	restart_countdown(a0)
+	tst.b	(TimeOver_TimeText+id).w
+	bne.s	.textReady16GP
+	tst.b	(GameOver_GameText+id).w
+	bne.s	.textReady16GP
+	cmpi.b	#2,(Time_Over_flag).w
+	beq.s	.gameOver16GP
+	cmpi.b	#2,(Time_Over_flag_2P).w
+	beq.s	.gameOver16GP
+	move.b	#ObjID_TimeOver,(TimeOver_TimeText+id).w
+	move.b	#ObjID_TimeOver,(TimeOver_OverText+id).w
+	move.b	#2,(TimeOver_TimeText+mapping_frame).w
+	move.b	#3,(TimeOver_OverText+mapping_frame).w
+	move.w	a0,(TimeOver_TimeText+parent).w
+	bra.s	.startText16GP
+.gameOver16GP:
+	move.b	#ObjID_GameOver,(GameOver_GameText+id).w
+	move.b	#ObjID_GameOver,(GameOver_OverText+id).w
+	move.b	#1,(GameOver_OverText+mapping_frame).w
+	move.w	a0,(GameOver_GameText+parent).w
+.startText16GP:
+	move.w	#MusID_GameOver,d0
+	jsr	(PlayMusic).l
+	moveq	#PLCID_GameOver,d0
+	jmp	(LoadPLC).l
+.textReady16GP:
+	rts
 
 ; ---------------------------------------------------------------------------
 ; Subroutine to initialize ring counter on the HUD
@@ -94956,6 +95570,9 @@ PLCptr_CoopSuperNormal16FB: offsetTableEntry.w PlrList_CoopSuperNormal16FB ; 74
 ; Passo 7: PLC 2P de HTZ primaria - Spiker na VRAM $EC00.
 PLCptr_Htz2P16GY:	offsetTableEntry.w PlrList_Htz2P16GY ; 75
 PLCptr_HtzBoss_Coop16FF: offsetTableEntry.w PlrList_HtzBoss_Coop16FF ; 76
+PLCptr_CpzObj0B2P16GI: offsetTableEntry.w PlrList_CpzObj0B2P16GI ; 77
+PLCptr_CpzEnemies2P16GL: offsetTableEntry.w PlrList_CpzEnemies2P16GL ; 78
+PLCptr_CpzGrabberPostTitle16GN: offsetTableEntry.w PlrList_CpzGrabberPostTitle16GN ; 79
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -95286,6 +95903,22 @@ PlrList_Cpz1: plrlistheader
 	plreq ArtTile_ArtNem_CPZMetalBlock, ArtNem_CPZMetalBlock
 PlrList_Cpz1_End
 ;---------------------------------------------------------------------------------------
+; 16GI: CPZ primary ONLY for 2P. Original primary list kept byte-for-byte.
+; 2P graphics for Obj0B occupy only safe sprite VRAM ($7600 and $B000).
+; 10 entries, within 16-entry PLC RAM limit.
+;---------------------------------------------------------------------------------------
+PlrList_CpzObj0B2P16GI: plrlistheader
+	plreq ArtTile_ArtNem_CPZMetalThings, ArtNem_CPZMetalThings
+	plreq ArtTile_ArtNem_ConstructionStripes_2, ArtNem_ConstructionStripes
+	plreq ArtTile_ArtNem_CPZBooster, ArtNem_CPZBooster
+	plreq ArtTile_ArtNem_CPZElevator, ArtNem_CPZElevator
+	plreq ArtTile_ArtNem_CPZAnimatedBits, ArtNem_CPZObj0B_Move2P16GI
+	plreq ArtTile_ArtNem_CPZTubeSpring, ArtNem_CPZTubeSpring
+	plreq ArtTile_ArtNem_WaterSurface, ArtNem_WaterSurface
+	plreq ArtTile_ArtNem_CPZStairBlock, ArtNem_CPZStairBlock
+	plreq ArtTile_ArtNem_CPZMetalBlock, ArtNem_CPZMetalBlock
+PlrList_CpzObj0B2P16GI_End
+;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; CPZ Secondary
 ;---------------------------------------------------------------------------------------
@@ -95298,6 +95931,28 @@ PlrList_Cpz2: plrlistheader
 	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
 	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
 PlrList_Cpz2_End
+;---------------------------------------------------------------------------------------
+; CPZ tutorial Step 8: custom Spiny/Grabber with 8x16 tile layouts.
+; Spiny $9580..$9E7F avoids both split planes and dust $9180..$957F.
+; Grabber $B800..$BE3F - reloaded after title (title art overlaps).
+; Other 1P entries unchanged for now, see readme on remaining risks.
+PlrList_CpzEnemies2P16GL: plrlistheader
+	; 16GO: Spiny artwork now lives permanently in CPZ 2P level atlas.
+	; NEVER write over Numbers ($4AC), Shield ($4BE) or Invincibility ($4DE).
+	; 16GN: Grabber deferred until after titlecard disappears, because
+	; both use $B800..$BBBF. Never queue it during the title animation.
+	plreq ArtTile_ArtNem_Spikes, ArtNem_Spikes
+	plreq ArtTile_ArtNem_DignlSprng, ArtNem_CPZDroplet
+	plreq ArtTile_ArtNem_LeverSpring, ArtNem_LeverSpring
+	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
+	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
+PlrList_CpzEnemies2P16GL_End
+; 16GN: one-entry delayed PLC loaded after the titlecard's final
+; 'CHEMICAL PLANT' sprite leaves the screen. RAM PLC queue remains <=16.
+PlrList_CpzGrabberPostTitle16GN: plrlistheader
+	; 16GO: Grabber no longer uploads to Standard Explosion/Bubbles tiles.
+	; Its permanent art is part of ArtKos_CPZ_2P16GB.
+PlrList_CpzGrabberPostTitle16GN_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; DEZ Primary
@@ -96103,6 +96758,9 @@ Level_CNZ2:	BINCLUDE	"level/layout/CNZ_2.kos"
 Level_CPZ1:	BINCLUDE	"level/layout/CPZ_1.kos"
 	even
 Level_CPZ2:	BINCLUDE	"level/layout/CPZ_2.kos"
+; 16FW: 2P CPZ layouts exclusives, first pass copies of original 1P.
+Level_CPZ1_2P_16FW:	BINCLUDE	"level/layout/CPZ_1_2P.kos"
+Level_CPZ2_2P_16FW:	BINCLUDE	"level/layout/CPZ_2_2P.kos"
 	even
 Level_DEZ:	BINCLUDE	"level/layout/DEZ.kos"
 	even
@@ -96404,6 +97062,10 @@ ArtNem_ConstructionStripes:	BINCLUDE	"art/nemesis/Stripy blocks from CPZ.nem"
 	even
 ArtNem_CPZAnimatedBits:		BINCLUDE	"art/nemesis/Small yellow moving platform from CPZ.nem"
 	even
+ArtNem_CPZObj0B_Move2P16GI:	BINCLUDE "art/nemesis/CPZ Obj0B moving 2P 16GI.nem"
+	even
+ArtNem_CPZObj0B_Static2P16GI: BINCLUDE "art/nemesis/CPZ Obj0B stationary 2P 16GI.nem"
+	even
 ArtNem_CPZStairBlock:		BINCLUDE	"art/nemesis/Moving block from CPZ.nem"
 	even
 ArtNem_CPZTubeSpring:		BINCLUDE	"art/nemesis/CPZ spintube exit cover.nem"
@@ -96593,6 +97255,10 @@ ArtNem_Spiny:			BINCLUDE	"art/nemesis/Weird crawling badnik from CPZ.nem"
 	even
 ArtNem_Grabber:			BINCLUDE	"art/nemesis/Spider badnik from CPZ.nem"
 	even
+ArtNem_CPZSpiny2P16GL: BINCLUDE "art/nemesis/CPZ Spiny 2P 16GL.nem"
+	even
+ArtNem_CPZGrabber2P16GL: BINCLUDE "art/nemesis/CPZ Grabber 2P 16GL.nem"
+	even
 
 ;---------------------------------------------------------------------------------------
 ; WFZ Badnik Assets
@@ -96780,6 +97446,16 @@ BM128_CNZ:	BINCLUDE	"mappings/128x128/CNZ.kos"
 BM16_CPZ:	BINCLUDE	"mappings/16x16/CPZ_DEZ.kos"
 ArtKos_CPZ:	BINCLUDE	"art/kosinski/CPZ_DEZ.kos"
 BM128_CPZ:	BINCLUDE	"mappings/128x128/CPZ_DEZ.kos"
+; 16FY: CPZ 2P bank reweighted from 1P art, fixed 8x16 / 440 pattern capacity.
+; Level 1P map/chunks remain untouched. 2P 128x128 can evolve independently.
+BM16_CPZ_2P16GB:	BINCLUDE "mappings/16x16/CPZ_DEZ_2P_16GO.kos"
+ArtKos_CPZ_2P16GB:	BINCLUDE "art/kosinski/CPZ_DEZ_2P_16GO.kos"
+BM128_CPZ_2P16GB:	BINCLUDE "mappings/128x128/CPZ_DEZ_2P_16GB.kos"
+CPZ_2P_ArtPtrs16GB:
+	; CPZ 2P only: change primary PLC id to 16GI dedicated Obj0B sprite bank
+	dc.l (((PLCptr_CpzObj0B2P16GI-ArtLoadCues)/2)<<24)|ArtKos_CPZ_2P16GB ; 16GK: PLC index directly from table, no external constant needed
+	dc.l (((PLCptr_CpzEnemies2P16GL-ArtLoadCues)/2)<<24)|BM16_CPZ_2P16GB
+	dc.l (PalID_CPZ<<24)|BM128_CPZ_2P16GB
 
 ; This file contains $320 blocks, overflowing the 'Block_table' buffer. This causes
 ; 'TempArray_LayerDef' to be overwritten with (empty) block data.
@@ -97040,6 +97716,8 @@ Rings_MCZ2_2P:	BINCLUDE	"level/rings/MCZ_2_2P.bin"
 Rings_HTZ1_2P:	BINCLUDE	"level/rings/HTZ_1_2P.bin"
 Rings_HTZ2_2P:	BINCLUDE	"level/rings/HTZ_2_2P.bin"
 Rings_SCZ1_2P:	BINCLUDE	"level/rings/SCZ_1_2P.bin"
+Rings_CPZ1_2P_16FW:	BINCLUDE	"level/rings/CPZ_1_2P.bin"
+Rings_CPZ2_2P_16FW:	BINCLUDE	"level/rings/CPZ_2_2P.bin"
 
 
 ; --------------------------------------------------------------------------------------
@@ -97199,6 +97877,10 @@ Objects_HTZ1_2P:	BINCLUDE	"level/objects/HTZ_1_2P.bin"
 Objects_HTZ2_2P:	BINCLUDE	"level/objects/HTZ_2_2P.bin"
 	ObjectLayoutBoundary
 Objects_SCZ1_2P:	BINCLUDE	"level/objects/SCZ_1_2P.bin"
+	ObjectLayoutBoundary
+Objects_CPZ1_2P_16FW:	BINCLUDE	"level/objects/CPZ_1_2P.bin"
+	ObjectLayoutBoundary
+Objects_CPZ2_2P_16FW:	BINCLUDE	"level/objects/CPZ_2_2P.bin"
 	ObjectLayoutBoundary
 
 	; Another strange space for a layout
@@ -97824,6 +98506,24 @@ CoopTitleBossShortcuts16AI:
 	move.l	#$01010101,(Got_Emeralds_array).w
 	move.l	#$01010100,(Got_Emeralds_array+4).w
 .noDebugGems16ET:
+	; 16FW EXPERIMENTAL: B+START = CPZ Act 1 e C+START = CPZ Act 2.
+	; A+B, B+C e A+B+C continuam com suas prioridades anteriores.
+	btst	#button_A,(Ctrl_1_Held).w
+	bne.s	.normalAtalhos16FW
+	btst	#button_B,(Ctrl_1_Held).w
+	beq.s	.tryAct2_16FW
+	btst	#button_C,(Ctrl_1_Held).w
+	bne.s	.normalAtalhos16FW
+	move.w	#chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	($FFFFFF61).w
+	rts
+.tryAct2_16FW:
+	btst	#button_C,(Ctrl_1_Held).w
+	beq.s	.normalAtalhos16FW
+	move.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	clr.b	($FFFFFF61).w
+	rts
+.normalAtalhos16FW:
 	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
 	; Verificar a combinacao ANTES dos atalhos individuais A e B.
 	btst	#button_A,(Ctrl_1_Held).w
@@ -97967,6 +98667,9 @@ CoopProgression16AH:
 	beq.w	.nextHTZ2_16EZ
 	cmpi.w	#hill_top_zone_act_2,d0
 	beq.w	.nextMCZ1_16AH	; 16FO: HTZ2 -> MCZ1 after Results / Special Stage
+	; 16GP: CPZ Act 1 -> CPZ Act 2, apos resultados e Special Stage.
+	cmpi.w	#chemical_plant_zone_act_1,d0
+	beq.w	.nextCPZ2_16GP
 	; Unknown zone: original 2P level select fallback (not part of coop sequence).
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
@@ -97982,6 +98685,11 @@ CoopProgression16AH:
 .nextHTZ2_16EZ:
 	move.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
+	bra.w	.startNext16AH
+.nextCPZ2_16GP:
+	move.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	; O menu VS original nao lista CPZ; nao reescrever o indice da zona.
 	bra.w	.startNext16AH
 .nextEHZ2_16AH:
 	move.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
