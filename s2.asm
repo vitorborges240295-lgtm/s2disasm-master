@@ -63,6 +63,33 @@ useFullWaterTables = 0
 ; Equates section - Names for variables.
 	include "s2.constants.asm"
 
+; 16GU: Define the two reserved CPZ 2P water-surface object slots here.
+; These addresses refer to the first two unused Reserved_Object_RAM slots.
+; Keeping the aliases in s2.asm makes the water patch compile even when the
+; original (SonLVL-era / 16GP) s2.constants.asm is restored by the editor.
+; The 1P water objects retain their original slots; RAM layout is unchanged.
+CPZ2P_WaterSurface1 = TitleCard_Left + object_size
+CPZ2P_WaterSurface2 = TitleCard_Left + 2*object_size
+; Dedicated CPZ Act 2 2P palette/music flags in five bytes already marked unused.
+CPZ2P_MusicFlag16GV = Sprite_count+1
+; 16IZ: 2P-only independent chain counter at unused, aligned $FFF7D8.
+CoopChainCounterTails16IZ = Update_Bonus_score+2
+
+; 16HD: water palette raster in CPZ2P; shadow values calculated after VBlank.
+; The original split-camera H-INT owns the camera transition at line 108.
+; These bytes are documented unused in the stock/edited RAM map.
+CPZ16HD_NextFlags = Sprite_count+2   ; $F62E, 4 bytes with next deltas
+CPZ16HD_NextTop = Sprite_count+3
+CPZ16HD_NextSplit = Sprite_count+4
+CPZ16HD_NextBottom = Sprite_count+5
+CPZ16HD_ActiveFlags = CoopSuperTails_flag+2 ; $F678 (even longword)
+CPZ16HD_ActiveTop = CoopSuperTails_flag+3
+CPZ16HD_ActiveSplit = CoopSuperTails_flag+4
+CPZ16HD_ActiveBottom = CoopSuperTails_flag+5
+CPZ16HD_Phase = CoopSuperTails_flag+6
+; Flags: bit0 Sonic initial underwater; bit1 Sonic waterline visible;
+;        bit2 Tails initial underwater; bit3 Tails waterline visible.
+
 ; >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 ; Expressing SMPS bytecode in a portable and human-readable form
 FixMusicAndSFXDataBugs = fixBugs
@@ -480,6 +507,7 @@ LevelSelectMenu: ;;
 ; VERTICAL INTERRUPT HANDLER:
 V_Int:
 	movem.l	d0-a6,-(sp)
+	jsr	(CPZ16HD_Snapshot).l
 	tst.b	(Vint_routine).w
 	beq.w	Vint_Lag
 
@@ -545,6 +573,9 @@ Vint_Lag:
 
 ; loc_4C4:
 .isInLevelMode:
+	; 16GS: in lag frames, ALWAYS keep the original 2P separator path.
+	tst.w	(Two_player_mode).w
+	bne.w	Vint0_noWater
 	tst.b	(Water_flag).w
 	beq.w	Vint0_noWater
 	move.w	(VDP_control_port).l,d0
@@ -584,6 +615,23 @@ Vint_Lag:
 ; ---------------------------------------------------------------------------
 
 Vint0_noWater:
+	; 16HD: on lag frames restore the correct first-scanline palette,
+	; never use Sonic's underwater status to tint an entire viewport.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzLagDone16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzLagDone16GV
+	tst.b	(Water_flag).w
+	beq.s	.cpzLagDone16GV
+	tst.b	(Level_started_flag).w
+	beq.s	.cpzLagDone16GV
+	btst	#0,(CPZ16HD_ActiveFlags).w
+	beq.s	.cpzLagNormal16GV
+	dma68kToVDP Underwater_palette,$0000,palette_line_size*4,CRAM
+	bra.s	.cpzLagDone16GV
+.cpzLagNormal16GV:
+	dma68kToVDP Normal_palette,$0000,palette_line_size*4,CRAM
+.cpzLagDone16GV:
 	move.w	(VDP_control_port).l,d0
     if ~~fixBugs
 	; As with the sprite table upload, this only needs to be done in two-player mode.
@@ -733,11 +781,24 @@ Vint_Level:
 -	move.w	d0,(a6)
 	dbf	d1,-
 
-	bra.s	.afterPaletteSetup
+	bra.w	.afterPaletteSetup
 ; ---------------------------------------------------------------------------
 
 ; loc_6F8:
 .setNormalOrUnderwaterPalette:
+	; 16HD: start of upper viewport is normal until the WATERLINE,
+	; unless the camera itself starts beneath water level $0710.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzVintPalLegacy16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzVintPalLegacy16GV
+	tst.b	(Level_started_flag).w
+	beq.s	.cpzVintPalLegacy16GV
+	btst	#0,(CPZ16HD_ActiveFlags).w
+	bne.s	.useUnderwaterPalette
+	dma68kToVDP Normal_palette,$0000,palette_line_size*4,CRAM
+	bra.s	.afterPaletteSetup
+.cpzVintPalLegacy16GV:
 	tst.b	(Water_fullscreen_flag).w
 	bne.s	.useUnderwaterPalette
 	dma68kToVDP Normal_palette,$0000,palette_line_size*4,CRAM
@@ -1183,7 +1244,23 @@ H_Int:
 	beq.w	H_Int_Done
 	tst.w	(Two_player_mode).w
 	beq.w	PalToCRAM
+	; Waterline IRQs ONLY during active Chemical Plant Act 2 cooperative play.
+	; The 108-line camera separator is still executed by the stock code below.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.CPZ16HD_Stock
+	tst.b	(Level_started_flag).w
+	beq.s	.CPZ16HD_Stock
+	tst.b	(Water_flag).w
+	beq.s	.CPZ16HD_Stock
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.CPZ16HD_Multiple
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	beq.s	.CPZ16HD_Stock
+.CPZ16HD_Multiple:
+	jmp	(CPZ16HD_HInt).l
+.CPZ16HD_Stock:
 	move.w	#0,(Hint_flag).w
+CPZ16HD_StockBody:
 	move.l	a5,-(sp)
 	move.l	d0,-(sp)
 
@@ -1219,6 +1296,43 @@ H_Int:
     else
 	dma68kToVDP Sprite_Table_P2,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
     endif
+	; 16HD: palette crossing at the original 108-scanline separator.
+	; Only inspect camera geometry flags (not Sonic/Tails character status).
+	; This code never changes PNT A, SAT, VSRAM or H-Int counter.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.cpzSplitDone16GV
+	tst.b	(Water_flag).w
+	beq.w	.cpzSplitDone16GV
+	tst.b	(Level_started_flag).w
+	beq.w	.cpzSplitDone16GV
+	; Tails starts below water? If yes, only set U if upper viewport
+	; was normal at its end. Otherwise choose normal at the divider.
+	btst	#2,(CPZ16HD_ActiveFlags).w
+	bne.s	.cpzBottomUnder16HD
+	btst	#0,(CPZ16HD_ActiveFlags).w
+	bne.s	.cpzNeedNormal16HD
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.cpzNeedNormal16HD
+	bra.s	.cpzSplitDone16GV
+.cpzBottomUnder16HD:
+	btst	#0,(CPZ16HD_ActiveFlags).w
+	bne.s	.cpzSplitDone16GV
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.cpzSplitDone16GV
+	movem.l	a0-a1,-(sp)
+	lea	(Underwater_palette).w,a0
+	bra.s	.cpzApplySplitPalette16HD
+.cpzNeedNormal16HD:
+	movem.l	a0-a1,-(sp)
+	lea	(Normal_palette).w,a0
+.cpzApplySplitPalette16HD:
+	lea	(VDP_data_port).l,a1
+	move.l	#vdpComm($0000,CRAM,WRITE),VDP_control_port-VDP_data_port(a1)
+    rept 32
+	move.l	(a0)+,(a1)
+    endm
+	movem.l	(sp)+,a0-a1
+.cpzSplitDone16GV:
 	startZ80
 
 -	move.w	(VDP_control_port).l,d0 ; loop start: Wait until we're in the H-blank region
@@ -1230,6 +1344,7 @@ H_Int:
 	move.w	d0,(VDP_control_port).l		; Display enable
 	move.l	(sp)+,d0
 	movea.l	(sp)+,a5
+	jsr	(CPZ16HD_DeferredUpdates).l
 
 H_Int_Done:
 	rte
@@ -4960,9 +5075,7 @@ Level_ClrRam:
 
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.checkARZ16FW
-	; 16FW: modo 2P experimental SEM agua; nao remover o split-screen.
-	tst.w	(Two_player_mode).w
-	bne.s	+
+	; 16GS: enable CPZ2 water in the cooperative without switching to 1P.
 	bra.s	Level_InitWater
 .checkARZ16FW:
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w		; is this ARZ?
@@ -4972,7 +5085,15 @@ Level_ClrRam:
 
 Level_InitWater:
 	move.b	#1,(Water_flag).w				; enable water
-	move.w	#0,(Two_player_mode).w				; disable two-player mode
+	clr.b	(CPZ2P_MusicFlag16GV).w
+	; 16GS: only CPZ Act 2 in 2P retains two-player mode.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzWaterLegacy16GS
+	tst.w	(Two_player_mode).w
+	bne.s	.cpzWaterSplit16GS
+.cpzWaterLegacy16GS:
+	move.w	#0,(Two_player_mode).w	; original water-level behavior
+.cpzWaterSplit16GS:
 +
 	lea	(VDP_control_port).l,a6				; load VDP control port
 	move.w	#$8B03,(a6)					; line scroll mode (per-row horizontally, full-screen vertically)
@@ -5166,6 +5287,13 @@ Level_SkipTtlCard:
 	move.w	#$60,(WaterSurface1+x_pos).w			; set base X-position for surface A
 	move.b	#ObjID_WaterSurface,(WaterSurface2+id).w	; load water surface object B
 	move.w	#$120,(WaterSurface2+x_pos).w			; set base X-position for surface B
+	; 16GS: 2 extra surface objects for Tails' camera.
+	tst.w	(Two_player_mode).w
+	beq.s	+
+	move.b	#ObjID_WaterSurface,(CPZ2P_WaterSurface1+id).w
+	move.w	#$60,(CPZ2P_WaterSurface1+x_pos).w
+	move.b	#ObjID_WaterSurface,(CPZ2P_WaterSurface2+id).w
+	move.w	#$120,(CPZ2P_WaterSurface2+x_pos).w
 +
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w		; is this CPZ?
 	bne.s	+						; if not, branch
@@ -5222,6 +5350,7 @@ Level_FromCheckpoint:
 	jsr	(RunObjects).l					; execute level objects
 	; TESTE 16FD: dar aneis/escudos apenas ao inicio dos atalhos de chefe 2P.
 	jsr	(CoopBossShortcutGrant16FD).l
+	jsr	(CoopCPZShortcutGrant16IZ).l
 	jsr	(CoopHTZShortcutGrant16EZ).l	; aneis HTZ1 apos reset do HUD
 	; 16FT: atalho HTZ2 concede os itens no primeiro quadro, nao aqui.
 	jsr	(BuildSprites).l				; build sprites to show level objects
@@ -5506,6 +5635,19 @@ UpdateWaterSurface:
 	move.w	d0,(WaterSurface1+x_pos).w
 	addi.w	#$120,d1
 	move.w	d1,(WaterSurface2+x_pos).w
+	; 16GS: place the other 2 objects relative to Tails' camera.
+	tst.w	(Two_player_mode).w
+	beq.s	+
+	move.w	(Camera_X_pos_P2).w,d1
+	btst	#0,(Level_frame_counter+1).w
+	beq.s	.cpz2pNoShift16GS
+	addi.w	#$20,d1
+.cpz2pNoShift16GS:
+	move.w	d1,d0
+	addi.w	#$60,d0
+	move.w	d0,(CPZ2P_WaterSurface1+x_pos).w
+	addi.w	#$120,d1
+	move.w	d1,(CPZ2P_WaterSurface2+x_pos).w
 +
 	rts
 ; End of function UpdateWaterSurface
@@ -5518,6 +5660,21 @@ UpdateWaterSurface:
 ; ---------------------------------------------------------------------------
 ; sub_450E: ; LZWaterEffects:
 WaterEffects:
+	; 16GS: CPZ Act 2 2P fixed water. Do not reprogram H-int or
+	; run the 1P dynamic rise; retain the stock split at scanline 108.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.standard16GS
+	tst.w	(Two_player_mode).w
+	beq.s	.standard16GS
+	tst.b	(Water_flag).w
+	beq.s	.standard16GS
+	move.w	#$710,(Water_Level_1).w
+	move.w	#$710,(Water_Level_2).w
+	move.w	#$710,(Water_Level_3).w
+	clr.b	(Water_fullscreen_flag).w
+	jsr	(CPZ16HD_Precalculate).l
+	bra.w	NonWaterEffects
+.standard16GS:
 	tst.b	(Water_flag).w	; does level have water?
 	beq.s	NonWaterEffects	; if not, branch
 	tst.b	(Deform_lock).w
@@ -6397,6 +6554,11 @@ SetLevelEndType:
 	beq.w	.normalEnding16AJ
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	beq.w	.normalEnding16AJ	; 16FF: terminar com chefe e capsula em 2P
+	; 16JJ: CPZ2 is also a boss/capsule act in coop. Without this,
+	; SetLevelEndType incorrectly enables CheckLoadSignpostArt, which
+	; overwrites SONIC's left camera minimum after the level scroll runs.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.normalEnding16AJ
 	; TESTE 16AJ: nao deixar a placa finalizar o atalho de boss
 	; antes da transicao de duas cameras para a arena cooperativa.
 	cmpi.b	#2,($FFFFFF61).w
@@ -12779,11 +12941,11 @@ MenuScreen_Options:
 	lea	(Chunk_Table).l,a1
 	lea	(MapEng_Options).l,a0
 	move.w	#make_art_tile(ArtTile_ArtNem_MenuBox,0,0),d0
-	bsr.w	EniDec
+	jsr	(EniDec).l
 	lea	(Chunk_Table+$160).l,a1
 	lea	(MapEng_Options).l,a0
 	move.w	#make_art_tile(ArtTile_ArtNem_MenuBox,1,0),d0
-	bsr.w	EniDec
+	jsr	(EniDec).l
 	clr.b	(Options_menu_box).w
 	bsr.w	OptionScreen_DrawSelected
 	addq.b	#1,(Options_menu_box).w
@@ -15773,8 +15935,13 @@ InitCam_CNZ:
 ; ===========================================================================
 ;loc_C372:
 InitCam_CPZ:
-	; 16GA: tutorial CPZ step 4. Initialize both background camera layers
-	; for Tails as well as Sonic. Without these, P2 starts with stale offsets.
+	; 16IW: CPZ split screen BG runs at 1/8 vertical camera speed.
+	; Keep original 1P BG speed (1/4); seed both 2P BG cameras
+	; with the same 1/8 ratio used by SwScrl_CPZ_2P_16GA.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzInitBG1P16IW
+	lsr.w	#1,d0
+.cpzInitBG1P16IW:
 	lsr.w	#2,d0
 	move.w	d0,(Camera_BG_Y_pos).w
 	move.w	d0,(Camera_BG_Y_pos_P2).w
@@ -15882,6 +16049,9 @@ DeformBgLayer:
 .normalCamera15E:
 	bsr.w	ScrollHoriz
 .cameraFinished15E:
+	; 16JB: the Sonic viewport must obey the CPZ2 arena minimum before
+	; SetHorizScrollFlags builds the tile-streaming flags for this frame.
+	jsr	(CPZ2P_ClampCameraSonic16JB).l
 	lea	(Horiz_block_crossed_flag).w,a2
 	bsr.w	SetHorizScrollFlags
 	lea	(Camera_Y_pos).w,a1
@@ -15899,6 +16069,20 @@ DeformBgLayer:
 	beq.s	.coopVertReady15Q
 	lea	(Sidekick).w,a0
 .coopVertReady15Q:
+	; 16JR: CPZ2 2P boss lifts each captured viewport by 24 pixels,
+	; advancing 1 pixel per frame before ordinary player-following code.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzBossVertP1Skip16JQ
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzBossVertP1Skip16JQ
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.cpzBossVertP1Skip16JQ
+	cmpi.b	#5,(CPZ2P_BossExitState16JA).w
+	nop	; 16JS: keep raised camera after boss (same opcode size as bhs.s)
+	move.w	(CPZ2P_BossCamTargetSonic16JQ).w,d0
+	jsr	(CPZ2P_BossLiftCamera16JQ).l
+	bra.w	.coopVertDone16AU
+.cpzBossVertP1Skip16JQ:
 	bsr.w	CoopBossCameraActive16BH
 	tst.b	d0
 	bne.s	.coopFixedVert16BO
@@ -15923,9 +16107,9 @@ DeformBgLayer:
 
 DeformBgLayerAfterScrollVert:
 	tst.w	(Two_player_mode).w
-	beq.s	loc_C4D0
+	beq.w	loc_C4D0
 	tst.b	(Scroll_lock_P2).w
-	bne.s	loc_C4D0
+	bne.w	loc_C4D0
 	lea	(Sidekick).w,a0 ; a0=character
 	lea	(Camera_X_pos_P2).w,a1
 	lea	(Camera_Boundaries_P2).w,a2
@@ -15940,6 +16124,34 @@ DeformBgLayerAfterScrollVert:
 	lea	(Camera_Boundaries_P2).w,a2
 	lea	(Camera_Y_pos_diff_P2).w,a4
 	move.w	(Camera_Y_pos_bias_P2).w,d3
+	; 16JR: independent Tails lift, with proper delta and redraw flags.
+	; This has precedence over the older boundary-only 16JN fallback.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzBossVertP2Skip16JQ
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.cpzBossVertP2Skip16JQ
+	cmpi.b	#5,(CPZ2P_BossExitState16JA).w
+	nop	; 16JS: keep raised camera after boss (same opcode size as bhs.s)
+	move.w	(CPZ2P_BossCamTargetTails16JQ).w,d0
+	jsr	(CPZ2P_BossLiftCamera16JQ).l
+	bra.w	.mczP2ScrollDone16EL
+.cpzBossVertP2Skip16JQ:
+	; 16JN: CPZ2 boss P2 must react to the gradual raised Y bound
+	; even if Tails is standing still and ScrollVerti would early-out.
+	; Save/restore P1's shared Camera_Max_Y_Pos_Changing byte.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkMCZ16JN
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.checkMCZ16JN
+	move.w	(Camera_Y_pos_P2).w,d0
+	cmp.w	(Tails_Max_Y_pos).w,d0
+	bls.s	.checkMCZ16JN
+	move.b	(Camera_Max_Y_Pos_Changing).w,-(sp)
+	move.b	#1,(Camera_Max_Y_Pos_Changing).w
+	bsr.w	ScrollVerti
+	move.b	(sp)+,(Camera_Max_Y_Pos_Changing).w
+	bra.w	.mczP2ScrollDone16EL
+.checkMCZ16JN:
 	; TESTE 16EL: forcar a camera de Tails a reagir ao limite
 	; vertical durante a aproximacao MCZ2 (como Sonic ja faz).
 	; Preservar a flag global de Sonic para nao afetar a tela P1.
@@ -15962,6 +16174,9 @@ DeformBgLayerAfterScrollVert:
 
 loc_C4D0:
 	bsr.w	RunDynamicLevelEvents
+	; 16JI: finalise CPZ2's independent post-boss camera minimums after
+	; BOTH scroll cameras and the zone event have run for this frame.
+	jsr	(CPZ2P_ClosePostBossCameras16JI).l
 	move.w	(Camera_Y_pos).w,(Vscroll_Factor_FG).w
 	move.w	(Camera_BG_Y_pos).w,(Vscroll_Factor_BG).w
 	move.l	(Camera_X_pos).w,(Camera_X_pos_copy).w
@@ -18248,9 +18463,10 @@ SwScrl_CPZ_2P_16GA:
 	ext.l	d4
 	asl.l	#7,d4
 	add.l	d4,(Camera_BG2_X_pos).w
-	; P1 BG vertical = foreground Y / 4.
+	; 16IW: P1 2P BG vertical = foreground Y / 8 (prevents
+	; CPZ's 512px Plane B from wrapping into city rows at deep Y).
 	move.w	(Camera_Y_pos).w,d4
-	lsr.w	#2,d4
+	lsr.w	#3,d4
 	move.w	d4,(Camera_BG_Y_pos).w
 	move.w	d4,(Camera_BG2_Y_pos).w
 	move.w	d4,(Vscroll_Factor_BG).w
@@ -18283,8 +18499,9 @@ SwScrl_CPZ_2P_16GA:
 	ext.l	d4
 	asl.l	#7,d4
 	add.l	d4,(Camera_BG2_X_pos_P2).w
+	; 16IW: match Sonic's 2P BG vertical parallax on Tails' camera.
 	move.w	(Camera_Y_pos_P2).w,d4
-	lsr.w	#2,d4
+	lsr.w	#3,d4
 	move.w	d4,(Camera_BG_Y_pos_P2).w
 	move.w	d4,(Camera_BG2_Y_pos_P2).w
 	move.w	d4,(Vscroll_Factor_P2_BG).w
@@ -18309,7 +18526,8 @@ SwScrl_CPZ_2P_16GA:
 	neg.w	d4
 	move.w	(TempArray_LayerDef).w,d5
 	andi.w	#$1F,d5
-	bsr.w	CPZ2P_FillScroll16GA
+	; 16IX: only the P2 horizontal band selection needs the overlap offset.
+	bsr.w	CPZ2P_FillScrollP2_16IX
 	rts
 
 ; Inputs: a1 H-scroll destination, d0 upper 16 bits = FG scroll,
@@ -18349,6 +18567,29 @@ CPZ2P_FillScroll16GA:
 	move.l	d0,(a1)+
 	addq.w	#1,d1
 	dbf	d2,.nextLine16GA
+	rts
+
+; 16IX: CPZ 2P lower viewport starts 4 H-scroll entries (8 pixels)
+; before the visible Tails area. The BG1->BG2 band transition must
+; therefore be 4 entries later in that buffer. Keep Sonic's routine
+; byte-for-byte and do not alter either viewport's V-scroll/VRAM.
+; This version also avoids wrapping negative Y values at stage start.
+CPZ2P_FillScrollP2_16IX:
+.nextLine16IX:
+	move.w	d1,d6
+	andi.w	#$FF,d6
+	; BG1 covers BG rows 0-18 (19*8 interlace line pairs).
+	; P2's four pre-roll entries require a threshold of 19*8+4.
+	cmpi.w	#(19*8)+4,d6
+	blo.s	.bg1Line16IX
+	move.w	d4,d0
+	bra.s	.storeLine16IX
+.bg1Line16IX:
+	move.w	d3,d0
+.storeLine16IX:
+	move.l	d0,(a1)+
+	addq.w	#1,d1
+	dbf	d2,.nextLine16IX
 	rts
 
 ; ===========================================================================
@@ -21515,6 +21756,8 @@ CoopBossShortcutStart:
 	beq.w	.mczShortcut16AJ
 	cmpi.b	#4,($FFFFFF61).w
 	beq.w	.htzShortcut16FF
+	cmpi.b	#5,($FFFFFF61).w
+	beq.w	.cpzShortcut16IZ
 	; EHZ: manter identico o atalho 15G.
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	bne.w	.clearFlag
@@ -21546,6 +21789,17 @@ CoopBossShortcutStart:
 	move.w	#$2C40,d1	; ultimo starpost original HTZ2 1P
 	move.w	#$04F5,d0	; cinco pixels abaixo do centro
 	move.w	#$2BA0,d2	; camera anterior ao checkpoint
+	bra.w	.setStartAndLock16AJ
+.cpzShortcut16IZ:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.clearFlag
+	; 16KP: CPZ2 C+START starts at the three-ring group marked
+	; on the editor image, near X=$15A3/Y=$06C6, before the boss.
+	; Sonic begins slightly above the rings so the stage physics can
+	; place him on the platform below (rather than inside terrain).
+	move.w	#$15C0,d1	; Sonic X in the selected area
+	move.w	#$0698,d0	; Sonic Y above the marked three rings
+	move.w	#$1520,d2	; camera minimum X = player X - $A0
 	bra.w	.setStartAndLock16AJ
 .setStartAndLock16AJ:
 	move.w	d2,(Camera_Min_X_pos).w
@@ -21972,7 +22226,86 @@ CoopHTZ2Walls16FF:
 .oneDone:
 	rts
 
+; 16JA: local invisible walls during Chemical Plant 2P boss.
+CoopCPZ2Walls16JA:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JA
+	; 16JJ: after defeat, the left wall follows each viewport immediately.
+	; Right wall stays put until capsule/animal art is fully loaded.
+	cmpi.b	#1,(CPZ2P_BossExitState16JA).w
+	bhs.w	.postBossWalls16JI
+	cmpi.b	#2,(Dynamic_Resize_Routine).w
+	blo.s	.done16JA
+	lea	(MainCharacter).w,a0
+	move.w	(Camera_X_pos).w,d2
+	bsr.s	.one16JA
+	lea	(Sidekick).w,a0
+	move.w	(Camera_X_pos_P2).w,d2
+	bsr.s	.one16JA
+.done16JA:
+	rts
+.one16JA:
+	cmpi.b	#2,routine(a0)
+	bne.s	.finished16JA
+	; Right fence in approach, both side walls during battle.
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.right16JA
+	move.w	#$2A38,d3
+	cmp.w	x_pos(a0),d3
+	ble.s	.right16JA
+	move.w	d3,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.right16JA:
+	addi.w	#(screen_width-24),d2
+	cmpi.w	#$2B48,d2
+	bls.s	.checkRight16JA
+	move.w	#$2B48,d2
+.checkRight16JA:
+	cmp.w	x_pos(a0),d2
+	bge.s	.finished16JA
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.finished16JA:
+	rts
+
+.postBossWalls16JI:
+	; The 1P boss and the pre-boss stage never execute this path.
+	; The right edge is now open; keep only the trailing edge closed.
+	lea	(MainCharacter).w,a0
+	move.w	(Camera_X_pos).w,d2
+	bsr.s	.postBossOne16JI
+	lea	(Sidekick).w,a0
+	move.w	(Camera_X_pos_P2).w,d2
+	bsr.s	.postBossOne16JI
+	rts
+.postBossOne16JI:
+	cmpi.b	#2,routine(a0)
+	bne.s	.postBossDone16JI	; ignore death/respawn/results
+	addi.w	#24,d2
+	cmp.w	x_pos(a0),d2
+	bls.s	.postBossRight16JJ
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.postBossRight16JJ:
+	; Before the capsule is fully ready, retain the preexisting boss
+	; right fence. This is physical-only: the camera maximum keeps opening.
+	cmpi.b	#5,(CPZ2P_BossExitState16JA).w
+	bhs.s	.postBossDone16JI
+	cmpi.w	#$2B48,x_pos(a0)
+	bls.s	.postBossDone16JI
+	move.w	#$2B48,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.postBossDone16JI:
+	rts
+
 CoopBossArenaClamp16AU:
+	jsr	(CoopCPZ2Walls16JA).l
 	bsr.w	CoopHTZ2Walls16FF
 	; EHZ: respeitar o limite da fase original apos a derrota.
 	bsr.w	CoopEHZPostBossCapsuleFence
@@ -24125,6 +24458,10 @@ LevEvents_CPZ:
 ; ===========================================================================
 ; loc_F380:
 .experimental2P_16FW:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JA
+	jsr	(CoopCPZ2BossEvent16JA).l
+.done16JA:
 	rts
 LevEvents_CPZ2:
 	moveq	#0,d0
@@ -24195,6 +24532,394 @@ LevEvents_CPZ2_Routine4:
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
+	rts
+; ===========================================================================
+; 16JB - the 16JA boss event already updates camera minimum limits,
+; but ScrollHoriz can leave Camera_X_pos behind the minimum when Sonic is
+; standing still.  Correct only P1 during active CPZ2 boss lock, before
+; camera scroll flags are generated.  Preserve P2 and the Y camera.
+CPZ2P_ClampCameraSonic16JB:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16JB
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JB
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done16JB
+	cmpi.b	#5,(CPZ2P_BossExitState16JA).w
+	bhs.s	.done16JB
+	; d4 holds the *previous* camera X, from ScrollHoriz.
+	; Enforce the arena bound, then derive the scroll delta from the
+	; final screen position, not from an intermediate/rejected movement.
+	; The CPZ 2P parallax consumes this same Camera_X_pos_diff value.
+	move.w	(Camera_X_pos).w,d0
+	cmpi.w	#$2A20,d0
+	bhs.s	.cameraOK16JC
+	move.w	#$2A20,(Camera_X_pos).w
+.cameraOK16JC:
+	move.w	(Camera_X_pos).w,d1
+	sub.w	d4,d1
+	lsl.w	#8,d1
+	move.w	d1,(Camera_X_pos_diff).w
+.done16JB:
+	rts
+
+; 16JN: checkpoint-independent, player-specific CPZ2 waiting-platform return.
+; Input a0 = player who died (still holds their death X); d0/d1 = the
+; individual starpost checkpoint X/Y. Output d0/d1 = selected spawn X/Y.
+; Only the final CPZ2 stair/platform region before BOTH players activate
+; Eggman is eligible. The normal checkpoints stay unchanged elsewhere.
+CPZ2P_WaitPlatformsRespawn16JN:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16JN
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JN
+	; State 2 = one player is at the waiting platforms; state 4+
+	; already has the established regular boss respawn (16JF).
+	cmpi.b	#2,(Dynamic_Resize_Routine).w
+	blo.s	.done16JN
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	bhs.s	.done16JN
+	cmpi.w	#$2A00,x_pos(a0)
+	blo.s	.done16JN
+	cmpi.w	#$2B48,x_pos(a0)
+	bhi.s	.done16JN
+	move.w	#$2AC0,d0	; approved 16JF boss respawn X
+	move.w	#$4DC,d1	; Sonic boss respawn Y
+	cmpa.l	#Sidekick,a0
+	bne.s	.done16JN
+	addq.w	#4,d1		; Tails' shorter collision height
+.done16JN:
+	rts
+
+; Same vertical target for both cameras, but a separate, gradual P2 limit.
+; P1's game-native limiter also advances at 2 pixels/frame.
+CPZ2P_BossSmoothP2Y16JN:
+	move.w	(Tails_Max_Y_pos).w,d0
+	cmpi.w	#$490,d0
+	bls.s	.done16JN
+	subq.w	#2,d0
+	move.w	d0,(Tails_Max_Y_pos).w
+.done16JN:
+	rts
+
+; 16JQ: two private 16-bit boss camera Y targets. These 4 bytes are
+; unused slots following Current_Boss_ID ($FFFFF7AA), confirmed against
+; s2.constants.asm. Values are reinitialised at every CPZ2 boss trigger.
+CPZ2P_BossCamTargetSonic16JQ = $FFFFF7AC
+CPZ2P_BossCamTargetTails16JQ = $FFFFF7AE
+
+; input: a1 = current camera Y (32-bit), a4 = Y scroll delta (16-bit),
+;        d0.w = this player's captured target Y.
+; output: d4 = previous camera Y for SetVertiScrollFlags; delta from
+;         actual movement, not an assumed bound shift. Max 1px/frame.
+; Uses only d0/d1/d4; does not alter the object/player pointer a0.
+CPZ2P_BossLiftCamera16JQ:
+	move.w	(a1),d4
+	sub.w	d4,d0
+	cmpi.w	#1,d0
+	ble.s	.checkNegative16JQ
+	moveq	#1,d0
+.checkNegative16JQ:
+	cmpi.w	#-1,d0
+	bge.s	.apply16JQ
+	moveq	#-1,d0
+.apply16JQ:
+	add.w	d0,(a1)
+	lsl.w	#8,d0
+	move.w	d0,(a4)
+	rts
+
+; 16JA - Chemical Plant 2P native boss. 1P CPZ events above unchanged.
+; The original camera Y=$448 suits 224 lines, not 112-line viewports.
+; $4A0 lets both players see the $510 floor and Eggman at $4C0.
+CPZ2P_BossExitState16JA = $FFFFF73C ; unused boss byte; no other zone uses it
+
+; 16JI: use the same per-viewport camera closure as HTZ2, after the
+; camera positions are updated, not just when the capsule PLC finishes.
+; Monotonic: neither screen's left bound can ever decrease after defeat.
+CPZ2P_ClosePostBossCameras16JI:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16JI
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JI
+	cmpi.b	#6,(Dynamic_Resize_Routine).w
+	blo.s	.done16JI
+	cmpi.b	#1,(CPZ2P_BossExitState16JA).w
+	blo.s	.done16JI
+	; Player 1: left edge tracks only Sonic's actual camera X.
+	move.w	(Camera_X_pos).w,d0
+	cmp.w	(Camera_Min_X_pos).w,d0
+	bls.s	.tails16JI
+	cmp.w	(Camera_Max_X_pos).w,d0
+	bls.s	.sonicStore16JI
+	move.w	(Camera_Max_X_pos).w,d0
+.sonicStore16JI:
+	move.w	d0,(Camera_Min_X_pos).w
+.tails16JI:
+	; Player 2: do NOT copy Sonic's position to Tails.
+	move.w	(Camera_X_pos_P2).w,d0
+	cmp.w	(Tails_Min_X_pos).w,d0
+	bls.s	.done16JI
+	cmp.w	(Tails_Max_X_pos).w,d0
+	bls.s	.tailsStore16JI
+	move.w	(Tails_Max_X_pos).w,d0
+.tailsStore16JI:
+	move.w	d0,(Tails_Min_X_pos).w
+.done16JI:
+	rts
+
+CoopCPZ2BossEvent16JA:
+	moveq	#0,d0
+	move.b	(Dynamic_Resize_Routine).w,d0
+	cmpi.b	#6,d0
+	bhs.w	.battle16JA
+	move.w	#$2A20,(Camera_Max_X_pos).w
+	move.w	#$2A20,(Tails_Max_X_pos).w
+	cmpi.b	#2,d0
+	bhs.s	.waitBoth16JA
+	cmpi.w	#$2970,(Camera_X_pos).w
+	bhs.s	.setApproach16JA
+	cmpi.w	#$2970,(Camera_X_pos_P2).w
+	blo.w	.done16JA
+.setApproach16JA:
+	move.b	#2,(Dynamic_Resize_Routine).w
+.waitBoth16JA:
+	cmpi.b	#4,d0
+	bhs.w	.loadArt16JA
+	; Until both players arrive, use the existing stage framing.
+	move.w	#$4A0,(Camera_Max_Y_pos_target).w
+	move.w	#$4A0,(Tails_Max_Y_pos).w
+	cmpi.w	#$2A10,(Camera_X_pos).w
+	blo.w	.done16JA
+	cmpi.w	#$2A10,(Camera_X_pos_P2).w
+	blo.w	.done16JA
+	cmpi.w	#$2A80,(MainCharacter+x_pos).w
+	blo.w	.done16JA
+	cmpi.w	#$2A80,(Sidekick+x_pos).w
+	blo.w	.done16JA
+	; Lock BOTH cameras and set an independent boss respawn at the floor.
+	; 16JF: keep 16JA's original respawn X exactly unchanged.
+	; Raise only Y by $18 (24px) for both Sonic and Tails.
+	move.w	#$2AC0,d0
+	move.w	#$4DC,d1
+	jsr	(CoopBossSetRespawnCenter16DH).l
+	move.w	#$2A20,(Camera_Min_X_pos).w
+	move.w	#$2A20,(Tails_Min_X_pos).w
+	; 16JX: keep a high fixed camera regardless of the jump height.
+	; Correct the 16JW reference $4A0 to $490, retaining 24px lift.
+	; The boss camera target becomes $478 on both screens.
+	move.w	#$490,d0
+	subi.w	#$18,d0
+	move.w	d0,(CPZ2P_BossCamTargetSonic16JQ).w
+	move.w	#$490,d0
+	subi.w	#$18,d0
+	move.w	d0,(CPZ2P_BossCamTargetTails16JQ).w
+	move.b	#4,(Dynamic_Resize_Routine).w
+	clr.b	(Boss_spawn_delay).w
+	clr.b	(CPZ2P_BossExitState16JA).w
+	move.b	#$FF,(CNZ_FieryDMALastFrame16CP).w
+	move.b	#1,(Current_Boss_ID).w
+	move.w	#MusID_FadeOut,d0
+	jsr	(PlayMusic).l
+	rts
+.loadArt16JA:
+	; 16JN: retain prior legacy Y-limit changes during boss asset loads.
+	; 16JR: the independently captured Y position moves 24px at 1px/frame.
+	; This bound adjustment is not the final camera motion.
+	move.w	#$490,(Camera_Max_Y_pos_target).w
+	jsr	(CPZ2P_BossSmoothP2Y16JN).l
+	; 16JT CPZ2 VRAM collision fix: keep the Obj0B moving platform at
+	; $3B0-$3D7 and the CPZ Tube Spring at $3E0+. Original boss bank D
+	; ($3C8-$3EF) overwrote both. Shift bank B to $580 and load its
+	; complete 50 interlace pairs ($580-$5E3); bank D is split into
+	; 14 pairs $5E4-$5FF, 4 pairs $388-$38F, and 4 pairs $3D8-$3DF.
+	; D pairs 12/13 are duplicated in B and $388 for contiguous frames.
+	; Seven DMA requests over 75 frames; spawn stays at frame 90.
+	; Keep both name tables, P1/P2 camera, collision and PLC unchanged.
+	moveq	#0,d0
+	move.b	(Boss_spawn_delay).w,d0
+	cmpi.w	#0,d0
+	bne.w	.check15_16JA
+	; 16KO: confirmed with bug(1).gsx that $58EA..$5D7F overwrites
+	; 19/24 of the first A-bank interlace patterns; capsule A24..31 intact.
+	; Route upper mechanism A0..7 to persistent CPZ2 arena buffer $3780.
+	lea	(ArtUnc_CPZ2PBossA16JA).l,a1
+	move.w	#tiles_to_bytes($1BC),d2
+	move.w	#(8*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	; Cable artwork A8..22 -> VRAM $5100..$54BF, 15 8x16 patterns.
+	lea	(ArtUnc_CPZ2PBossA16JA+8*64).l,a1
+	move.w	#tiles_to_bytes($288),d2
+	move.w	#(15*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	; Connection A23 -> one isolated safe interlace slot $7500.
+	lea	(ArtUnc_CPZ2PBossA16JA+23*64).l,a1
+	move.w	#tiles_to_bytes($3A8),d2
+	move.w	#(1*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	; Preserve the already-correct capsule patterns A24..31 in $7200.
+	lea	(ArtUnc_CPZ2PBossA16JA+24*64).l,a1
+	move.w	#tiles_to_bytes($390),d2
+	move.w	#(8*64)/2,d3
+	bra.w	.queue16JA
+.check15_16JA:
+	cmpi.w	#15,d0
+	bne.s	.check30_16JA
+	lea	(ArtUnc_CPZ2PBossB16JT).l,a1
+	move.w	#tiles_to_bytes($580),d2
+	move.w	#(ArtUnc_CPZ2PBossB16JT_End-ArtUnc_CPZ2PBossB16JT)/2,d3
+	bra.w	.queue16JA
+.check30_16JA:
+	cmpi.w	#30,d0
+	bne.s	.check45_16JA
+	lea	(ArtUnc_CPZ2PBossC16JA).l,a1
+	move.w	#tiles_to_bytes($680),d2
+	move.w	#(ArtUnc_CPZ2PBossC16JA_End-ArtUnc_CPZ2PBossC16JA)/2,d3
+	bra.s	.queue16JA
+.check45_16JA:
+	cmpi.w	#45,d0
+	bne.s	.check60_16JA
+	; Low 14 pairs of D; B now ends immediately before this at $BC80.
+	lea	(ArtUnc_CPZ2PBossD16JA).l,a1
+	move.w	#tiles_to_bytes($5E4),d2
+	move.w	#(28*32)/2,d3
+	bra.s	.queue16JA
+.check60_16JA:
+	cmpi.w	#60,d0
+	bne.s	.check75_16JT
+	; High four D pairs, used by the main boss pieces.
+	lea	(ArtUnc_CPZ2PBossD16JA+$300).l,a1
+	move.w	#tiles_to_bytes($388),d2
+	move.w	#(8*32)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	; Final four pairs, isolated from the animated platform graphics.
+	lea	(ArtUnc_CPZ2PBossD16JA+$400).l,a1
+	move.w	#tiles_to_bytes($3D8),d2
+	move.w	#(8*32)/2,d3
+	bra.s	.queue16JA
+.check75_16JT:
+	cmpi.w	#75,d0
+	bne.s	.checkSpawn16JA
+	lea	(ArtUnc_CPZ2PBossE16JA).l,a1
+	move.w	#tiles_to_bytes($480),d2
+	move.w	#(ArtUnc_CPZ2PBossE16JA_End-ArtUnc_CPZ2PBossE16JA)/2,d3
+.queue16JA:
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+.checkSpawn16JA:
+	addq.b	#1,(Boss_spawn_delay).w
+	cmpi.b	#90,(Boss_spawn_delay).w
+	blo.w	.done16JA
+	jsr	(AllocateObject).l
+	bne.w	.done16JA ; retry allocation next frame
+	move.b	#ObjID_CPZBoss,id(a1)
+	move.b	#6,(Dynamic_Resize_Routine).w
+	move.w	#MusID_Boss,d0
+	jsr	(PlayMusic).l
+	rts
+.battle16JA:
+	; 16JI: battle has a fixed wall, but from the *defeat* event the
+	; left camera minimum must never be reinitialised to $2A20.
+	; CPZ2P_ClosePostBossCameras16JI advances it every frame.
+	cmpi.b	#1,(CPZ2P_BossExitState16JA).w
+	bhs.s	.keepProgress16JF
+	move.w	#$2A20,(Camera_Min_X_pos).w
+	move.w	#$2A20,(Tails_Min_X_pos).w
+.keepProgress16JF:
+	; Maintain the same higher framing during the fight/exit.
+	; No changes to the independent horizontal camera limits (16JK).
+	move.w	#$490,(Camera_Max_Y_pos_target).w
+	jsr	(CPZ2P_BossSmoothP2Y16JN).l
+	cmpi.b	#2,(CPZ2P_BossExitState16JA).w
+	blo.w	.holdExit16JA
+	beq.s	.beginCapsulePLC16JA
+	cmpi.b	#3,(CPZ2P_BossExitState16JA).w
+	beq.s	.waitCapsulePLC16JA
+	cmpi.b	#4,(CPZ2P_BossExitState16JA).w
+	beq.w	.waitAnimalsPLC16JA
+	; 16JE: with the capsule ready, reopen right bounds and close the
+	; left edge individually as each camera advances (never retreat).
+	move.w	#$2C30,(Camera_Max_X_pos).w
+	move.w	#$2C30,(Tails_Max_X_pos).w
+	move.w	(Camera_X_pos).w,d0
+	cmp.w	(Camera_Min_X_pos).w,d0
+	bls.s	.cpzTailsLimit16JE
+	move.w	d0,(Camera_Min_X_pos).w
+.cpzTailsLimit16JE:
+	move.w	(Camera_X_pos_P2).w,d0
+	cmp.w	(Tails_Min_X_pos).w,d0
+	bls.s	.cpzCameraDone16JE
+	move.w	d0,(Tails_Min_X_pos).w
+.cpzCameraDone16JE:
+	rts
+.beginCapsulePLC16JA:
+	; Allow child parts/smoke to disappear after the parent is deleted.
+	addq.b	#1,(Boss_spawn_delay).w
+	cmpi.b	#30,(Boss_spawn_delay).w
+	blo.w	.holdExit16JA
+	moveq	#PLCID_Capsule,d0
+	jsr	(LoadPLC).l
+	move.b	#3,(CPZ2P_BossExitState16JA).w
+	bra.w	.holdExit16JA
+.waitCapsulePLC16JA:
+	tst.l	(Plc_Buffer).w
+	bne.w	.holdExit16JA
+	tst.w	(Plc_PatternsLeft).w
+	bne.w	.holdExit16JA
+	; 16JE: spawn the unique cooperative capsule at original CPZ2 map
+	; coordinate, only once boss tiles have been replaced by capsule art.
+	; If object RAM is full, retry next frame without unlocking cameras.
+	jsr	(AllocateObject).l
+	bne.w	.holdExit16JA
+	move.b	#ObjID_EggPrison,id(a1)
+	move.b	#1,subtype(a1)
+	move.w	#$2CD0,x_pos(a1)
+	move.w	#$4E0,y_pos(a1)
+	jsr	(LoadPLC_AnimalExplosion).l
+	move.b	#4,(CPZ2P_BossExitState16JA).w
+	bra.w	.holdExit16JA
+.waitAnimalsPLC16JA:
+	tst.l	(Plc_Buffer).w
+	bne.w	.holdExit16JA
+	tst.w	(Plc_PatternsLeft).w
+	bne.w	.holdExit16JA
+	; 16KO: restore borrowed level art only after Eggman and children leave.
+	lea	(ArtUnc_CPZ2PBossRestoreTop16KO).l,a1
+	move.w	#tiles_to_bytes($1BC),d2
+	move.w	#(8*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	lea	(ArtUnc_CPZ2PBossRestoreRope16KO).l,a1
+	move.w	#tiles_to_bytes($288),d2
+	move.w	#(15*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	lea	(ArtUnc_CPZ2PBossRestoreJoin16KO).l,a1
+	move.w	#tiles_to_bytes($3A8),d2
+	move.w	#(1*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	lea	(ArtUnc_CPZ2PBossRestoreB16KN).l,a1
+	move.w	#tiles_to_bytes($390),d2
+	move.w	#(8*64)/2,d3
+	move.l	a1,d1
+	jsr	(QueueDMATransfer).l
+	move.b	#5,(CPZ2P_BossExitState16JA).w
+	move.b	#1,(Boss_defeated_flag).w
+	bra.w	.battle16JA
+.holdExit16JA:
+	; 16JK: restore original CPZ2 arena right camera wall while Eggman
+	; escapes and capsule/animal graphics are being prepared.  The
+	; post-boss LEFT camera bounds remain individual and monotonic
+	; (16JJ), but neither RIGHT bound opens until exit state 5.
+	; The state-5 branch above unlocks both to $2C30 as before 16JJ.
+	move.w	#$2A20,(Camera_Max_X_pos).w
+	move.w	#$2A20,(Tails_Max_X_pos).w
+.done16JA:
 	rts
 ; ===========================================================================
 ; loc_F446:
@@ -27701,10 +28426,16 @@ Obj37_Init:
 	beq.s	+			; if not, branch
 	move.w	(Ring_count_2P).w,d5	; use Tails' ring counter instead
 +
-	moveq	#32,d0
-	cmp.w	d0,d5		; has player over 33 rings?
-	blo.s	+		; if not, branch
-	move.w	d0,d5		; if yes, limit to 32 rings
+	moveq	#32,d0		; original maximum in single-player
+	; 16KP: each cooperative player spills at most 16 rings, even in
+	; arenas temporarily displayed as single-screen coop.
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.ringCapReady16KP
+	moveq	#16,d0
+.ringCapReady16KP:
+	cmp.w	d0,d5
+	blo.s	+
+	move.w	d0,d5
 +
 	subq.w	#1,d5
 	move.w	#$288,d4	; set initial angle
@@ -28143,6 +28874,8 @@ Obj26_Init:
 +
 	move.b	#$46,collision_flags(a0)
 	move.b	subtype(a0),anim(a0)	; subtype = icon to display
+	; 16IR: restore existing life-face tile pair when a Sonic 1UP spawns in CPZ2P.
+	jsr	(CPZ2P_RefreshSonic1UP16IR).l
 	tst.w	(Two_player_mode).w	; is it two player mode?
 	bra.s	Obj26_Main		; TESTE 08: preserve original monitor icon in 2P
 	move.b	#9,anim(a0)		; use '?' icon
@@ -28176,6 +28909,18 @@ SolidObject_Monitor:
 	bsr.w	SolidObject_Monitor_Tails
 ; loc_12A4E:
 Obj26_Animate:
+	; 16IY: graphics of the Sonic 1UP may be overwritten when the
+	; Tails camera revisits CPZ2. Refresh 4 existing tiles every 8 frames
+	; while visible, using the 16IR helper (no new VRAM allocation).
+	cmpi.b	#2,routine(a0)
+	bne.s	.monitorAnim16IY
+	btst	#render_flags.on_screen,render_flags(a0)
+	beq.s	.monitorAnim16IY
+	move.b	(Level_frame_counter+1).w,d0
+	andi.b	#7,d0
+	bne.s	.monitorAnim16IY
+	jsr	(CPZ2P_RefreshSonic1UP16IR).l
+.monitorAnim16IY:
 	lea	(Ani_obj26).l,a1
 	bsr.w	AnimateSprite
 
@@ -30284,8 +31029,17 @@ Obj34_LoadStandardWaterAndAnimalArt:
 	move.b	(Current_Zone).w,d0
 	move.b	Animal_PLCTable(pc,d0.w),d0 ; load the animal graphics for the current zone
 	jsrto	JmpTo3_LoadPLC
-	; 16GO: Normal StdWtr and Animal PLCs load unmodified. Spiny/Grabber
-	; already live in the CPZ 2P atlas; no post-title enemy reload.
+	; 16GV: CPZ Act 2 2P uses a completely isolated 8-tile bubble bank.
+	; The original 3rd surface frame is unused by 2P mappings.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzBubblesDone16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzBubblesDone16GV
+	move.l	#ArtUnc_CPZ2P_Bubbles16GV,d1
+	move.w	#$7000,d2
+	move.w	#tiles_to_words(8),d3
+	jsr	(QueueDMATransfer).l
+.cpzBubblesDone16GV:
 +
 	bra.w	DeleteObject		; delete the title card object
 ; ===========================================================================
@@ -33845,6 +34599,13 @@ BuildSprites_P1_LevelLoop:
 ; loc_1698C:
 BuildSprites_P1_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
+	; 16KP: bubbles from both characters are world-space objects.
+	; Each camera performs its own visibility checks below.
+	; 16GS: don't render the Tails surface objects on the Sonic view.
+	cmpa.w	#CPZ2P_WaterSurface1,a0
+	beq.w	BuildSprites_P1_NextObj
+	cmpa.w	#CPZ2P_WaterSurface2,a0
+	beq.w	BuildSprites_P1_NextObj
 
 	; These is a sanity check, to detect invalid objects which should not
 	; have been queued for display. S3K gets rid of this, since it
@@ -33907,6 +34668,13 @@ BuildSprites_P1_ApproxYCheck:
 	addi.w	#spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
 ; loc_16A2A:
 BuildSprites_P1_DrawSprite:
+	; 16JC: CPZ2 boss objects may be created AND displayed in the same
+	; frame (pipe segments, droplets). Resolve interlace mappings here
+	; as well, before the sprite table reads their piece definitions.
+	cmpi.b	#ObjID_CPZBoss,id(a0)
+	bne.s	.normalMap16JC
+	jsr	(CoopCPZ2BossMap16JA).l
+.normalMap16JC:
 	movea.l	mappings(a0),a1
 	moveq	#0,d1
 	btst	#render_flags.static_mappings,d4
@@ -33999,7 +34767,13 @@ BuildSprites_P2_LevelLoop:
 ; loc_16AA6:
 BuildSprites_P2_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
+	; 16GS: don't render the Sonic surface objects on the Tails view.
+	cmpa.w	#WaterSurface1,a0
+	beq.w	BuildSprites_P2_NextObj
+	cmpa.w	#WaterSurface2,a0
+	beq.w	BuildSprites_P2_NextObj
 
+	; 16KP: show either player's world-space bubbles when within P2 view.
 	; These is a sanity check, to detect invalid objects which should not
 	; have been queued for display. S3K gets rid of this, since it
 	; should not be needed and it just slows this code down.
@@ -34060,6 +34834,13 @@ BuildSprites_P2_ApproxYCheck:
 	addi.w	#spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
 ; loc_16B3E:
 BuildSprites_P2_DrawSprite:
+	; 16JC: CPZ2 boss objects may be created AND displayed in the same
+	; frame (pipe segments, droplets). Resolve interlace mappings here
+	; as well, before the sprite table reads their piece definitions.
+	cmpi.b	#ObjID_CPZBoss,id(a0)
+	bne.s	.normalMap16JC
+	jsr	(CoopCPZ2BossMap16JA).l
+.normalMap16JC:
 	movea.l	mappings(a0),a1
 	moveq	#0,d1
 	btst	#render_flags.static_mappings,d4
@@ -39434,6 +40215,22 @@ Obj01_Init_Continued:
 ; ---------------------------------------------------------------------------
 ; loc_1A030: Obj_01_Sub_2:
 Obj01_Control:
+	; 16KJ: Na CPZ2/2P, o Obj0A controla sozinho Sonic durante
+	; os 120 quadros de afogamento. Evitar atualizar fisica/agua
+	; e controles em paralelo a esse deslocamento. Tails e 1P intactos.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalControl16KJ
+	tst.w	(Two_player_mode).w
+	beq.s	.normalControl16KJ
+	cmpi.b	#AniIDSonAni_Drown,anim(a0)
+	bne.s	.normalControl16KJ
+	tst.w	(Sonic_BreathingBubbles+obj0a_time_until_freeze).w
+	beq.s	.normalControl16KJ
+	; Preservar a animacao e os graficos; o Obj0A move Sonic.
+	bsr.w	Sonic_Animate
+	bsr.w	LoadSonicDynPLC
+	jmp	(DisplaySprite).l
+.normalControl16KJ:
 	tst.w	(Debug_mode_flag).w	; is debug cheat enabled?
 	beq.s	+			; if not, branch
 	btst	#button_B,(Ctrl_1_Press).w	; is button B pressed?
@@ -39554,6 +40351,8 @@ Obj01_ChkShoes:
 	move.w	#$A00,(Sonic_top_speed).w		; restore Super Sonic's top speed
 	move.w	#$30,(Sonic_acceleration).w		; restore Super Sonic's acceleration
 	move.w	#$100,(Sonic_deceleration).w	; restore Super Sonic's deceleration
+	; 16IY: speed shoes timeout must not restore land-Super while underwater.
+	jsr	(CPZ2P_ApplySonicSuperWaterStats16IY).l
 ; loc_1A14A:
 Obj01_RmvSpeed:
 	bclr	#status_secondary.speed_shoes,status_secondary(a0)	; remove speed shoes
@@ -40756,6 +41555,8 @@ Sonic_CheckGoSuper:
 	move.w	#$A00,(Sonic_top_speed).w
 	move.w	#$30,(Sonic_acceleration).w
 	move.w	#$100,(Sonic_deceleration).w
+	; 16IY: Super already submerged must use stock 1P water stats.
+	jsr	(CPZ2P_ApplySonicSuperWaterStats16IY).l
 	move.w	#0,invincibility_time(a0)
 	bset	#status_secondary.invincible,status_secondary(a0)	; make Sonic invincible
 	; TESTE 16EW: aplicar a Tails o estado Super enquanto Sonic ativa.
@@ -40858,6 +41659,8 @@ CoopSuperTailsActivate16EW:
 	move.w	#$A00,(Tails_top_speed).w
 	move.w	#$30,(Tails_acceleration).w
 	move.w	#$100,(Tails_deceleration).w
+	; 16IY: apply 1P Sonic-style Super water stats to Tails as well.
+	jsr	(CPZ2P_ApplyTailsSuperWaterStats16IY).l
 	; Evitar sprite duplicado, mesmo quando o shield ja existia.
 	clr.b	(Tails_Shield+routine).w
 	move.b	#ObjID_Shield,(Tails_Shield+id).w
@@ -41698,6 +42501,8 @@ Obj01_Hurt_Normal:
 	tst.b	routine_secondary(a0)
 	bmi.w	Sonic_HurtInstantRecover
 	jsr	(ObjectMove).l
+	; 16IV: durante dano, Sonic_Water normal nao e executada.
+	jsr	(CPZ2P_SonicHurtWaterExit16IV).l
 	addi.w	#$30,y_vel(a0)
 	btst	#status.player.underwater,status(a0)
 	beq.s	+
@@ -41901,8 +42706,14 @@ Obj01_ResetLevel_Part2:
 .coopRespawn15H:
 	move.b	#0,(Scroll_lock).w
 	move.b	#$A,routine(a0)	; => Obj01_Respawning
-	move.w	(Saved_x_pos).w,x_pos(a0)
-	move.w	(Saved_y_pos).w,y_pos(a0)
+	; 16JN: while waiting at CPZ2's boss platforms, a death returns
+	; only THIS player to the already-approved boss respawn point.
+	; Do not overwrite the checkpoint of the other player or earlier acts.
+	move.w	(Saved_x_pos).w,d0
+	move.w	(Saved_y_pos).w,d1
+	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
+	move.w	d0,x_pos(a0)
+	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile).w,art_tile(a0)
 	move.w	(Saved_Solid_bits).w,top_solid_bit(a0)
 	clr.w	(Ring_count).w
@@ -41914,6 +42725,10 @@ Obj01_ResetLevel_Part2:
 	move.w	#0,inertia(a0)
 	move.b	#1<<status.player.in_air,status(a0)
 	move.w	#0,move_lock(a0)
+	; 16IV: a morte na agua limpa underwater, mas nao as estatisticas.
+	; Restaurar apenas CPZ2/2P, incluindo Super e Speed Shoes ativos.
+	jsr	(CPZ2P_RestoreSonicPhysics16IV).l
+	jsr	(CPZ2P_ResetAirAtRespawn16IY).l
 	move.w	#0,restart_countdown(a0)
 
 return_1B31A:
@@ -41952,6 +42767,9 @@ Obj01_Respawning:
 	bset	#status_secondary.invincible,status_secondary(a0)
 	clr.w	invincibility_time(a0)
 .sonicRespawnSuperDone16GK:
+	; 16IV: checkpoint pode estar dentro d'agua. Inicializar ar e
+	; entrar com a fisica subaquatica antes do 1o frame de controle.
+	jsr	(CPZ2P_SonicCheckpointWater16IV).l
 	move.b	#2,routine(a0)	; => Obj01_Control
 +
 	bsr.w	Sonic_Animate
@@ -42434,9 +43252,32 @@ LoadSonicDynPLC:
 .normalSonicPLC16ET:
 ; loc_1B84E:
 LoadSonicDynPLC_Part2:
-	cmp.b	(Sonic_LastLoadedDPLC).w,d0
-	beq.s	return_1B89A
+	; 16KQ: replace exactly the original 6-byte cmp/beq with a 6-byte
+	; long jump. Everything after this is kept at the SAME ROM address.
+	jmp	(SonicHurtDMASafe16KQ).l
+LoadSonicDynPLC_Part2_Continue16KQ:
 	move.b	d0,(Sonic_LastLoadedDPLC).w
+	; 16IS: Grabber's original Float frames ($54/$59) require scanline
+	; repacking for the 2P interlaced VDP. Keep the exact original
+	; animation and reuse Sonic's existing $F000 sprite pattern slot.
+	; All other Sonic animation frames and 1P retain the stock DPLC.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzGrabberNormalDPLC16IS
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzGrabberNormalDPLC16IS
+	cmpi.b	#$54,d0
+	beq.s	.cpzGrabberFrame54_16IS
+	cmpi.b	#$59,d0
+	bne.s	.cpzGrabberNormalDPLC16IS
+	move.l	#ArtUnc_CPZ2P_GrabFloat59_16IS,d1
+	bra.s	.cpzGrabberLoadFloat16IS
+.cpzGrabberFrame54_16IS:
+	move.l	#ArtUnc_CPZ2P_GrabFloat54_16IS,d1
+.cpzGrabberLoadFloat16IS:
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Sonic),d2
+	move.w	#tiles_to_words(18),d3
+	jmp	(QueueDMATransfer).l
+.cpzGrabberNormalDPLC16IS:
 	lea	(MapRUnc_Sonic).l,a2
 	add.w	d0,d0
 	adda.w	(a2,d0.w),a2
@@ -42704,6 +43545,8 @@ Obj02_ChkShoes:		; Checks if Speed Shoes have expired and disables them if they 
 	move.w	#$A00,(Tails_top_speed).w
 	move.w	#$30,(Tails_acceleration).w
 	move.w	#$100,(Tails_deceleration).w
+	; 16IY: expiry returns Super water stats instead of land stats.
+	jsr	(CPZ2P_ApplyTailsSuperWaterStats16IY).l
 .noSuperShoes16EW:
 ; Obj02_RmvSpeed:
 	bclr	#status_secondary.speed_shoes,status_secondary(a0)
@@ -43210,6 +44053,8 @@ Obj02_InWater:
 	move.w	#$300,(Tails_top_speed).w
 	move.w	#6,(Tails_acceleration).w
 	move.w	#$40,(Tails_deceleration).w
+	; 16IY: only when Tails is Super and actually underwater.
+	jsr	(CPZ2P_ApplyTailsSuperWaterStats16IY).l
 	asr	x_vel(a0)
 	asr	y_vel(a0)
 	asr	y_vel(a0)
@@ -44051,6 +44896,14 @@ Tails_Jump:
 	cmpi.w	#6,d1		; does Tails have enough room to jump?
 	blt.w	return_1C6C2	; if not, branch
 	move.w	#$680,d2
+	; 16KF: Super Tails gets the same $800 jump as Super Sonic,
+	; but only in cooperative 2P. Underwater jump remains $380.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalJump16KF
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.normalJump16KF
+	move.w	#$800,d2
+.normalJump16KF:
 	btst	#status.player.underwater,status(a0)	; Test if underwater
 	beq.s	+
 	move.w	#$380,d2	; set lower jump speed if underwater
@@ -44715,14 +45568,18 @@ Tails_ResetOnFloor_Part3:
 	bclr	#status.player.pushing,status(a0)
 	bclr	#status.player.rolljumping,status(a0)
 	move.b	#0,jumping(a0)
+	; 16IZ: landing clears only the chain belonging to this player.
+	tst.w	(Two_player_mode).w
+	beq.s	.chain1P16IZ
+	clr.w	(CoopChainCounterTails16IZ).w
+	bra.s	.chainDone16IZ
+.chain1P16IZ:
     if fixBugs
-	; Without this check, AI Tails will ruin the player's
-	; combo when he touches the floor.
 	cmpi.w	#2,(Player_mode).w
-	bne.s	+
+	bne.s	.chainDone16IZ
     endif
-	move.w	#0,(Chain_Bonus_counter).w
-+
+	clr.w	(Chain_Bonus_counter).w
+.chainDone16IZ:
 	move.b	#0,flip_angle(a0)
 	move.b	#0,flip_turned(a0)
 	move.b	#0,flips_remaining(a0)
@@ -44742,6 +45599,8 @@ return_1CBC4:
 ; loc_1CBC6:
 Obj02_Hurt:
 	jsr	(ObjectMove).l
+	; 16IV: atualizar a saida da agua durante knockback.
+	jsr	(CPZ2P_TailsHurtWaterExit16IV).l
 	addi.w	#$30,y_vel(a0)
 	btst	#status.player.underwater,status(a0)
 	beq.s	+
@@ -44930,8 +45789,13 @@ Obj02_ResetLevel_Part2:
 Obj02_ResetLevel_Part3:
 	move.b	#0,(Scroll_lock_P2).w
 	move.b	#$A,routine(a0)	; => Obj02_Respawning
-	move.w	(Saved_x_pos_2P).w,x_pos(a0)
-	move.w	(Saved_y_pos_2P).w,y_pos(a0)
+	; 16JN: same CPZ2 platform-only return for Tails, independent
+	; from Sonic's checkpoint/respawn state.
+	move.w	(Saved_x_pos_2P).w,d0
+	move.w	(Saved_y_pos_2P).w,d1
+	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
+	move.w	d0,x_pos(a0)
+	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile_2P).w,art_tile(a0)
 	move.w	(Saved_Solid_bits_2P).w,top_solid_bit(a0)
 	clr.w	(Ring_count_2P).w
@@ -44943,6 +45807,9 @@ Obj02_ResetLevel_Part3:
 	move.w	#0,inertia(a0)
 	move.b	#1<<status.player.in_air,status(a0)
 	move.w	#0,move_lock(a0)
+	; 16IV: evitar reaparecer com aceleracao/velocidade de agua.
+	jsr	(CPZ2P_RestoreTailsPhysics16IV).l
+	jsr	(CPZ2P_ResetAirAtRespawn16IY).l
 
 return_1CD8E:
 	rts
@@ -44979,6 +45846,8 @@ Obj02_Respawning:
 	bset	#status_secondary.invincible,status_secondary(a0)
 	clr.w	invincibility_time(a0)
 .tailsRespawnSuperDone16GK:
+	; 16IV: mesmo criterio para checkpoint de Tails dentro d'agua.
+	jsr	(CPZ2P_TailsCheckpointWater16IV).l
 	move.b	#2,routine(a0)
 +
 	bsr.w	Tails_Animate
@@ -45004,6 +45873,8 @@ CoopEHZBossRespawnGrace16CD:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkGrace16CG
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.checkGrace16CG
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.done16CD
 .checkGrace16CG:
 	cmpi.b	#6,(Dynamic_Resize_Routine).w	; EHZ2 ja entrou na arena
@@ -45625,6 +46496,8 @@ obj0a_next_bubble_timer             = objoff_3A
 ;obj0a_character                    = objoff_3C
 
 ; Sprite_1D320:
+Map_CPZ2P_Bubbles_16GV:	include "mappings/sprite/CPZ2P_Bubbles_16GV.asm"
+
 Obj0A:
 	moveq	#0,d0
 	move.b	routine(a0),d0
@@ -45654,6 +46527,20 @@ Obj0A_Init:
 	move.l	#Obj24_MapUnc_1FC18,mappings(a0)
 +
 	move.w	#make_art_tile(ArtTile_ArtNem_BigBubbles,0,1),art_tile(a0)
+	; 16GV: CPZ2 2P bubbles are at $7000..$70FF; two private number
+	; banks $7100..$717F. All other zones retain original resources.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzAirArtDone16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzAirArtDone16GV
+	move.l	#Map_CPZ2P_BubblesSonic16GV,mappings(a0)
+	tst.b	obj0a_character+3(a0)
+	beq.s	.cpzAirMap16GV
+	move.l	#Map_CPZ2P_BubblesTails16GV,mappings(a0)
+.cpzAirMap16GV:
+	move.w	#make_art_tile($380,0,1),art_tile(a0)
+	jsr	(Adjust2PArtPointer).l
+.cpzAirArtDone16GV:
 	move.b	#1<<render_flags.on_screen|1<<render_flags.level_fg,render_flags(a0)
 	move.b	#16,width_pixels(a0)
 	move.b	#1,priority(a0)
@@ -45714,7 +46601,7 @@ Obj0A_Wobble:
 	; this call out of range, so it has to be extended to a word.
 	bsr.w	Obj0A_BecomeNumberMaybe
     else
-	bsr.s	Obj0A_BecomeNumberMaybe
+	bsr.w	Obj0A_BecomeNumberMaybe
     endif
 	jsr	(ObjectMove).l
 	_btst	#render_flags.on_screen,render_flags(a0)
@@ -45733,7 +46620,7 @@ Obj0A_DisplayNumber:
 
 ; loc_1D41A:
 Obj0A_Display:
-	bsr.s	Obj0A_BecomeNumberMaybe
+	bsr.w	Obj0A_BecomeNumberMaybe
 	lea	(Ani_obj0A).l,a1
 	jsr	(AnimateSprite).l
     if fixBugs
@@ -45741,6 +46628,15 @@ Obj0A_Display:
 	; countdown graphics will appear incorrectly. The cause is a missing
 	; call to 'Obj0A_LoadCountdownArt'.
 	bsr.w	Obj0A_LoadCountdownArt
+    else
+	; 16GV: CPZ2 2P also needs the current countdown digit's art
+	; when bubbles transition directly into Obj0A_Display.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzNumberAlreadyLoaded16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzNumberAlreadyLoaded16GV
+	bsr.w	Obj0A_LoadCountdownArt
+.cpzNumberAlreadyLoaded16GV:
     endif
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -45797,6 +46693,14 @@ Obj0A_BecomeNumberMaybe:
 	move.w	d0,y_pixel(a0)
 
 	move.b	#$C,routine(a0) ; Obj0A_AirLeft
+	; 16GV: while in CPZ2P, number bubbles remain world-space objects;
+	; each viewport renders only its owner's numbers with its own camera.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzNumberDone16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzNumberDone16GV
+	move.b	#1<<render_flags.level_fg,render_flags(a0)
+.cpzNumberDone16GV:
 
 return_1D4BE:
 	rts
@@ -45826,6 +46730,12 @@ Obj0A_WobbleData:
 ; the countdown numbers go over the dust and splash effect tiles in VRAM
 ; loc_1D5C0:
 Obj0A_LoadCountdownArt:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzUseOriginalNumbers16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzUseOriginalNumbers16GV
+	bra.w	CPZ2P_LoadCountdownArt16GV
+.cpzUseOriginalNumbers16GV:
 	moveq	#0,d1
 	move.b	mapping_frame(a0),d1
 	cmpi.b	#8,d1
@@ -45850,6 +46760,31 @@ Obj0A_LoadCountdownArt:
 	jsr	(QueueDMATransfer).l
 
 return_1D604:
+	rts
+
+; 16GV: One 8x16 countdown digit per player, separate VRAM targets.
+; Changes only at transitions; 2 tiles = 64 bytes, no dust overwrite.
+CPZ2P_LoadCountdownArt16GV:
+	moveq	#0,d1
+	move.b	mapping_frame(a0),d1
+	cmpi.b	#8,d1
+	blo.s	.cpzDone16GV
+	cmpi.b	#$E,d1
+	bhs.s	.cpzDone16GV
+	cmp.b	obj0a_current_dplc(a0),d1
+	beq.s	.cpzDone16GV
+	move.b	d1,obj0a_current_dplc(a0)
+	subq.w	#8,d1
+	lsl.w	#6,d1
+	addi.l	#ArtUnc_CPZ2P_Countdown16GV,d1
+	move.w	#$7100,d2
+	tst.b	obj0a_character+3(a0)
+	beq.s	.cpzReady16GV
+	move.w	#$7140,d2
+.cpzReady16GV:
+	move.w	#tiles_to_words(2),d3
+	jsr	(QueueDMATransfer).l
+.cpzDone16GV:
 	rts
 ; ===========================================================================
 
@@ -45890,7 +46825,19 @@ Obj0A_Countdown:
 	cmpi.w	#12,d0
 	bhi.s	Obj0A_ReduceAir	; play drowning theme when there are 12 seconds left
 	bne.s	+
-	; Play countdown music if this is player 1.
+	; 16GV: CPZ2P countdown can be started by EITHER player, but
+	; the global soundtrack is changed only once.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzOriginalMusic16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzOriginalMusic16GV
+	tst.b	(CPZ2P_MusicFlag16GV).w
+	bne.s	+
+	move.b	#1,(CPZ2P_MusicFlag16GV).w
+	move.w	#MusID_Countdown,d0
+	jsr	(PlayMusic).l
+	bra.s	+
+.cpzOriginalMusic16GV:
 	tst.b	obj0a_character+3(a0)
 	bne.s	+
 	move.w	#MusID_Countdown,d0
@@ -45905,9 +46852,16 @@ Obj0A_Countdown:
 ; ===========================================================================
 ; loc_1D68C:
 Obj0A_WarnSound:
-	; If this is player 1, then play the "ding-ding" warning sound.
+	; Original suppresses Tails' warning in 1P. In CPZ2P either
+	; controller receives the warnings for its own countdown.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzWarningOriginal16GV
+	tst.w	(Two_player_mode).w
+	bne.s	.cpzPlayWarning16GV
+.cpzWarningOriginal16GV:
 	tst.b	obj0a_character+3(a0)
 	bne.s	Obj0A_ReduceAir
+.cpzPlayWarning16GV:
 	move.w	#SndID_WaterWarning,d0
 	jsr	(PlaySound).l
 
@@ -45922,8 +46876,16 @@ Obj0A_ReduceAir:
 	move.b	#10,obj0a_total_bubbles_to_spawn(a0) ; spawn ten bubbles
 	move.w	#1,obj0a_flags(a0)
 	move.w	#60*2,obj0a_time_until_freeze(a0) ; two seconds until the world pauses
+	; 16GV: CPZ2P countdown track stays until the drowning animation
+	; reaches the normal death routine, not while the player is drowning.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzDrownOriginal16GV
+	tst.w	(Two_player_mode).w
+	bne.s	.cpzSkipResumeDrown16GV
+.cpzDrownOriginal16GV:
 	movea.l	a2,a1
 	bsr.w	ResumeMusic
+.cpzSkipResumeDrown16GV:
 	move.l	a0,-(sp)
 	movea.l	a2,a0
 	bsr.w	Sonic_ResetOnFloor_Part2
@@ -45934,12 +46896,25 @@ Obj0A_ReduceAir:
 	move.w	#0,x_vel(a0)
 	move.w	#0,inertia(a0)
 	movea.l	(sp)+,a0 ; load 0bj address ; restore a0 = obj0A
+	; 16GV: never lock the shared deformation/camera when only one
+	; player drowns. The other viewport continues normally in CPZ2P.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzDrownOriginalCam16GV
+	tst.w	(Two_player_mode).w
+	bne.s	+
+.cpzDrownOriginalCam16GV:
 	cmpa.w	#MainCharacter,a2
 	bne.s	+	; if it isn't player 1, branch
 	move.b	#1,(Deform_lock).w
     if fixBugs
 	move.b	#2,routine(a2)		; force Sonic into their normal state
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzPauseHud16GV
+	tst.w	(Two_player_mode).w
+	bne.s	.cpzHudDone16GV
+.cpzPauseHud16GV:
 	clr.b	(Update_HUD_timer).w	; stop the timer
+.cpzHudDone16GV:
     endif
 +
 	rts
@@ -45950,6 +46925,15 @@ Obj0A_PlayerHasDrowned:
 	bne.s	+
 	; Signal that the player is dead.
 	move.b	#6,routine(a2)
+	; Only after the drowning animation: restore soundtrack if nobody
+	; else is still undergoing the countdown.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzEndDrown16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzEndDrown16GV
+	movea.l	a2,a1
+	bsr.w	ResumeMusic
+.cpzEndDrown16GV:
 	rts
 ; ---------------------------------------------------------------------------
 +	; Move the player downwards as they drown.
@@ -46018,6 +47002,14 @@ Obj0A_MakeBubbleNow:
 ; ---------------------------------------------------------------------------
 ; loc_1D7C6:
 Obj0A_MakeNumberBubbleMaybe:
+	; 16KJ: remover somente os DIGITOS (5..0) na CPZ2/2P.
+	; Manter as bolhas normais e as bolhas de afogamento.
+	; O controle de ar e os avisos sonoros nao mudam.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.keepNumberLegacy16KJ
+	tst.w	(Two_player_mode).w
+	bne.w	Obj0A_DoneCreatingBubble
+.keepNumberLegacy16KJ:
 	; The player has not drowned.
 
 	; If it's not time to create a number bubble, then skip this.
@@ -46064,12 +47056,43 @@ return_1D81C:
 
 ; loc_1D81E:
 ResumeMusic:
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzResumeLegacy16GV
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzResumeLegacy16GV
+	; Countdown is global, but the life state is NOT. Only stop music
+	; if the other player is not still in their own underwater countdown.
+	tst.b	(CPZ2P_MusicFlag16GV).w
+	beq.w	ResumeMusic_Done
+	; Do not touch a2: callers may hold their character/object in it.
+	cmpa.w	#MainCharacter,a1
+	bne.s	.cpzCheckSonic16GV
+	btst	#status.player.underwater,(Sidekick+status).w
+	beq.s	.cpzRestoreMusic16GV
+	cmpi.b	#12,(Sidekick+air_left).w
+	bhi.s	.cpzRestoreMusic16GV
+	cmpi.b	#6,(Sidekick+routine).w
+	blo.w	ResumeMusic_Done
+	bra.s	.cpzRestoreMusic16GV
+.cpzCheckSonic16GV:
+	btst	#status.player.underwater,(MainCharacter+status).w
+	beq.s	.cpzRestoreMusic16GV
+	cmpi.b	#12,(MainCharacter+air_left).w
+	bhi.s	.cpzRestoreMusic16GV
+	cmpi.b	#6,(MainCharacter+routine).w
+	blo.w	ResumeMusic_Done
+.cpzRestoreMusic16GV:
+	clr.b	(CPZ2P_MusicFlag16GV).w
+	bra.s	.cpzPlayMusic16GV
+.cpzResumeLegacy16GV:
 	cmpi.b	#12,air_left(a1)
 	bhi.s	ResumeMusic_Done	; branch if countdown hasn't started yet
 
 	cmpa.w	#MainCharacter,a1
 	bne.s	ResumeMusic_Done	; branch if it isn't player 1
 
+	; 16GV: on split-screen choose surviving player's music effect if any.
+.cpzPlayMusic16GV:
 	move.w	(Level_Music).w,d0	; prepare to play current level's music
 
 	btst	#status_secondary.invincible,status_secondary(a1)
@@ -46840,7 +47863,7 @@ Obj7E_Init:
 	move.b	#1,priority(a0)
 	move.b	#$18,width_pixels(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_SuperSonic_stars,0,0),art_tile(a0)
-	bsr.w	Adjust2PArtPointer
+	jsr	(Adjust2PArtPointer).l
 	btst	#high_priority_bit,(MainCharacter+art_tile).w
 	beq.s	Obj7E_Main
 	bset	#high_priority_bit,art_tile(a0)
@@ -48755,7 +49778,7 @@ Obj79_MakeSpecialStars:
 	moveq	#4-1,d1 ; execute the loop 4 times (1 for each star)
 	moveq	#0,d2
 
--	bsr.w	AllocateObjectAfterCurrent
+-	jsr	(AllocateObjectAfterCurrent).l
 	bne.s	+	; rts
 	_move.b	id(a0),id(a1) ; load obj79
 	move.l	#Obj79_MapUnc_1F4A0,mappings(a1)
@@ -49860,6 +50883,25 @@ loc_20130:
 	jsr	(AnimateSprite).l
 
 loc_2013C:
+	; 16JY: freeze the eight CPZ2 arena trapdoors closed immediately
+	; after the cooperative Eggman is defeated.  State 1 is set by
+	; Obj5D_Defeated; Boss_defeated_flag is only set much later, after
+	; capsule/animal PLC, so it must NOT be used for this timing.
+	; This affects Obj0B at X=$2A10..$2B70 exclusively, 2P CPZ2 only.
+	; Mapping frame 0 is the flat, solid frame (PlatformObject below).
+	tst.w	(Two_player_mode).w
+	beq.s	.normal16JY
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normal16JY
+	tst.b	(CPZ2P_BossExitState16JA).w
+	beq.s	.normal16JY
+	cmpi.w	#$2A10,x_pos(a0)
+	blo.s	.normal16JY
+	cmpi.w	#$2B70,x_pos(a0)
+	bhi.s	.normal16JY
+	clr.b	mapping_frame(a0)
+	clr.b	anim(a0)
+.normal16JY:
 	tst.b	mapping_frame(a0)
 	bne.s	+
 	moveq	#0,d1
@@ -50237,6 +51279,16 @@ Obj04_Init:
 	addq.b	#2,routine(a0) ; => Obj04_Action
 	move.l	#Obj04_MapUnc_20A0E,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_WaterSurface,0,1),art_tile(a0)
+	; 16GS: water surface occupies the old 2P-only pylon sprite slot.
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzWtrMapDone16GS
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.cpzWtrMapDone16GS
+	move.l	#Map_CPZ_Water2P16GS,mappings(a0)
+	; 16HZ: use the full WaterSurface art set in its normal VRAM slot
+	; so the 2P surface can use all 3 animation frames cleanly.
+	move.w	#make_art_tile(ArtTile_ArtNem_WaterSurface,0,1),art_tile(a0)
+.cpzWtrMapDone16GS:
 	jsrto	JmpTo12_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$80,width_pixels(a0)
@@ -50343,6 +51395,7 @@ BranchTo_JmpTo10_DisplaySprite ; BranchTo
 ; sprite mappings
 ; -------------------------------------------------------------------------------
 Obj04_MapUnc_20A0E:	include "mappings/sprite/obj04_a.asm"
+Map_CPZ_Water_2P16GS:	include "mappings/sprite/CPZ_WaterSurface_2P_16GS.asm"
 ; -------------------------------------------------------------------------------
 ; sprite mappings
 ; -------------------------------------------------------------------------------
@@ -50552,7 +51605,7 @@ Obj74_Main:
 	move.w	d2,d3
 	addq.w	#1,d3
 	move.w	x_pos(a0),d4
-	bsr.w	SolidObject_Always
+	jsr	(SolidObject_Always).l
 	tst.w	(Two_player_mode).w
 	bne.s	+
 	move.w	x_pos(a0),d0
@@ -51129,7 +52182,7 @@ loc_21562:
 	bhs.s	return_215BE
 	tst.b	obj_control(a1)
 	bne.s	return_215BE
-	bsr.w	RideObject_SetRide
+	jsr	(RideObject_SetRide).l
 	rts
 ; ---------------------------------------------------------------------------
 
@@ -51157,7 +52210,7 @@ loc_215A8:
 	subi.w	#$10,d1
 	cmpi.w	#$30,d1
 	bhs.s	return_215BE
-	bsr.w	RideObject_SetRide
+	jsr	(RideObject_SetRide).l
 
 return_215BE:
 	rts
@@ -53163,7 +54216,12 @@ Obj2F_Init:
 	bset	#render_flags.explicit_height,render_flags(a0)
 ; loc_23368:
 Obj2F_Main:
+	; 16IZ: snapshot each player's own combo before SolidObject moves them.
 	move.w	(Chain_Bonus_counter).w,objoff_38(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.snapshotDone16IZ
+	move.w	(CoopChainCounterTails16IZ).w,objoff_3A(a0)
+.snapshotDone16IZ:
 	move.b	(MainCharacter+anim).w,objoff_32(a0)
 	move.b	(Sidekick+anim).w,objoff_33(a0)
 	moveq	#0,d1
@@ -53215,6 +54273,13 @@ loc_233F0:
 	lea	(Sidekick).w,a1 ; a1=character
 	move.b	objoff_33(a0),d0
 	bsr.s	loc_2343E
+	; 16IZ: simultaneous break uses Sonic if he is rolling, as Obj32.
+	tst.w	(Two_player_mode).w
+	beq.s	.bothOwnerDone16IZ
+	cmpi.b	#AniIDSonAni_Roll,objoff_32(a0)
+	bne.s	.bothOwnerDone16IZ
+	lea	(MainCharacter).w,a1
+.bothOwnerDone16IZ:
 	bra.w	loc_234A4
 ; ===========================================================================
 
@@ -53279,7 +54344,16 @@ loc_2349E:
 	bsr.s	loc_23444
 
 loc_234A4:
+	; 16IZ: restore only the breaker, not the other player's combo.
+	tst.w	(Two_player_mode).w
+	beq.s	.restoreSonic16IZ
+	cmpa.w	#Sidekick,a1
+	bne.s	.restoreSonic16IZ
+	move.w	objoff_3A(a0),(CoopChainCounterTails16IZ).w
+	bra.s	.restoreDone16IZ
+.restoreSonic16IZ:
 	move.w	objoff_38(a0),(Chain_Bonus_counter).w
+.restoreDone16IZ:
 	andi.b	#~standing_mask,status(a0)
 	lea	(Obj2F_FragmentVelocities).l,a4
 	moveq	#0,d0
@@ -53292,8 +54366,20 @@ loc_234A4:
 	neg.w	d1
 	addi.w	#9,d1
 	move.w	#$18,d2
+	; 16IZ: preserve the rock-breaking player's address across fragments.
+	tst.w	(Two_player_mode).w
+	beq.s	.original16IZ
+	move.l	a3,-(sp)
+	move.l	a1,-(sp)
+	jsrto	JmpTo_BreakObjectToPieces
+	movea.l	(sp)+,a3
+	bsr.w	SmashableObject_LoadPoints
+	movea.l	(sp)+,a3
+	bra.s	.finished16IZ
+.original16IZ:
 	jsrto	JmpTo_BreakObjectToPieces
 	bsr.w	SmashableObject_LoadPoints
+.finished16IZ:
 ; loc_234DC:
 Obj2F_Fragment:
 	jsrto	JmpTo8_ObjectMove
@@ -53370,7 +54456,12 @@ Obj32_Init:
 	move.b	#4,priority(a0)
 ; loc_23582:
 Obj32_Main:
+	; 16IZ: separate snapshots preserve the vanilla combo on breaking rocks.
 	move.w	(Chain_Bonus_counter).w,objoff_38(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.snapshotDone16IZ
+	move.w	(CoopChainCounterTails16IZ).w,objoff_3A(a0)
+.snapshotDone16IZ:
 	move.b	(MainCharacter+anim).w,breakableblock_mainchar_anim(a0)
 	move.b	(Sidekick+anim).w,breakableblock_sidekick_anim(a0)
 	moveq	#0,d1
@@ -53459,7 +54550,16 @@ Obj32_Destroy:
 	lea	(Object_Respawn_Table).w,a2
 	bset	#0,Obj_respawn_data-Object_Respawn_Table(a2,d0.w)
 .noPersistentSave16GL:
+	; 16IZ: only the character breaking this rock regains their snapshot.
+	tst.w	(Two_player_mode).w
+	beq.s	.restoreSonic16IZ
+	cmpa.w	#Sidekick,a1
+	bne.s	.restoreSonic16IZ
+	move.w	objoff_3A(a0),(CoopChainCounterTails16IZ).w
+	bra.s	.restoreDone16IZ
+.restoreSonic16IZ:
 	move.w	objoff_38(a0),(Chain_Bonus_counter).w
+.restoreDone16IZ:
 	andi.b	#~standing_mask,status(a0)
 	movea.l	objoff_3C(a0),a4
 	; 16GP: a1 aponta o personagem que destruiu a rocha.
@@ -53511,6 +54611,8 @@ Obj32_VelArray2:
 ; ===========================================================================
 ; loc_236A8:
 SmashableObject_LoadPoints:
+	tst.w	(Two_player_mode).w
+	bne.w	CoopSmashablePoints16IZ
 	jsrto	JmpTo3_AllocateObject
 	bne.s	+++	; rts
 	_move.b	#ObjID_Points,id(a1) ; load obj29
@@ -53571,6 +54673,66 @@ Obj32_MapUnc_23886:	include "mappings/sprite/obj32_b.asm"
 ; ===========================================================================
 
 	jmpTos JmpTo12_DisplaySprite,JmpTo22_DeleteObject,JmpTo3_AllocateObject,JmpTo9_MarkObjGone,JmpTo18_Adjust2PArtPointer,JmpTo_BreakObjectToPieces,JmpTo3_SolidObject,JmpTo8_ObjectMove
+
+; 16IZ: owner-specific scoring, including if points popup RAM is full.
+; Input: a0 rock, a3 owner. In 1P the original code above is unchanged.
+CoopSmashablePoints16IZ:
+	jsr	(CoopChainStep16IZ).l
+	cmpi.w	#$1E,d2	; 16+ in the player's own chain
+	bhs.s	.max16IZ
+	cmpi.w	#6,d2
+	blo.s	.index16IZ
+	moveq	#6,d2
+.index16IZ:
+	moveq	#0,d0
+	move.l	a2,-(sp)
+	lea	(SmashableObject_ScoreBonus).l,a2
+	move.w	(a2,d2.w),d0
+	movea.l	(sp)+,a2
+	bra.s	.notMax16IZ
+.max16IZ:
+	move.w	#1000,d0
+	moveq	#$A,d2
+.notMax16IZ:
+	move.w	d2,-(sp)
+	cmpa.w	#Sidekick,a3
+	bne.s	.sonic16IZ
+	jsr	(AddPoints2).l
+	bra.s	.awarded16IZ
+.sonic16IZ:
+	jsr	(AddPoints).l
+.awarded16IZ:
+	move.w	(sp)+,d2
+	move.w	d2,-(sp)
+	jsrto	JmpTo3_AllocateObject
+	bne.s	.noPopup16IZ
+	move.w	(sp)+,d2
+	_move.b	#ObjID_Points,id(a1)
+	move.w	x_pos(a0),x_pos(a1)
+	move.w	y_pos(a0),y_pos(a1)
+	lsr.w	#1,d2
+	move.b	d2,mapping_frame(a1)
+	rts
+.noPopup16IZ:
+	addq.w	#2,sp
+	rts
+
+; 16IZ: global 2P combo step for every enemy and smashable object.
+; a3 = owner, returns previous counter offset in d2, preserves a2.
+CoopChainStep16IZ:
+	move.l	a2,-(sp)
+	lea	(Chain_Bonus_counter).w,a2
+	tst.w	(Two_player_mode).w
+	beq.s	.increment16IZ
+	cmpa.w	#Sidekick,a3
+	bne.s	.increment16IZ
+	lea	(CoopChainCounterTails16IZ).w,a2
+.increment16IZ:
+	move.w	(a2),d2
+	addq.w	#2,(a2)
+	movea.l	(sp)+,a2
+	rts
+
 
 
 
@@ -65407,7 +66569,13 @@ Obj58_Init:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplArt16FK
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.htzExplArt16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalExplosion16BZ
+	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
+	move.w	#make_art_tile($3F0,0,1),art_tile(a0)
+	bra.s	.normalExplosion16BZ
+.htzExplArt16JA:
 	; 16FL: HTZ explosions at $BC00..$BDFF, after the boss atlas,
 	; safely away from capsule PLC at $D000..$D61F.
 	; Adjust2PArtPointer halves $5E0 to $2F0 (2P interlace tile index).
@@ -65444,7 +66612,13 @@ Obj58_Init:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplInit16DY
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.htzInit16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.noCnzInit16CP
+	move.w	#56,objoff_2A(a0)
+	bsr.w	CPZ2P_FieryUpdate16JA
+	bra.s	.noCnzInit16CP
+.htzInit16JA:
 	move.w	#56,objoff_2A(a0)
 	bsr.w	HTZ2P_FieryUpdate16FK
 	bra.s	.noCnzInit16CP
@@ -65468,7 +66642,14 @@ Obj58_Main:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplMain16DY
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.htzMain16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalMain16CP
+	subq.w	#1,objoff_2A(a0)
+	ble.w	JmpTo50_DeleteObject
+	bsr.w	CPZ2P_FieryUpdate16JA
+	jmpto	JmpTo33_DisplaySprite
+.htzMain16JA:
 	subq.w	#1,objoff_2A(a0)
 	ble.w	JmpTo50_DeleteObject
 	bsr.w	HTZ2P_FieryUpdate16FK
@@ -65533,6 +66714,30 @@ CNZ2P_FieryUpdate16CP:
 	movem.l	(sp)+,d0-d3/a1
 	rts
 ; ===========================================================================
+
+; 16JA: CPZ2 2P explosions, unique $3F0..$3FF VRAM bank.
+CPZ2P_FieryUpdate16JA:
+	movem.l	d0-d3/a1,-(sp)
+	moveq	#0,d0
+	move.w	(Level_frame_counter).w,d0
+	lsr.w	#3,d0
+	divu	#7,d0
+	swap	d0
+	move.b	d0,mapping_frame(a0)
+	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	beq.s	.done16JA
+	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
+	lsl.w	#8,d0
+	add.w	d0,d0
+	lea	(ArtUnc_CNZFieryFrames16CP).l,a1
+	adda.w	d0,a1
+	move.l	a1,d1
+	move.w	#tiles_to_bytes($3F0),d2
+	move.w	#$100,d3
+	jsr	(QueueDMATransfer).l
+.done16JA:
+	movem.l	(sp)+,d0-d3/a1
+	rts
 
 ; 16FK: HTZ2 2P explosions reuse the original 7-frame fiery art converted
 ; to 8x16 (ArtUnc_CNZFieryFrames16CP). No boss body/SAT/plane writes.
@@ -65793,8 +66998,55 @@ Obj5D_timer4		= objoff_3C
 Obj5D_invulnerable_time	= objoff_3E
 Obj5D_hover_counter	= objoff_3F
 
+; CPZ2 split-screen Obj5D graphics: original mappings/art_tile for 1P;
+; swap to explicit absolute interlace tiles on subsequent object frames.
+CoopCPZ2BossMap16JA:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JA
+	tst.b	routine(a0)
+	beq.s	.done16JA
+	move.l	mappings(a0),d0
+	cmpi.l	#Obj5D_MapUnc_2EADC,d0
+	beq.s	.useA16JA
+	cmpi.l	#Obj5D_MapUnc_2ED8C,d0
+	beq.s	.useB16JA
+	cmpi.l	#Obj5D_MapUnc_2EE88,d0
+	beq.s	.useC16JA
+	cmpi.l	#Obj5D_MapUnc_2EEA0,d0
+	bne.s	.done16JA
+	move.l	#Obj5D_MapUnc_D16JA,mappings(a0)
+	bra.s	.clearTileBase16JA
+.useA16JA:
+	move.l	#Obj5D_MapUnc_A16JA,mappings(a0)
+	bra.s	.clearTileBase16JA
+.useB16JA:
+	move.l	#Obj5D_MapUnc_B16JA,mappings(a0)
+	bra.s	.clearTileBase16JA
+.useC16JA:
+	move.l	#Obj5D_MapUnc_C16JA,mappings(a0)
+.clearTileBase16JA:
+	andi.w	#$E000,art_tile(a0)
+.done16JA:
+	rts
+
+CoopCPZ2BossTargetX16JA:
+	move.w	(MainCharacter+x_pos).w,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.done16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16JA
+	move.l	a1,-(sp)
+	jsr	(CoopBossSelectTarget16AS).l
+	move.w	x_pos(a1),d0
+	movea.l	(sp)+,a1
+.done16JA:
+	rts
+
 ; Sprite_2D734:
 Obj5D:
+	jsr	(CoopCPZ2BossMap16JA).l
 	moveq	#0,d0
 	move.b	routine(a0),d0
 	move.w	Obj5D_Index(pc,d0.w),d1
@@ -65952,7 +67204,7 @@ Obj5D_Main_Index:	offsetTable
 Obj5D_LookAtChar:
 	cmpi.b	#8,routine_secondary(a0)
 	bge.s	+
-	move.w	(MainCharacter+x_pos).w,d0
+	jsr	(CoopCPZ2BossTargetX16JA).l
 	sub.w	x_pos(a0),d0
 	bgt.s	++
 	bclr	#status.npc.x_flip,status(a0)
@@ -66006,7 +67258,14 @@ Obj5D_Main_StopExploding:
 	; Stop rising
 	clr.w	y_vel(a0)
 	jsrto	JmpTo_PlayLevelMusic
+	; 16JA: do not replace boss VRAM with animal art before Eggman leaves.
+	tst.w	(Two_player_mode).w
+	beq.s	.loadAnimals16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.skipAnimals16JA
+.loadAnimals16JA:
 	jsrto	JmpTo_LoadPLC_AnimalExplosion
+.skipAnimals16JA:
 
 Obj5D_Main_A_End:
 	bsr.w	Obj5D_Main_Move
@@ -66017,6 +67276,15 @@ Obj5D_Main_Retreat:
 	bset	#6,Obj5D_status2(a0)
 	move.w	#$400,x_vel(a0)
 	move.w	#-$40,y_vel(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.originalRetreat16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.originalRetreat16JA
+	; Keep arena sealed while Eggman flies completely past BOTH viewports.
+	cmpi.w	#$2C80,x_pos(a0)
+	bhs.w	Obj5D_Main_Delete
+	bra.w	Obj5D_Main_C_End
+.originalRetreat16JA:
 	cmpi.w	#$2C30,(Camera_Max_X_pos).w
 	bhs.s	+
 	addq.w	#2,(Camera_Max_X_pos).w
@@ -66032,6 +67300,13 @@ Obj5D_Main_C_End:
 ; ===========================================================================
 
 Obj5D_Main_Delete:
+	tst.w	(Two_player_mode).w
+	beq.s	.originalDelete16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.originalDelete16JA
+	move.b	#2,(CPZ2P_BossExitState16JA).w
+	clr.b	(Boss_spawn_delay).w
+.originalDelete16JA:
 	addq.l	#4,sp
 	movea.l	Obj5D_parent(a0),a1 ; a1=object
 	jsr	(DeleteObject2).l
@@ -66099,12 +67374,36 @@ return_2DAE8:
 Obj5D_Defeated:
 	moveq	#100,d0
 	jsrto	JmpTo2_AddPoints
+	tst.w	(Two_player_mode).w
+	beq.s	.singleScore16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.singleScore16JA
+	moveq	#100,d0
+	lea	(Sidekick).w,a3 ; 16JE: same global coop rule as EHZ/CNZ/HTZ/MCZ
+	jsr	(AddPoints2).l
+.singleScore16JA:
+	; 16JI: mark the ACTUAL moment of defeat so camera-left closure
+	; never depends on the delayed capsule/animal loading process.
+	tst.w	(Two_player_mode).w
+	beq.s	.noCPZ2Camera16JI
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noCPZ2Camera16JI
+	move.b	#1,(CPZ2P_BossExitState16JA).w
+.noCPZ2Camera16JI:
 	move.b	#8,routine_secondary(a0)	; => Obj5D_Main_Explode
 	move.w	#60*3-1,Obj5D_defeat_timer(a0)
 	movea.l	Obj5D_parent(a0),a1 ; a1=object
 	move.b	#4,anim(a1)
+	; 16JA: capsule art cannot overwrite boss bank C before flight ends.
+	tst.w	(Two_player_mode).w
+	beq.s	.loadCapsule16JA
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.noCapsuleYet16JA
+.loadCapsule16JA:
 	moveq	#PLCID_Capsule,d0
 	jmpto	JmpTo5_LoadPLC
+.noCapsuleYet16JA:
+	rts
 ; ===========================================================================
 	rts
 ; ===========================================================================
@@ -66228,7 +67527,7 @@ Obj5D_Main_Wait:
 ; ===========================================================================
 ;Obj5D_Main_6:
 Obj5D_Main_FollowPlayer:
-	move.w	(MainCharacter+x_pos).w,d0
+	jsr	(CoopCPZ2BossTargetX16JA).l
 	addi.w	#76,d0				; Keep a distance of 76 pixels when following the player.
 	cmp.w	Obj5D_x_pos_next(a0),d0
 	bgt.s	Obj5D_Main_6_MoveRight
@@ -66604,6 +67903,9 @@ loc_2DFF0:
 	beq.s	loc_2DFD8
 
 Obj5D_PipeSegment:
+	; 16JB: the pipe spawns segments and can display them immediately
+	; in the same frame, before the normal Obj5D mapping hook runs.
+	jsr	(CoopCPZ2BossMap16JA).l
 	movea.l	Obj5D_parent(a0),a1 ; a1=object
 	movea.l	Obj5D_parent(a1),a2 ; a2=object
 	btst	#status.npc.no_balancing,status(a2)	; has boss been defeated?
@@ -66928,7 +68230,8 @@ loc_2E3F2:
 +
 	cmpi.w	#-$40,Obj5D_x_vel(a0)
 	bge.w	return_2E4CC
-	move.w	(MainCharacter+x_pos).w,d1
+	jsr	(CoopCPZ2BossTargetX16JA).l
+	move.w	d0,d1
 	subi_.w	#8,d1
 	btst	#render_flags.x_flip,render_flags(a0)
 	beq.s	+
@@ -67536,6 +68839,11 @@ Obj5D_MapUnc_2EE88:	include "mappings/sprite/obj5D_c.asm"
 ; sprite mappings - uses ArtNem_BossSmoke
 ; ----------------------------------------------------------------------------
 Obj5D_MapUnc_2EEA0:	include "mappings/sprite/obj5D_d.asm"
+; Explicit 2P per-piece tile indexes; 1P maps retained above.
+Obj5D_MapUnc_A16JA: include "mappings/sprite/obj5D_a_coop16JA.asm"
+Obj5D_MapUnc_B16JA: include "mappings/sprite/obj5D_b_coop16JA.asm"
+Obj5D_MapUnc_C16JA: include "mappings/sprite/obj5D_c_coop16JA.asm"
+Obj5D_MapUnc_D16JA: include "mappings/sprite/obj5D_d_coop16JA.asm"
 ; ===========================================================================
 
 	jmpTos JmpTo34_DisplaySprite,JmpTo51_DeleteObject,JmpTo35_MarkObjGone,JmpTo5_PlaySound,JmpTo8_Adjust2PArtPointer2,JmpTo5_LoadPLC,JmpTo2_AddPoints,JmpTo60_Adjust2PArtPointer,JmpTo_PlayLevelMusic,JmpTo_LoadPLC_AnimalExplosion,JmpTo3_ObjectMoveAndFall,JmpTo23_ObjectMove
@@ -71127,6 +72435,8 @@ CoopHTZBossDeathEligible16FF:
 	moveq	#0,d0
 	tst.w	(Two_player_mode).w
 	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.cpzCheck16JA
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.done
 	cmpi.b	#4,(Dynamic_Resize_Routine).w
@@ -71137,6 +72447,15 @@ CoopHTZBossDeathEligible16FF:
 	bne.s	.done
 	moveq	#1,d0
 .done:
+	rts
+.cpzCheck16JA:
+	cmpi.b	#6,(Dynamic_Resize_Routine).w
+	blo.s	.done
+	cmpi.b	#1,(Current_Boss_ID).w
+	bne.s	.done
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done
+	moveq	#1,d0
 	rts
 
 ; TESTE 16AS - Alvo dos chefes CNZ e MCZ na arena cooperativa.
@@ -71154,6 +72473,8 @@ CoopBossSelectTarget16AS:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.splitTarget16CG
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.splitTarget16CG
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.splitTarget16CG
 .oldTarget16CG:
 	tst.b	($FFFFFF60).w
@@ -81724,7 +83045,8 @@ ObjA7_GrabCharacter:
 	move.b	#$81,obj_control(a1)
 	clr.w	x_vel(a1)
 	clr.w	y_vel(a1)
-	move.b	#AniIDSonAni_Float,anim(a1)
+	move.b	#AniIDSonAni_Float,anim(a1)	; 16IR: KEEP original Grabber animation
+	jsr	(CPZ2P_GrabberRefreshSonic16IR).l
     if fixBugs
 	; If the player gets grabbed while charging a Spin Dash, they won't
 	; exist their Spin Dash state: the dust graphic will still appear,
@@ -89895,6 +91217,10 @@ loc_3F212:
 	beq.s	.requireMarker16CG
 	; MCZ2 usa a capsula remota depois da fuga (como EHZ/CNZ).
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.requireMarker16CG
+	; 16JE: CPZ2 native map capsule exists too early, keep ONLY
+	; subtype=1 remote capsule created after the boss art is freed.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.startCapsule16CB
 .requireMarker16CG:
 	cmpi.b	#1,subtype(a0)
@@ -90124,6 +91450,9 @@ loc_3F354:
 	beq.s	.coopTime16CG
 	; TESTE 16EE: MCZ2 tambem finaliza os dois timers na capsula.
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopTime16CG
+	; 16JE: CPZ2 also stops both clocks and shares the finisher time.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.originalStop16CC
 .coopTime16CG:
 	move.b	(Update_HUD_timer).w,d1
@@ -90247,6 +91576,9 @@ loc_3F406:
 	; 16FO: HTZ2 capsule -> shared 2P results -> award bonuses/lives/
 	; Continue and optional Special Stage, preserving 1P end-of-act unchanged.
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopFinish16BV
+	; 16JE: CPZ2 -> common coop Results, with lives, Continue and SS.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.singleFinish15E
 .coopFinish16BV:
 	clr.b	(Last_star_pole_hit).w
@@ -90695,9 +92027,9 @@ return_3F7E8:
 ; loc_3F7EA:
 Touch_KillEnemy:
 	bset	#status.npc.no_balancing,status(a1)
-	moveq	#0,d0
-	move.w	(Chain_Bonus_counter).w,d0
-	addq.w	#2,(Chain_Bonus_counter).w	; add 2 to chain bonus counter
+	movea.w	a0,a3	; 16IZ: the killer, for points and chain.
+	jsr	(CoopChainStep16IZ).l
+	move.w	d2,d0
 	cmpi.w	#6,d0
 	blo.s	loc_3F802
 	moveq	#6,d0
@@ -90705,13 +92037,12 @@ Touch_KillEnemy:
 loc_3F802:
 	move.w	d0,objoff_3E(a1)
 	move.w	Enemy_Points(pc,d0.w),d0
-	cmpi.w	#$20,(Chain_Bonus_counter).w	; have 16 enemies been destroyed?
+	cmpi.w	#$1E,d2	; previous count 15+ => 16th enemy
 	blo.s	loc_3F81C			; if not, branch
 	move.w	#1000,d0			; fix bonus to 10000 points
 	move.w	#$A,objoff_3E(a1)
 
 loc_3F81C:
-	movea.w	a0,a3
 	bsr.w	AddPoints2
 	_move.b	#ObjID_Explosion,id(a1) ; load obj
 	move.b	#0,routine(a1)
@@ -95908,7 +97239,10 @@ PlrList_Cpz1_End
 ; 10 entries, within 16-entry PLC RAM limit.
 ;---------------------------------------------------------------------------------------
 PlrList_CpzObj0B2P16GI: plrlistheader
-	plreq ArtTile_ArtNem_CPZMetalThings, ArtNem_CPZMetalThings
+	; 16GV: BG atlas ends at $36F. Surface at $370..$387 (three frames).
+	; After the card leaves, reuse ONLY last frame $380..$387 for bubbles.
+	; 2P water anim uses frames 0/1, never the overwritten 3rd frame.
+	plreq $370, ArtNem_WaterSurface
 	plreq ArtTile_ArtNem_ConstructionStripes_2, ArtNem_ConstructionStripes
 	plreq ArtTile_ArtNem_CPZBooster, ArtNem_CPZBooster
 	plreq ArtTile_ArtNem_CPZElevator, ArtNem_CPZElevator
@@ -96906,6 +98240,57 @@ ArtNem_Bubbles:			BINCLUDE	"art/nemesis/Bubbles.nem" ; Bubbles from character
 	even
 ArtUnc_Countdown:		BINCLUDE	"art/uncompressed/Numbers for drowning countdown.bin"
 	even
+; ---------------------------------------------------------------------------
+; 16IR - monitor 1UP Sonic / CPZ Act 2 2P.
+; Reuses EXACTLY the original 4 face tiles ($7D4-$7D7) at VRAM $FA80.
+; No VRAM relocation, no graphics changes to other monitors or HUD numerals.
+; ---------------------------------------------------------------------------
+CPZ2P_RefreshSonic1UP16IR:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	cmpi.b	#1,subtype(a0)	; Sonic 1UP icon only
+	bne.s	.done
+	movem.l	d0-d3/a0-a1,-(sp)
+	move.l	#ArtUnc_CPZ2P_Sonic1UP16IR,d1
+	move.w	#tiles_to_bytes(ArtTile_ArtNem_life_counter),d2 ; $FA80
+	move.w	#tiles_to_words(4),d3 ; only 4 tiles / 128 bytes
+	jsr	(QueueDMATransfer).l
+	movem.l	(sp)+,d0-d3/a0-a1
+.done:
+	rts
+
+; 16IR - Grabber only: preserve original Float animation. 68k DPLC cache
+; refresh is requested only when Sonic enters the spider's grab state.
+CPZ2P_GrabberRefreshSonic16IR:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	cmpa.w	#MainCharacter,a1
+	bne.s	.done
+	clr.b	spindash_flag(a1) ; does not change animation or movement
+	move.b	#-1,(Sonic_LastLoadedDPLC).w ; ask normal Sonic PLC to refresh
+.done:
+	rts
+
+ArtUnc_CPZ2P_Sonic1UP16IR:
+	BINCLUDE "art/uncompressed/CPZ2P_Sonic1UP_face16IR.bin"
+	even
+; 16IS: only the two original Sonic grab/floating poses, repacked for 2P.
+; Both art sources are exactly 18 tiles (576 bytes) and DMA into $F000.
+ArtUnc_CPZ2P_GrabFloat54_16IS:
+	BINCLUDE "art/uncompressed/CPZ2P_SonicGrabberFloat_54_16IS.bin"
+	even
+ArtUnc_CPZ2P_GrabFloat59_16IS:
+	BINCLUDE "art/uncompressed/CPZ2P_SonicGrabberFloat_59_16IS.bin"
+	even
+; ---------------------------------------------------------------------------
+ArtUnc_CPZ2P_Bubbles16GV:	BINCLUDE "art/uncompressed/CPZ2P_Bubbles_16GV.bin"
+	even
+ArtUnc_CPZ2P_Countdown16GV:	BINCLUDE "art/uncompressed/CPZ2P_Countdown_16GV.bin"
+	even
 ArtNem_Game_Over:		BINCLUDE	"art/nemesis/Game and Time Over text.nem"
 	even
 ArtNem_Explosion:		BINCLUDE	"art/nemesis/Explosion.nem"
@@ -97107,6 +98492,25 @@ ArtNem_CPZBoss:			BINCLUDE	"art/nemesis/CPZ boss.nem"
 	even
 ArtNem_FieryExplosion:		BINCLUDE	"art/nemesis/Large explosion.nem"
 ArtUnc_CNZFieryFrames16CP: BINCLUDE "art/uncompressed/CNZ fiery frames 16CP.bin"
+	even
+; CPZ2 2P boss raw interlace art. 5 independent, non-plane VRAM banks.
+ArtUnc_CPZ2PBossA16JA: BINCLUDE "art/uncompressed/CPZ2P_BossBank_A_16JA.bin"
+ArtUnc_CPZ2PBossA16JA_End:
+ArtUnc_CPZ2PBossB16JT: BINCLUDE "art/uncompressed/CPZ2P_BossBank_B_16JT.bin"
+ArtUnc_CPZ2PBossB16JT_End:
+ArtUnc_CPZ2PBossC16JA: BINCLUDE "art/uncompressed/CPZ2P_BossBank_C_16JA.bin"
+ArtUnc_CPZ2PBossC16JA_End:
+ArtUnc_CPZ2PBossD16JA: BINCLUDE "art/uncompressed/CPZ2P_BossBank_D_16JA.bin"
+ArtUnc_CPZ2PBossD16JA_End:
+ArtUnc_CPZ2PBossE16JA: BINCLUDE "art/uncompressed/CPZ2P_BossBank_E_16JA.bin"
+ArtUnc_CPZ2PBossE16JA_End:
+; 16KN: original arena graphics saved from the Fusion GSX before replacing them.
+ArtUnc_CPZ2PBossRestoreA16KN: BINCLUDE "art/uncompressed/CPZ2P_BossArenaRestore_16KN_A.bin"
+ArtUnc_CPZ2PBossRestoreB16KN: BINCLUDE "art/uncompressed/CPZ2P_BossArenaRestore_16KN_B.bin"
+; 16KO: three original VRAM buffers recovered from the Fusion snapshots.
+ArtUnc_CPZ2PBossRestoreTop16KO: BINCLUDE "art/uncompressed/CPZ2P_BossArenaRestore_16KO_top.bin"
+ArtUnc_CPZ2PBossRestoreRope16KO: BINCLUDE "art/uncompressed/CPZ2P_BossArenaRestore_16KO_rope.bin"
+ArtUnc_CPZ2PBossRestoreJoin16KO: BINCLUDE "art/uncompressed/CPZ2P_BossArenaRestore_16KO_join.bin"
 	even
 ArtNem_EggpodJets:		BINCLUDE	"art/nemesis/Horizontal jet.nem"
 	even
@@ -98451,6 +99855,22 @@ Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 ; mas NUNCA transforma automaticamente em Super Sonic.
 ; O comando original de transformacao continua disponivel no pulo do Sonic.
 ; Esta rotina so roda uma vez no primeiro quadro da fase, nao no respawn.
+; 16IZ: once per C+START CPZ2 test start, after HUD/rings are initialized.
+CoopCPZShortcutGrant16IZ:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16IZ
+	cmpi.b	#5,($FFFFFF61).w
+	bne.s	.done16IZ
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16IZ
+	move.w	#40,(Ring_count).w
+	move.w	#20,(Ring_count_2P).w
+	ori.b	#1,(Update_HUD_rings).w
+	ori.b	#1,(Update_HUD_rings_2P).w
+	clr.b	($FFFFFF61).w
+.done16IZ:
+	rts
+
 CoopHTZShortcutGrant16FQ:
 	tst.w	(Two_player_mode).w
 	beq.s	.done16FQ
@@ -98521,7 +99941,7 @@ CoopTitleBossShortcuts16AI:
 	btst	#button_C,(Ctrl_1_Held).w
 	beq.s	.normalAtalhos16FW
 	move.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	clr.b	($FFFFFF61).w
+	move.b	#5,($FFFFFF61).w	; 16KF: CPZ2 at stage start, 40/20 rings.
 	rts
 .normalAtalhos16FW:
 	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
@@ -98652,7 +100072,7 @@ CoopProgression16AH:
 	cmpi.w	#emerald_hill_zone_act_1,d0
 	beq.w	.nextEHZ2_16AH
 	cmpi.w	#emerald_hill_zone_act_2,d0
-	beq.w	.nextCNZ1_16AH
+	beq.w	CoopNextCPZ1_16KR
 	cmpi.w	#casino_night_zone_act_1,d0
 	beq.w	.nextCNZ2_16AH
 	cmpi.w	#casino_night_zone_act_2,d0
@@ -98667,6 +100087,9 @@ CoopProgression16AH:
 	beq.w	.nextHTZ2_16EZ
 	cmpi.w	#hill_top_zone_act_2,d0
 	beq.w	.nextMCZ1_16AH	; 16FO: HTZ2 -> MCZ1 after Results / Special Stage
+	; 16JE: CPZ Act 2 -> Casino Night Act 1 via Results / Special Stage.
+	cmpi.w	#chemical_plant_zone_act_2,d0
+	beq.w	.nextCNZ1_16AH
 	; 16GP: CPZ Act 1 -> CPZ Act 2, apos resultados e Special Stage.
 	cmpi.w	#chemical_plant_zone_act_1,d0
 	beq.w	.nextCPZ2_16GP
@@ -98880,6 +100303,542 @@ CoopSSAllSecondLine16EQ_Frame:	spriteHeader
 	spritePiece	137,0,2,2,$2A,0,0,0,1	; S
 CoopSSAllSecondLine16EQ_Frame_End
 
+
+; ---------------------------------------------------------------------------
+; 16HD: CPZ Act 2 2P water palettes - keep the STOCK camera-split code.
+; This entire section is unused outside CPZ Act 2 cooperative gameplay.
+; A 4-byte shadow prevents main-loop WaterEffects from modifying IRQ-live data.
+; ---------------------------------------------------------------------------
+CPZ16HD_Precalculate:
+	movem.l	d0-d2,-(sp)
+	clr.b	(CPZ16HD_NextFlags).w
+	clr.b	(CPZ16HD_NextTop).w
+	clr.b	(CPZ16HD_NextSplit).w
+	clr.b	(CPZ16HD_NextBottom).w
+	; Upper viewport: 216 world pixels / 108 scanlines in interlace.
+	move.w	#$710,d0
+	sub.w	(Camera_Y_pos).w,d0
+	ble.s	.topFull
+	cmpi.w	#216,d0
+	bhs.s	.topDone
+	lsr.w	#1,d0
+	; 16KL: when the upper waterline is only 1 pixel below the camera,
+	; the 2P scanline becomes zero. Subtracting 1 would program H-Int
+	; at $FF and leave BuildSprites_P2 waiting for Hint_flag forever.
+	; In this case the top viewport can safely use full-water colors.
+	beq.w	.topFull
+	; 16IP: do not drop the upper waterline when its position is
+	; close to the top of Sonic's viewport. The old 16IN/16IO code
+	; silently omitted lines 1..31 and 100..107, displaying normal
+	; CRAM even though the waterline and underwater area were visible.
+	; For early waterlines (1..31), use an interrupt AT the waterline,
+	; a harmless pipeline interrupt at 2*w, then stock split at 108.
+	; Bit 4 marks this special schedule; P2 logic is untouched.
+	cmpi.w	#32,d0
+	bhs.s	.topOrdinary16IP
+	bset	#1,(CPZ16HD_NextFlags).w
+	bset	#4,(CPZ16HD_NextFlags).w
+	move.w	d0,d2
+	subq.w	#1,d2
+	move.b	d2,(CPZ16HD_NextTop).w	; first H-INT at w
+	add.w	d0,d0			; second H-INT at 2*w
+	move.w	#107,d2
+	sub.w	d0,d2			; third H-INT at 108
+	move.b	d2,(CPZ16HD_NextSplit).w
+	bra.s	.topDone
+.topOrdinary16IP:
+	; The standard two-interrupt pipeline works for waterlines
+	; 32..104. For the final three raster lines, avoid a 64-color
+	; CRAM transfer too close to the P2 camera-switch DMA.
+	cmpi.w	#105,d0
+	bhs.s	.topDone
+	bset	#1,(CPZ16HD_NextFlags).w
+	addq.w	#1,d0
+	lsr.w	#1,d0
+	subq.w	#1,d0
+	move.b	d0,(CPZ16HD_NextTop).w
+	addq.w	#1,d0
+	add.w	d0,d0
+	move.w	#107,d2
+	sub.w	d0,d2
+	move.b	d2,(CPZ16HD_NextSplit).w
+	bra.s	.topDone
+.topFull:
+	bset	#0,(CPZ16HD_NextFlags).w
+.topDone:
+	; Lower viewport starts at physical scanline 108.
+	move.w	#$710,d0
+	sub.w	(Camera_Y_pos_P2).w,d0
+	ble.s	.bottomFull
+	cmpi.w	#216,d0
+	bhs.s	.bottomDone
+	lsr.w	#1,d0
+	; Reserve >=8 scanlines after the P2 split to change CRAM safely.
+	cmpi.w	#8,d0
+	blo.s	.bottomFull
+	bset	#3,(CPZ16HD_NextFlags).w
+	; HCounter for the second event after the stock separator:
+	; target = 108 + d0, difference from 108 = d0.
+	subq.w	#1,d0
+	move.b	d0,(CPZ16HD_NextBottom).w
+	bra.s	.bottomDone
+.bottomFull:
+	bset	#2,(CPZ16HD_NextFlags).w
+.bottomDone:
+	; 16HF: the WATERLINE is visible even with a dry player.
+	; Keep flags 1/3 (visible Sonic/Tails waterline): their scanline
+	; palette changes must run whether or not the player is submerged.
+	; However, a viewport entirely below the waterline can also show a
+	; dry passage. Preserve the 16HE protection for flags 0/2 ONLY.
+	; Never clear the line-event counters when the waterline is visible.
+	; 16IO: do not clear the upper full-underwater flag based on Sonic's
+	; object status. This flag describes CAMERA geometry, not player physics.
+	; It must stay set even if Sonic is above a dry platform or Super.
+	; Otherwise V-INT loads normal CRAM while the entire upper view
+	; is below the waterline, leaving Sonic's water transparent.
+	; Keep the P2 status/viewport path unchanged.
+	btst	#status.player.underwater,(Sidekick+status).w
+	bne.s	.tailsReady16HF
+	bclr	#2,(CPZ16HD_NextFlags).w
+.tailsReady16HF:
+	movem.l	(sp)+,d0-d2
+	rts
+
+CPZ16HD_Snapshot:
+	; Called at the beginning of V-INT, INCLUDING lag frames. Do not
+	; use D0: V-INT uses it as the dispatch index immediately afterward.
+	; No modification whatsoever outside CPZ Act 2 cooperative mode.
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done
+	tst.w	(Two_player_mode).w
+	beq.w	.done
+	; 16KK: A pending 2P deferred Do_Updates belongs to the LAST
+	; frame. If its final H-INT was missed during lag, never execute
+	; that stale request in addition to the next frame's Do_Updates.
+	; Snapshot is at the beginning of V-INT, before a new request is
+	; generated by Vint_Level. All other zones/1P skip this code.
+	clr.b	(Do_Updates_in_H_int).w
+	tst.b	(Water_flag).w
+	beq.s	.stock
+	tst.b	(Level_started_flag).w
+	beq.s	.stock
+	; 16HX: lag uses the last complete waterline interrupt schedule.
+	; During lag the 2P cameras do not advance; dropping the water
+	; events for just one frame makes the pink water flicker.
+	cmpi.b	#VintID_Level,(Vint_routine).w
+	beq.s	.active16HX
+	cmpi.b	#VintID_Lag,(Vint_routine).w
+	beq.s	.lag16HX
+	bra.s	.stock
+.lag16HX:
+	clr.b	(CPZ16HD_Phase).w
+	rts
+.active16HX:
+	move.l	(CPZ16HD_NextFlags).w,(CPZ16HD_ActiveFlags).w
+	clr.b	(CPZ16HD_Phase).w
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.topLine
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	bne.s	.bottomOnly
+	move.w	#$8A6B,(Hint_counter_reserve).w
+	rts
+.topLine:
+	; 16IN: primeiro evento na metade da distancia ate a agua.
+	; O segundo ocorrera na superficie sem mexer no contador.
+	moveq	#0,d0
+	move.b	(CPZ16HD_ActiveTop).w,d0
+	ori.w	#$8A00,d0
+	move.w	d0,(Hint_counter_reserve).w
+	rts
+.bottomOnly:
+	; Interrupts at 54, 108, Tails surface, reducing overhead and
+	; avoiding the early interrupt when Sonic has no visible surface.
+	move.w	#$8A35,(Hint_counter_reserve).w
+	rts
+.stock:
+	; Preserve the original fixed split for every unaffected mode.
+	clr.b	(CPZ16HD_ActiveFlags).w
+	clr.b	(CPZ16HD_Phase).w
+	move.w	#$8A6B,(Hint_counter_reserve).w
+.done:
+	rts
+
+CPZ16HD_HInt:
+	; Each branch owns ONLY palette+HCounter; the camera switch remains
+	; in the original H_Int 2P body, reached by an absolute jump.
+	movem.l	d0-d1/a0-a1,-(sp)
+	moveq	#0,d0
+	move.b	(CPZ16HD_Phase).w,d0
+	addq.b	#1,(CPZ16HD_Phase).w
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.withTop
+	; No Sonic surface in view: 54 (dummy), 108 (stock split),
+	; and the lower waterline for Tails if visible.
+	tst.b	d0
+	beq.s	.bottomPhase0
+	cmpi.b	#1,d0
+	beq.s	.bottomSplit
+	cmpi.b	#2,d0
+	beq.w	.bottomColor
+	bra.w	.finish
+.bottomPhase0:
+	moveq	#0,d0
+	move.b	(CPZ16HD_ActiveBottom).w,d0
+	ori.w	#$8A00,d0
+	move.w	d0,(VDP_control_port).l
+	bra.w	.return
+.bottomSplit:
+	; Install an inert counter for the event AFTER Tails' surface.
+	move.w	#$8ADF,(VDP_control_port).l
+	bra.w	.toStockSplit
+.bottomColor:
+	lea	(Underwater_palette).w,a0
+	bsr.w	CPZ16HD_CopyCRAM
+	bra.w	.finish
+
+.withTop:
+	; 16IP: early surface has an H-INT directly at the waterline.
+	; Keep the Tails split and lower-water routines unchanged.
+	btst	#4,(CPZ16HD_ActiveFlags).w
+	bne.w	.topNear16IP
+	; Standard (32..104): preparation, Sonic surface, P2 split.
+	tst.b	d0
+	beq.s	.topPrepare16IN
+	cmpi.b	#1,d0
+	beq.s	.topColor16IN
+	cmpi.b	#2,d0
+	beq.s	.topSplit16IN
+	cmpi.b	#3,d0
+	beq.w	.bottomColor
+	bra.w	.finish
+.topPrepare16IN:
+	; Neste primeiro H-INT o VDP ja recarregou NextTop.
+	; Agendar o separador para ser carregado no SEGUNDO H-INT.
+	moveq	#0,d0
+	move.b	(CPZ16HD_ActiveSplit).w,d0
+	ori.w	#$8A00,d0
+	move.w	d0,(VDP_control_port).l
+	bra.w	.return
+.topColor16IN:
+	; A segunda IRQ acontece na altura da superficie do Sonic.
+	; Precarregar o intervalo do Tails para a IRQ do separador.
+	moveq	#0,d0
+	move.b	(CPZ16HD_ActiveBottom).w,d0
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	bne.s	.topColorUseTails16IN
+	move.w	#223,d0
+.topColorUseTails16IN:
+	ori.w	#$8A00,d0
+	move.w	d0,(VDP_control_port).l
+	lea	(Underwater_palette).w,a0
+	bsr.w	CPZ16HD_CopyCRAM
+	bra.w	.return
+.topSplit16IN:
+	; Troca de camera feita pelo codigo stock. O contador do
+	; Tails ja foi programado na interrupcao da agua do Sonic.
+	move.w	#$8ADF,(VDP_control_port).l
+	bra.w	.toStockSplit
+; 16IP upper-only near-top schedule:
+; first H-INT at w -> tint Sonic; second at 2*w -> inert; third
+; at scanline 108 -> stock 2P switch; then original Tails water IRQ.
+.topNear16IP:
+	tst.b	d0
+	beq.s	.topNearColor16IP
+	cmpi.b	#1,d0
+	beq.s	.topNearDummy16IP
+	cmpi.b	#2,d0
+	beq.s	.topNearSplit16IP
+	cmpi.b	#3,d0
+	beq.w	.bottomColor
+	bra.w	.finish
+.topNearColor16IP:
+	moveq	#0,d0
+	move.b	(CPZ16HD_ActiveSplit).w,d0
+	ori.w	#$8A00,d0
+	move.w	d0,(VDP_control_port).l
+	lea	(Underwater_palette).w,a0
+	bsr.w	CPZ16HD_CopyCRAM
+	bra.w	.return
+.topNearDummy16IP:
+	moveq	#0,d0
+	move.b	(CPZ16HD_ActiveBottom).w,d0
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	bne.s	.topNearNext16IP
+	move.w	#223,d0
+.topNearNext16IP:
+	ori.w	#$8A00,d0
+	move.w	d0,(VDP_control_port).l
+	bra.w	.return
+.topNearSplit16IP:
+	move.w	#$8ADF,(VDP_control_port).l
+	bra.w	.toStockSplit
+
+.toStockSplit:
+	; The lower waterline still needs another IRQ, so keep Hint_flag.
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	bne.s	.keepFlag
+	clr.w	(Hint_flag).w
+.keepFlag:
+	movem.l	(sp)+,d0-d1/a0-a1
+	jmp	(CPZ16HD_StockBody).l
+.finish:
+	clr.w	(Hint_flag).w
+	move.w	#$8ADF,(VDP_control_port).l
+	bsr.w	CPZ16HD_DeferredUpdates
+.return:
+	movem.l	(sp)+,d0-d1/a0-a1
+	rte
+
+CPZ16HD_CopyCRAM:
+	; H-INT palette-only transfer; never changes any scroll/SAT register.
+	move.l	#vdpComm($0000,CRAM,WRITE),(VDP_control_port).l
+	moveq	#31,d1
+.copy:
+	move.l	(a0)+,(VDP_data_port).l
+	dbf	d1,.copy
+	rts
+
+CPZ16HD_DeferredUpdates:
+	; Do_Updates was deferred to protect early waterline IRQ timing.
+	; It may run only AFTER the last waterline/camera event in the frame.
+	; 16KK: Enter a critical section BEFORE inspecting/clearing the flag.
+	; Otherwise V-INT can interrupt the long Do_Updates midway and
+	; both interrupt handlers can modify HUD/PLC buffers simultaneously.
+	; Stock 1P PalToCRAM already masks IRQs (#$2700) for this reason.
+	; H-INT exits via RTE, which restores the interrupted SR automatically.
+	move	#$2700,sr
+	tst.w	(Hint_flag).w
+	bne.s	.done
+	tst.b	(Do_Updates_in_H_int).w
+	beq.s	.done
+	clr.b	(Do_Updates_in_H_int).w
+	movem.l	d0-a6,-(sp)
+	jsr	(Do_Updates).l
+	movem.l	(sp)+,d0-a6
+.done:
+	rts
+
+; ---------------------------------------------------------------------------
+; 16IV - restauracao da fisica apos morte/respawn ou saida durante dano.
+; Exclusivo de CPZ Act 2 em 2P: sem impacto nas outras fases ou modo 1P.
+; Alteracoes apenas em Sonic/Tails stats e flag underwater na saida.
+; Nenhuma alteracao de camera, H-INT, VRAM, animacao ou respawn position.
+; ---------------------------------------------------------------------------
+; ---------------------------------------------------------------------------
+; 16IY - Super underwater physics for CPZ Act 2 cooperative.
+; Same 1P Super Sonic water stats for both players: $500/$18/$80.
+; Only affects CPZ2 in 2-player mode and only when underwater+Super.
+; ---------------------------------------------------------------------------
+CPZ2P_ApplySonicSuperWaterStats16IY:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	tst.b	(Super_Sonic_flag).w
+	beq.s	.done
+	btst	#status.player.underwater,(MainCharacter+status).w
+	beq.s	.done
+	move.w	#$500,(Sonic_top_speed).w
+	move.w	#$18,(Sonic_acceleration).w
+	move.w	#$80,(Sonic_deceleration).w
+.done:
+	rts
+
+CPZ2P_ApplyTailsSuperWaterStats16IY:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.done
+	btst	#status.player.underwater,(Sidekick+status).w
+	beq.s	.done
+	move.w	#$500,(Tails_top_speed).w
+	move.w	#$18,(Tails_acceleration).w
+	move.w	#$80,(Tails_deceleration).w
+.done:
+	rts
+
+; Reset all breath from drowning/damage as soon as death respawn starts.
+; Existing CPZ2P_*CheckpointWater16IV repeats it before control returns.
+; The Super flag, invincibility and the original bubble refresh are untouched.
+CPZ2P_ResetAirAtRespawn16IY:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	move.b	#30,air_left(a0)
+.done:
+	rts
+
+CPZ2P_RestoreSonicPhysics16IV:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	move.w	#$600,(Sonic_top_speed).w
+	move.w	#$C,(Sonic_acceleration).w
+	move.w	#$80,(Sonic_deceleration).w
+	tst.b	(Super_Sonic_flag).w
+	bne.s	.super
+	btst	#status_secondary.speed_shoes,status_secondary(a0)
+	beq.s	.done
+	move.w	#$C00,(Sonic_top_speed).w
+	move.w	#$18,(Sonic_acceleration).w
+	bra.s	.done
+.super:
+	move.w	#$A00,(Sonic_top_speed).w
+	move.w	#$30,(Sonic_acceleration).w
+	move.w	#$100,(Sonic_deceleration).w
+.done:
+	rts
+
+CPZ2P_RestoreTailsPhysics16IV:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	move.w	#$600,(Tails_top_speed).w
+	move.w	#$C,(Tails_acceleration).w
+	move.w	#$80,(Tails_deceleration).w
+	btst	#status_secondary.speed_shoes,status_secondary(a0)
+	bne.s	.shoes
+	tst.b	(CoopSuperTails_flag).w
+	beq.s	.done
+	move.w	#$A00,(Tails_top_speed).w
+	move.w	#$30,(Tails_acceleration).w
+	move.w	#$100,(Tails_deceleration).w
+	bra.s	.done
+.shoes:
+	move.w	#$C00,(Tails_top_speed).w
+	move.w	#$18,(Tails_acceleration).w
+.done:
+	rts
+
+; No respawn, verificar posicao do checkpoint antes de devolver o controle.
+; Se o checkpoint estiver submerso, chamar a rotina nativa de entrada.
+; Se estiver seco, manter os valores normais restaurados no ResetLevel.
+; So CPZ2/2P; usa rotinas nativas do 1P para velocidade, ar e bolhas.
+CPZ2P_SonicCheckpointWater16IV:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	tst.b	(Water_flag).w
+	beq.s	.done
+	move.b	#30,air_left(a0)
+	; Descartar contador antigo (inclusive apos afogamento).
+	clr.b	(Sonic_BreathingBubbles+id).w
+	clr.b	(Sonic_BreathingBubbles+routine).w
+	clr.w	(Sonic_BreathingBubbles+obj0a_timer).w
+	clr.w	(Sonic_BreathingBubbles+obj0a_time_until_freeze).w
+	jsr	(Sonic_Water).l
+.done:
+	rts
+
+CPZ2P_TailsCheckpointWater16IV:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	tst.b	(Water_flag).w
+	beq.s	.done
+	move.b	#30,air_left(a0)
+	clr.b	(Tails_BreathingBubbles+id).w
+	clr.b	(Tails_BreathingBubbles+routine).w
+	clr.w	(Tails_BreathingBubbles+obj0a_timer).w
+	clr.w	(Tails_BreathingBubbles+obj0a_time_until_freeze).w
+	jsr	(Tails_Water).l
+.done:
+	rts
+
+; Durante o estado Hurt, a rotina normal de agua nao e executada.
+; Se o personagem sair da agua, restaurar as estatisticas sem mudar
+; animacao, sprites nem movimento vertical do dano.
+CPZ2P_SonicHurtWaterExit16IV:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	tst.b	(Water_flag).w
+	beq.s	.done
+	btst	#status.player.underwater,status(a0)
+	beq.s	.done
+	move.w	(Water_Level_1).w,d0
+	cmp.w	y_pos(a0),d0
+	blt.s	.done
+	bclr	#status.player.underwater,status(a0)
+	jsr	(CPZ2P_RestoreSonicPhysics16IV).l
+	movea.l	a0,a1
+	jsr	(ResumeMusic).l
+.done:
+	rts
+
+CPZ2P_TailsHurtWaterExit16IV:
+	tst.w	(Two_player_mode).w
+	beq.s	.done
+	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	tst.b	(Water_flag).w
+	beq.s	.done
+	btst	#status.player.underwater,status(a0)
+	beq.s	.done
+	move.w	(Water_Level_1).w,d0
+	cmp.w	y_pos(a0),d0
+	blt.s	.done
+	bclr	#status.player.underwater,status(a0)
+	jsr	(CPZ2P_RestoreTailsPhysics16IV).l
+	movea.l	a0,a1
+	jsr	(ResumeMusic).l
+.done:
+	rts
+
+
+
+; ---------------------------------------------------------------------------
+; 16KQ: Sonic's normal hurt animation ($4E) in cooperative mode.
+; The original Sonic DPLC references ROM data $5FEA0..$6009F in 16KP.
+; VDP ROM DMA wraps at a 128 KB source boundary (0x60000), reading
+; executable instructions at $40020 into VRAM $F1C0 and beyond.
+; Store the SAME 18 original 8x8 tiles in a contiguous, safe ROM window;
+; queue a single transfer to the existing Sonic VRAM slot ($F000).
+; Normal 1P and every other Sonic frame take the original path unchanged.
+; The 6-byte jump at LoadSonicDynPLC_Part2 replaces the old cmp/beq;
+; all existing ROM offsets and gameplay systems remain unchanged.
+; ---------------------------------------------------------------------------
+SonicHurtDMASafe16KQ:
+	cmp.b	(Sonic_LastLoadedDPLC).w,d0
+	beq.s	.done
+	cmpi.b	#$4E,d0
+	bne.s	.original
+	tst.w	(Two_player_mode_copy).w
+	beq.s	.original
+	move.b	d0,(Sonic_LastLoadedDPLC).w
+	move.l	#SonicHurtFrameArt16KQ,d1
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Sonic),d2
+	move.w	#tiles_to_words(18),d3
+	jmp	(QueueDMATransfer).l
+.original:
+	jmp	(LoadSonicDynPLC_Part2_Continue16KQ).l
+.done:
+	rts
+	even
+SonicHurtFrameArt16KQ:
+	BINCLUDE "art/uncompressed/Sonic_Hurt_Frame4E_Coop16KQ.bin"
+SonicHurtFrameArt16KQ_End:
+
+; 16KR - EHZ2 -> CPZ1 in the 2P cooperative campaign.
+; Put this tiny routine at the END of used ROM, before power-of-two
+; padding. The existing code, art and DMA sources keep their 16KQ
+; addresses; only EHZ2's progression branch points to this routine.
+; All other transitions and the existing Special Stage gate/return
+; remain untouched.
+CoopNextCPZ1_16KR:
+	move.w	#chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
 
 ; end of 'ROM'
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
