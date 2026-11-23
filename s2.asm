@@ -21833,6 +21833,8 @@ CoopBossShortcutStart:
 	beq.w	.mczShortcut16AJ
 	cmpi.b	#4,($FFFFFF61).w
 	beq.w	.htzShortcut16FF
+	cmpi.b	#6,($FFFFFF61).w
+	beq.w	.htzLavaShortcut16QK
 	cmpi.b	#5,($FFFFFF61).w
 	beq.w	.cpzShortcut16IZ
 	; EHZ: manter identico o atalho 15G.
@@ -21840,10 +21842,10 @@ CoopBossShortcutStart:
 	bne.w	.clearFlag
 	move.w	#$27F0,d1
 	move.w	#$03E9,d0
-	bra.s	.setStartAndClear16AJ
+	bra.w	.setStartAndClear16AJ
 .cnzShortcut16AJ:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.clearFlag
+	bne.w	.clearFlag
 	; TESTE 16DM: atalho B+START perto do ultimo checkpoint em CNZ2.
 	; Nenhuma mudanca no gerenciador de objetos 2P. O checkpoint
 	; continua removido do layout, sem alterar o respawn do chefe.
@@ -21860,6 +21862,10 @@ CoopBossShortcutStart:
 	move.w	#$062D,d0	; centro Sonic: 5px abaixo do centro da placa
 	move.w	#$1AA0,d2	; limite de camera antes do checkpoint
 	bra.w	.setStartAndLock16AJ
+.htzLavaShortcut16QK:
+	; Only needed once to set start and camera bounds. No 40/20 rings,
+	; no shields, and do not affect the established B+C+START test.
+	clr.b	($FFFFFF61).w
 .htzShortcut16FF:
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	bne.w	.clearFlag
@@ -23416,6 +23422,12 @@ CoopHTZ2BossEvent16FF:
 	blo.w	.htzDone16FF
 	cmpi.w	#$2F30,(Sidekick+x_pos).w
 	blo.w	.htzDone16FF
+	; 16QK: a dead/respawning player may already have the boss respawn X.
+	; Require BOTH to be active, not only their X coordinates.
+	cmpi.b	#2,(MainCharacter+routine).w
+	bne.w	.htzDone16FF
+	cmpi.b	#2,(Sidekick+routine).w
+	bne.w	.htzDone16FF
 	; Boss entry, both players physically present.
 	clr.b	($FFFFFF6E).w
 	move.b	#$FF,(CNZ_FieryDMALastFrame16CP).w ; 16FK: first Obj58 DMA never skipped
@@ -24672,6 +24684,33 @@ CPZ2P_WaitPlatformsRespawn16JN:
 	bne.s	.done16JN
 	addq.w	#4,d1		; Tails' shorter collision height
 .done16JN:
+	rts
+
+; 16QK: HTZ2 2P - independent early-boss respawn for BOTH lava beds.
+; Object $31 lava markers in HTZ_2 and HTZ_2_2P:
+;   X=$2F40 and X=$3040, each with horizontal radius $80.
+; Input a0=the dead player; d0/d1=their saved normal checkpoint X/Y.
+; Output: override d0/d1 ONLY while awaiting the second player in HTZ2.
+; Preserve the other player's saved checkpoint, camera, lives and powers.
+CoopHTZ2P_WaitLavaRespawn16QK:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16QK
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16QK
+	cmpi.b	#2,(Dynamic_Resize_Routine).w
+	bne.s	.done16QK	; boss not activated; before/after stage untouched
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16QK
+	cmpi.w	#$2EC0,x_pos(a0)	; first lava marker at $2F40-$80
+	blo.s	.done16QK
+	cmpi.w	#$30C0,x_pos(a0)	; second at $3040+$80
+	bhi.s	.done16QK
+	move.w	#$2FA0,d0	; existing approved HTZ2 boss spawn X
+	move.w	#$0500,d1	; Sonic Y on safe center ground
+	cmpa.l	#Sidekick,a0
+	bne.s	.done16QK
+	addq.w	#4,d1	; Tails' 4px shorter collision height
+.done16QK:
 	rts
 
 ; Same vertical target for both cameras, but a separate, gradual P2 limit.
@@ -42955,6 +42994,7 @@ Obj01_ResetLevel_Part2:
 	move.w	(Saved_x_pos).w,d0
 	move.w	(Saved_y_pos).w,d1
 	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
+	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile).w,art_tile(a0)
@@ -46037,6 +46077,7 @@ Obj02_ResetLevel_Part3:
 	move.w	(Saved_x_pos_2P).w,d0
 	move.w	(Saved_y_pos_2P).w,d1
 	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
+	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile_2P).w,art_tile(a0)
@@ -100730,6 +100771,18 @@ CoopTitleBossShortcuts16AI:
 	clr.b	($FFFFFF61).w
 	rts
 .normalAtalhos16FW:
+	; 16QK: A+C+START was not assigned to a dedicated 2P shortcut.
+	; Start HTZ2 at the final 1P starpost, WITHOUT the B+C Super grant.
+	move.b	(Ctrl_1_Held).w,d0
+	andi.b	#button_A_mask|button_B_mask|button_C_mask,d0
+	cmpi.b	#button_A_mask|button_C_mask,d0
+	bne.s	.noHTZLavaShortcut16QK
+	move.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	move.b	#6,($FFFFFF61).w
+	rts
+.noHTZLavaShortcut16QK:
 	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
 	; Verificar a combinacao ANTES dos atalhos individuais A e B.
 	btst	#button_A,(Ctrl_1_Held).w
