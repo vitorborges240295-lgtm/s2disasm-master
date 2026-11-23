@@ -5000,6 +5000,8 @@ Level:
 	beq.s	.coop_done
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coop_done
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coop_done
 	clr.b	($FFFFFF60).w
 	move.w	#1,(Two_player_mode).w
 .coop_done:
@@ -16100,8 +16102,21 @@ DeformBgLayer:
 	bsr.w	CoopArenaScrollHoriz
 	bra.s	.cameraFinished15E
 .normalCamera15E:
-	bsr.w	ScrollHoriz
+	; 16RL: as soon as Eggman is defeated, preserve the boss arena's
+	; left edge BEFORE ScrollHoriz can move the viewport backwards.
+	; P1 and P2 each maintain an independent, monotonic minimum.
+	jsr	(CoopOOZ2LatchLeftBeforeScroll16RL).l
+	; 16RK: native ScrollHoriz then the independent 1P exit lock.
+	; 16QU: while Sonic is on the LEFT boss platform, stabilize P1
+	; through one controller which owns both position and delta.
+	; Outside that platform use the native ScrollHoriz (as P2 does).
+	jsr	(OOZ2P_StableLeftCameraSonic16QU).l
+	tst.b	d0
+	bne.s	.cameraFinished15E
+	bsr.w	CoopOOZ2ScrollHoriz16RN
 .cameraFinished15E:
+	; 16RK: camera, left limit and scroll delta updated together.
+	jsr	(CoopOOZ2CameraExit1P16RK).l
 	; 16JB: the Sonic viewport must obey the CPZ2 arena minimum before
 	; SetHorizScrollFlags builds the tile-streaming flags for this frame.
 	jsr	(CPZ2P_ClampCameraSonic16JB).l
@@ -16122,6 +16137,19 @@ DeformBgLayer:
 	beq.s	.coopVertReady15Q
 	lea	(Sidekick).w,a0
 .coopVertReady15Q:
+	; 16RK: 1P-style OOZ boss vertical framing. Once both players
+	; trigger the boss, keep Y=$1D8 even AFTER Eggman is defeated,
+	; up to the end of the act. No return to player-follow vertical mode.
+	tst.w	(Two_player_mode).w
+	beq.s	.oozBossVertP1Skip16RE
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.oozBossVertP1Skip16RE
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.oozBossVertP1Skip16RE
+	move.w	#$1D8,d0	; original OOZ2 boss vertical framing
+	jsr	(CPZ2P_BossLiftCamera16JQ).l
+	bra.w	.coopVertDone16AU
+.oozBossVertP1Skip16RE:
 	; 16JR: CPZ2 2P boss lifts each captured viewport by 24 pixels,
 	; advancing 1 pixel per frame before ordinary player-following code.
 	tst.w	(Two_player_mode).w
@@ -16145,6 +16173,8 @@ DeformBgLayer:
 	tst.b	($FFFFFF60).w
 	beq.s	.coopNormalVert16AU
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopFixedVert16BO
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.coopNormalVert16AU
 .coopFixedVert16BO:
 	; TESTE 16BE: estabilizar a altura do enquadramento, mesmo que
@@ -16170,13 +16200,28 @@ DeformBgLayerAfterScrollVert:
 	lea	(Camera_X_pos_diff_P2).w,a4
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
-	bsr.w	ScrollHoriz
+	; 16RL: latch Tails' own left edge before its ScrollHoriz.
+	jsr	(CoopOOZ2LatchLeftBeforeScroll16RL).l
+	; 16RN: cap the RIGHT bound inside native ScrollHoriz (never snap back).
+	; The prior version changed camera X after block-scrolling calculations.
+	bsr.w	CoopOOZ2ScrollHoriz16RN
+	jsr	(CoopOOZ2CameraExit1P16RK).l
 	lea	(Horiz_block_crossed_flag_P2).w,a2
 	bsr.w	SetHorizScrollFlags
 	lea	(Camera_Y_pos_P2).w,a1
 	lea	(Camera_Boundaries_P2).w,a2
 	lea	(Camera_Y_pos_diff_P2).w,a4
 	move.w	(Camera_Y_pos_bias_P2).w,d3
+	; 16RE: exact same OOZ2 boss framing and smooth rate for Tails.
+	; No camera movement until BOTH players reached the boss trigger.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.oozBossVertP2Skip16RE
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.oozBossVertP2Skip16RE
+	move.w	#$1D8,d0
+	jsr	(CPZ2P_BossLiftCamera16JQ).l
+	bra.w	.mczP2ScrollDone16EL
+.oozBossVertP2Skip16RE:
 	; 16JR: independent Tails lift, with proper delta and redraw flags.
 	; This has precedence over the older boundary-only 16JN fallback.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
@@ -16230,6 +16275,7 @@ loc_C4D0:
 	; 16JI: finalise CPZ2's independent post-boss camera minimums after
 	; BOTH scroll cameras and the zone event have run for this frame.
 	jsr	(CPZ2P_ClosePostBossCameras16JI).l
+	; 16RK: OOZ2 left closure handled per player just after ScrollHoriz.
 	move.w	(Camera_Y_pos).w,(Vscroll_Factor_FG).w
 	move.w	(Camera_BG_Y_pos).w,(Vscroll_Factor_BG).w
 	move.l	(Camera_X_pos).w,(Camera_X_pos_copy).w
@@ -19264,6 +19310,32 @@ SetHorizScrollFlags:
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
 
+; 16RN: OOZ2 2P after victory, keep BOTH viewports at the boss edge
+; until capsule is created. Change only the local native scroll boundary
+; during the ScrollHoriz call: do not alter the persistent boss max, which
+; Obj55_ReleaseCamera must advance to $2A20 for the escape/capsule.
+; a2 points to the current player-specific Camera_Boundaries (P1 or P2).
+; In particular, do not snap camera X *after* ScrollHoriz, which can
+; corrupt incremental foreground block updates in split-screen mode.
+CoopOOZ2ScrollHoriz16RN:
+	tst.w	(Two_player_mode).w
+	beq.s	.native16RN
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.native16RN
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.native16RN
+	cmpi.b	#3,(OOZ2P_CapsuleState16RF).w
+	bhs.s	.native16RN
+	cmpi.w	#$28C0,Camera_Max_X_pos-Camera_Boundaries(a2)
+	bls.s	.native16RN
+	move.w	Camera_Max_X_pos-Camera_Boundaries(a2),-(sp)
+	move.w	#$28C0,Camera_Max_X_pos-Camera_Boundaries(a2)
+	bsr.w	ScrollHoriz
+	move.w	(sp)+,Camera_Max_X_pos-Camera_Boundaries(a2)
+	rts
+.native16RN:
+	bra.w	ScrollHoriz
+
 ;sub_D704:
 ScrollHoriz:
 	move.w	(a1),d4		; get camera X pos
@@ -21835,6 +21907,8 @@ CoopBossShortcutStart:
 	beq.w	.htzShortcut16FF
 	cmpi.b	#6,($FFFFFF61).w
 	beq.w	.htzLavaShortcut16QK
+	cmpi.b	#7,($FFFFFF61).w
+	beq.w	.ooz2Shortcut16QM
 	cmpi.b	#5,($FFFFFF61).w
 	beq.w	.cpzShortcut16IZ
 	; EHZ: manter identico o atalho 15G.
@@ -21855,12 +21929,20 @@ CoopBossShortcutStart:
 	bra.s	.setStartAndLock16AJ
 .mczShortcut16AJ:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.clearFlag
+	bne.w	.clearFlag
 	; TESTE 16DY: ultimo checkpoint original 1P MCZ2 em X=$1B40, Y=$0628.
 	; A placa fisica continua removida somente do mapa cooperativo.
 	move.w	#$1B40,d1	; coordenada do ultimo checkpoint original
 	move.w	#$062D,d0	; centro Sonic: 5px abaixo do centro da placa
 	move.w	#$1AA0,d2	; limite de camera antes do checkpoint
+	bra.w	.setStartAndLock16AJ
+.ooz2Shortcut16QM:
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.clearFlag
+	; Stock 1P OOZ2's final starpost: Obj79 at X=$2140,Y=$0228.
+	move.w	#$2140,d1
+	move.w	#$022D,d0
+	move.w	#$20A0,d2
 	bra.w	.setStartAndLock16AJ
 .htzLavaShortcut16QK:
 	; Only needed once to set start and camera bounds. No 40/20 rings,
@@ -21954,6 +22036,61 @@ CoopBossShortcutGrant16FD:
 ; Posicoes, aneis e tempos sao guardados em RAM livre FF60/FF76.
 ; Recarrega o ato em modo 1P para recriar VRAM, planos e sprites corretamente.
 ; ---------------------------------------------------------------------------
+; 16QM: Oil Ocean Act 2 co-op gate in the existing two-camera stage.
+; Native 1P Obj55 art and PLC are loaded ONLY after the normal arena reload,
+; so oil/sprites in the working split-screen stage are not overwritten.
+CoopOOZ2BossGate16QM:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16QM
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16QM
+	; 16RE: do not lower either vertical camera during approach.
+	; Oil's per-player collision height is handled by Obj07_SelectOilHeight16RC,
+	; independently of these limits. Leave the normal stage framing intact
+	; until the actual two-player boss trigger in LevEvents_OOZ2_Routine2.
+	; Keep the existing two-player gate and boss trigger intact.
+	cmpi.b	#2,(MainCharacter+routine).w
+	bne.s	.done16QM
+	cmpi.b	#2,(Sidekick+routine).w
+	bne.s	.done16QM
+	cmpi.w	#$27D0,(MainCharacter+x_pos).w
+	blo.s	.done16QM
+	cmpi.w	#$27D0,(Sidekick+x_pos).w
+	blo.s	.done16QM
+	; 16QO: BOTH arrived at the original OOZ2 arena approach.
+	; Stay in native split-screen; never call CoopArenaEnterFullScreen.
+	; Do not close either LEFT boundary at the approach trigger.
+	; Close both to original 1P $2880 ONLY at the true boss trigger.
+	move.w	#$2D8,(Oil+y_pos).w
+	; Camera Y stays unchanged at this staging gate ($27D0).
+	addq.b	#2,(Dynamic_Resize_Routine).w
+.done16QM:
+	rts
+
+; 16QM: physical right limit on each split-screen camera while waiting.
+; It is removed by the arena reload and has no influence on the 1P boss.
+CoopOOZ2WaitingWall16QM:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16QM
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16QM
+	lea	(MainCharacter).w,a0
+	bsr.s	.one16QM
+	lea	(Sidekick).w,a0
+	bsr.s	.one16QM
+.done16QM:
+	rts
+.one16QM:
+	cmpi.b	#2,routine(a0)
+	bne.s	.oneDone16QM
+	cmpi.w	#$2810,x_pos(a0)
+	bls.s	.oneDone16QM
+	move.w	#$2810,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.oneDone16QM:
+	rts
+
 CoopArenaEnterFullScreen:
 	; 16EX: entrada fisica na arena encerra Super de ambos antes
 	; de alterar o modo 2P (Current_Boss_ID pode ainda estar zerado).
@@ -21977,6 +22114,8 @@ CoopArenaEnterFullScreen:
 	beq.s	.cnzArena16AJ
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczArena16AJ
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.oozArena16QM
 	; EHZ preservada como no teste 15G.
 	move.w	#$2930,d1
 	move.w	#$0410,d0
@@ -21988,15 +22127,26 @@ CoopArenaEnterFullScreen:
 .mczArena16AJ:
 	move.w	#$2120,d1	; camera unica $2080; gatilho 1P=$2080
 	move.w	#$066D,d0	; TESTE 16AL: piso plano em X=$2120, Y=$0680
+	bra.s	.saveArenaPos16AJ
+.oozArena16QM:
+	; On the platform preceding the original boss, above the oil surface.
+	move.w	#$2820,d1
+	move.w	#$0239,d0
 .saveArenaPos16AJ:
 	move.w	d1,($FFFFFF62).w
 	move.w	d0,($FFFFFF64).w
 	move.w	d1,($FFFFFF66).w
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.oozTailsOffsetDone16QM
+	addi.w	#$18,($FFFFFF66).w	; Tails 24px apart, on same platform
+.oozTailsOffsetDone16QM:
 	; TESTE 16AL: raio de Tails ($0F) e 4px menor que Sonic ($13).
 	; EHZ preserva comportamento antigo; CNZ/MCZ: ambos apoiados no solo.
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.tailOnFloor16AL
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.tailOnFloor16AL
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.tailOnFloor16AL
 	move.w	d0,($FFFFFF68).w
 	bra.s	.tailDone16AL
@@ -22041,6 +22191,8 @@ CoopArenaRestoreCamera:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.lockBossEntry16AJ
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.lockBossEntry16AJ
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.noEntryLock16AJ
 .lockBossEntry16AJ:
 	move.w	d0,(Camera_Min_X_pos).w
@@ -22115,6 +22267,14 @@ CoopArenaRestorePlayers:
 	move.b	#ObjID_Shield,(Tails_Shield+id).w
 	move.w	#Sidekick,(Tails_Shield+parent).w
 .noTailsShield16BC:
+	; Only after both OOZ2 players died; never on the first boss entry.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	btst	#2,($FFFFFF7F).w
+	beq.s	.done
+	bclr	#2,($FFFFFF7F).w
+	move.w	#3*60,(MainCharacter+invulnerable_time).w
+	move.w	#3*60,(Sidekick+invulnerable_time).w
 .done:
 	rts
 
@@ -22181,7 +22341,12 @@ CoopBossArenaLockActive16AU:
 	cmpi.w	#emerald_hill_zone_act_2,d1
 	beq.s	.ehz16AU
 	cmpi.w	#mystic_cave_zone_act_2,d1
+	beq.s	.mczBoss16QM
+	cmpi.w	#oil_ocean_zone_act_2,d1
 	bne.s	.done16AU
+	cmpi.b	#8,(Current_Boss_ID).w
+	bra.s	.check16AU
+.mczBoss16QM:
 	cmpi.b	#5,(Current_Boss_ID).w
 	bra.s	.check16AU
 .ehz16AU:
@@ -22387,7 +22552,57 @@ CoopCPZ2Walls16JA:
 .postBossDone16JI:
 	rts
 
+; 16QR - Oil Ocean 2P, PHYSICAL walls for BOTH characters (not only cameras).
+; From the approach: right fence at the original 1P boss viewport's far
+; right edge. As soon as the actual boss event begins (resize state >= 4),
+; also lock the left side. Only active before boss victory; never affects 1P.
+; 1P camera bounds: Xmin=$2880, Xmax=$28C0; 320px viewport, 24px margin.
+CoopOOZ2BossWalls16QR:
+	tst.w	(Two_player_mode).w
+	beq.w	.done16QR
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done16QR
+	tst.b	(Boss_defeated_flag).w
+	bne.w	.done16QR
+	lea	(MainCharacter).w,a0
+	bsr.s	.one16QR
+	lea	(Sidekick).w,a0
+	bsr.s	.one16QR
+.done16QR:
+	rts
+.one16QR:
+	; Do not teleport dead/respawning characters or affect either partner.
+	cmpi.b	#2,routine(a0)
+	beq.s	.active16QR
+	cmpi.b	#4,routine(a0)	; also constrain a hurt player
+	bne.s	.oneDone16QR
+.active16QR:
+	; Left fence only after BOTH camera triggers and the boss enters stage 4.
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.right16QR
+	cmpi.w	#$2898,x_pos(a0)
+	bhs.s	.right16QR
+	move.w	#$2898,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.right16QR:
+	; Right fence is active even when only one character has approached.
+	; It is not the old premature $2810 fence that blocked entrance.
+	cmpi.w	#$29E8,x_pos(a0)
+	bls.s	.oneDone16QR
+	move.w	#$29E8,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.oneDone16QR:
+	rts
+
 CoopBossArenaClamp16AU:
+	; 16QR: Oil Ocean 2P walls for both players, independent of camera scroll.
+	jsr	(CoopOOZ2BossWalls16QR).l
+	; 16RF: once Eggman is defeated, fence the capsule/pit individually.
+	jsr	(CoopOOZ2CapsuleFence16RF).l
+	; 16QN: no artificial X=$2810 waiting wall on OOZ2.
+	; The 2-player boss gate remains at X=$27D0 for BOTH players.
 	jsr	(CoopCPZ2Walls16JA).l
 	bsr.w	CoopHTZ2Walls16FF
 	; EHZ: respeitar o limite da fase original apos a derrota.
@@ -22485,6 +22700,10 @@ CoopBossArenaClampOne16AU:
 	clr.w	x_vel(a0)
 	clr.w	inertia(a0)
 .xRightOK16AU:
+	; 16QM: Oil Ocean needs its original vertical oil/collision physics.
+	; Only the horizontal arena barriers apply in this boss.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.done16AU
 	; TESTE 16AW: Casino Night permite subir acima do campo da camera
 	; durante o boss. EHZ e MCZ mantem limite vertical original.
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -22689,6 +22908,12 @@ CoopArenaRestoreTimeRings:
 ; ---------------------------------------------------------------------------
 CoopArenaRestartBoth15Q:
 	clr.b	($FFFFFF7F).w	; TESTE 16BC: nao reaplicar escudos apos morte de ambos
+	; 16QM: after TWO deaths on OOZ boss, grant 3 seconds of grace
+	; when the shared arena is reconstructed (bit 2 is unused here).
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noOozGrace16QM
+	bset	#2,($FFFFFF7F).w
+.noOozGrace16QM:
 	; TESTE 16BD: na arena cooperativa, ao reiniciar apos ambos morrerem,
 	; Sonic e Tails recebem 3 aneis cada. Nao altera respawn individual nem 1P.
 	move.l	#$00030003,($FFFFFF6A).w	; 3 aneis para Sonic (FF6A) e Tails (FF6C)
@@ -23969,8 +24194,11 @@ LevEvents_OOZ2_Index: offsetTable
 LevEvents_OOZ2_Routine1:
 	tst.w	(Two_player_mode).w
 	beq.s	.oozAct2Original
-	move.w	#$2920,(Camera_Max_X_pos).w
-	move.w	#$2920,(Tails_Max_X_pos).w
+	; 16QP: apply the original 1P boss right-hand camera limit BEFORE
+	; entry, separately to P1 and P2, not only after both arrive.
+	move.w	#$28C0,(Camera_Max_X_pos).w
+	move.w	#$28C0,(Tails_Max_X_pos).w
+	jsr	(CoopOOZ2BossGate16QM).l
 	rts
 .oozAct2Original:
 	cmpi.w	#$2668,(Camera_X_pos).w
@@ -23986,22 +24214,88 @@ LevEvents_OOZ2_Routine1:
 ; ===========================================================================
 ; loc_F0A8:
 LevEvents_OOZ2_Routine2:
+	tst.w	(Two_player_mode).w
+	beq.s	.oozOnePlayerRight16QP
+	move.w	#$28C0,(Camera_Max_X_pos).w
+	move.w	#$28C0,(Tails_Max_X_pos).w
+.oozOnePlayerRight16QP:
 	cmpi.w	#$2880,(Camera_X_pos).w
-	blo.s	+	; rts
+	blo.w	+	; rts
+	; 16QO native 2P: both cameras must enter the original 1P boss window.
+	; Never alter Two_player_mode, FF60 or partner's camera position.
+	tst.w	(Two_player_mode).w
+	beq.s	.oozOldCoop16QO
+	cmpi.w	#$2880,(Camera_X_pos_P2).w
+	blo.w	+
+	cmpi.b	#2,(MainCharacter+routine).w
+	bne.w	+
+	cmpi.b	#2,(Sidekick+routine).w
+	bne.w	+
+	bra.s	.oozBossReady16QM
+.oozOldCoop16QO:
+	; Full-screen coop legacy and original 1P behaviour unchanged.
+	tst.b	($FFFFFF60).w
+	beq.s	.oozBossReady16QM
+	btst	#0,($FFFFFF6E).w
+	bne.w	.oozBossWait16QM
+	btst	#1,($FFFFFF6E).w
+	bne.w	.oozBossWait16QM
+	cmpi.b	#2,(MainCharacter+routine).w
+	bne.w	.oozBossWait16QM
+	cmpi.b	#2,(Sidekick+routine).w
+	bne.w	.oozBossWait16QM
+	cmpi.w	#$28D0,(MainCharacter+x_pos).w
+	blo.w	.oozBossWait16QM
+	cmpi.w	#$28D0,(Sidekick+x_pos).w
+	blo.w	.oozBossWait16QM
+.oozBossReady16QM:
+	; 16RE: actual boss trigger. Only now prepare both vertical limits.
+	; Camera_Y_pos and Camera_Y_pos_P2 are NOT written here: the smooth
+	; per-frame camera hooks above ease each viewport to Y=$1D8.
+	; This is independent of the players' jumping/grounded status.
+	tst.w	(Two_player_mode).w
+	beq.s	.oozY1P16RE
+	move.w	#$1E0,(Camera_Max_Y_pos_target).w
+	move.w	#$1E0,(Tails_Max_Y_pos).w
+.oozY1P16RE:
 	move.w	#$2880,(Camera_Min_X_pos).w
 	move.w	#$28C0,(Camera_Max_X_pos).w
 	move.w	#$2880,(Tails_Min_X_pos).w
 	move.w	#$28C0,(Tails_Max_X_pos).w
+	tst.w	(Two_player_mode).w
+	beq.s	.skipOozCheckpoint16QO
+	move.w	#$28E0,d0
+	move.w	#$0239,d1
+	jsr	(CoopBossSetRespawnCenter16DH).l
+	clr.b	($FFFFFF6E).w
+.skipOozCheckpoint16QO:
 	addq.b	#2,(Dynamic_Resize_Routine).w
 	move.w	#MusID_FadeOut,d0
 	jsrto	JmpTo3_PlayMusic
 	clr.b	(Boss_spawn_delay).w
 	move.b	#8,(Current_Boss_ID).w
+	tst.w	(Two_player_mode).w
+	beq.s	.oozLoadBoss1P16QO
+	; No reload: replace nearby unused enemy/spring art only when both have arrived.
+	; 109 interlace patterns = 218 8x8 slots, VRAM $3E00-$5940.
+	; 16QW: preload frame 0 well before the first Obj58 explosion.
+	; Later frames are animated only when the boss is dying.
+	move.l	#ArtUnc_CNZFieryFrames16CP,d1
+	move.w	#$BD00,d2
+	move.w	#$100,d3
+	jsr	(QueueDMATransfer).l
+	move.b	#$FF,(CNZ_FieryDMALastFrame16CP).w ; first explosion DMA must run
+	moveq	#83,d0	; PLCptr_OozBossSplit16QO (native 2P-only)
+	bra.s	.oozLoadBossNow16QO
+.oozLoadBoss1P16QO:
 	moveq	#PLCID_OozBoss,d0
+.oozLoadBossNow16QO:
 	jsrto	JmpTo2_LoadPLC
 	moveq	#PalID_OOZ_B,d0
 	jsrto	JmpTo2_PalLoad_Now
 +
+	rts
+.oozBossWait16QM:
 	rts
 ; ===========================================================================
 ; loc_F0EC:
@@ -24015,7 +24309,14 @@ LevEvents_OOZ2_Routine3:
 	cmpi.b	#$5A,(Boss_spawn_delay).w
 	blo.s	++	; rts
 	jsrto	JmpTo_AllocateObject
-	bne.s	+
+	beq.s	.oozCreated16QM
+	; Never advance without a boss if native coop or old FF60 coop.
+	tst.w	(Two_player_mode).w
+	bne.s	.oozRetry16QM
+	tst.b	($FFFFFF60).w
+	bne.s	.oozRetry16QM
+	bra.s	+
+.oozCreated16QM:
 	move.b	#ObjID_OOZBoss,id(a1) ; load obj55 (OOZ boss)
 +
 	addq.b	#2,(Dynamic_Resize_Routine).w
@@ -24023,15 +24324,251 @@ LevEvents_OOZ2_Routine3:
 	jsrto	JmpTo3_PlayMusic
 +
 	rts
+.oozRetry16QM:
+	rts
 ; ===========================================================================
 ; loc_F124:
 LevEvents_OOZ2_Routine4:
+	; 16RF: preserve the native 1P camera release exactly, while the
+	; split-screen version gains capsule handoff and independent limits.
+	tst.w	(Two_player_mode).w
+	beq.w	.original16RF
 	tst.b	(Boss_defeated_flag).w
-	beq.s	+	; rts
+	bne.s	.coopAfterBoss16RF
+	; The arena remains fully locked until Eggman is beaten.
+	move.w	#$2880,(Camera_Min_X_pos).w
+	move.w	#$2880,(Tails_Min_X_pos).w
+	move.w	#$28C0,(Camera_Max_X_pos).w
+	move.w	#$28C0,(Tails_Max_X_pos).w
+	rts
+.coopAfterBoss16RF:
+	; 16RI: restore the ORIGINAL 1P left-bound closing step in the
+	; zone event, but independently for each split-screen camera.
+	; Keep the minimum monotonic: never reopen the arena on retreat.
+	move.w	(Camera_X_pos).w,d0
+	cmp.w	(Camera_Min_X_pos).w,d0
+	bls.s	.noSonicMin16RI
+	move.w	d0,(Camera_Min_X_pos).w
+.noSonicMin16RI:
+	move.w	(Camera_X_pos_P2).w,d0
+	cmp.w	(Tails_Min_X_pos).w,d0
+	bls.s	.noTailsMin16RI
+	move.w	d0,(Tails_Min_X_pos).w
+.noTailsMin16RI:
+	; Preserve Eggman's 2px/frame right-camera opening and capsule.
+	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+	jsr	(CoopOOZ2CapsuleEvent16RF).l
+	rts
+.original16RF:
+	; Exact native 1P (and legacy full-screen) flow of the previous ROM.
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.done16RF
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
-+
+.done16RF:
+	rts
+
+; 16RL: OOZ2 preserves the LEFT boundary at the instant Eggman loses.
+; In 16RK ScrollHoriz happened before the exit routine. If the player was
+; standing on the left side, the camera could recede by up to 16 pixels in
+; that first frame. Preserve max(previous_min, current_camera_X) BEFORE
+; ScrollHoriz, for each viewport independently, then allow only increases.
+; a1 -> current camera X; a2 -> camera-specific boundary structure.
+; Only d0 is clobbered, preserving d4 used by ScrollHoriz/scroll flags.
+CoopOOZ2LatchLeftBeforeScroll16RL:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16RL
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16RL
+	cmpi.b	#6,(Dynamic_Resize_Routine).w
+	blo.s	.done16RL
+	tst.b	(Boss_defeated_flag).w
+	beq.s	.done16RL
+	move.w	(a1),d0
+	cmp.w	Camera_Min_X_pos-Camera_Boundaries(a2),d0
+	bls.s	.done16RL
+	move.w	d0,Camera_Min_X_pos-Camera_Boundaries(a2)
+.done16RL:
+	rts
+
+; 16RK: Oil Ocean 2P camera exit follows the ORIGINAL 1P camera rule:
+; minimum horizontal camera X = the furthest camera X reached after victory.
+; Called after ScrollHoriz (P1 and P2 separately), BEFORE scroll flags.
+; Input: a0=player, a1=camera X, a2=per-player boundaries, a4=X diff;
+;        d4=old camera X, supplied by ScrollHoriz. Do not modify d4.
+; The right camera maximum is left untouched (released by Obj55 originally).
+CoopOOZ2CameraExit1P16RK:
+	tst.w	(Two_player_mode).w
+	beq.w	.done16RK
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done16RK
+	cmpi.b	#6,(Dynamic_Resize_Routine).w
+	blo.w	.done16RK
+	tst.b	(Boss_defeated_flag).w
+	beq.w	.done16RK
+	; 16RN: the native ScrollHoriz wrapper has already applied the
+	; temporary camera right cap. Do not move it again after its
+	; block-crossing decisions. Keep the 16RL monotonic left boundary.
+	cmpi.b	#3,(OOZ2P_CapsuleState16RF).w
+	bhs.s	.normalExit16RN
+	move.w	(a1),d0
+	bra.w	.useLastBound16RK
+.normalExit16RN:
+	; Player can be hurt or in recovery: keep the current camera min.
+	; Only use actual player coordinates when normally controllable.
+	move.w	(a1),d0
+	cmpi.b	#2,routine(a0)
+	; 16RO: preserve native <=16px/frame ScrollHoriz after capsule release.
+	; A second +8px movement here could skip 16px tile update flags.
+	bra.s	.useLastBound16RK
+	move.w	x_pos(a0),d1
+	subi.w	#(screen_width/2),d1 ; 1P ScrollHoriz anchor: player X - 160
+	cmp.w	d0,d1
+	bls.s	.useLastBound16RK
+	; If the camera had not caught up, help it by at most 8 pixels/frame.
+	; The native Obj55 camera maximum still prevents advancing too early.
+	subi.w	#8,d1
+	cmp.w	d0,d1
+	bls.s	.catchToTarget16RK
+	addi.w	#8,d0
+	bra.s	.limitRight16RK
+.catchToTarget16RK:
+	move.w	x_pos(a0),d0
+	subi.w	#(screen_width/2),d0
+.limitRight16RK:
+	cmp.w	Camera_Max_X_pos-Camera_Boundaries(a2),d0
+	bls.s	.useLastBound16RK
+	move.w	Camera_Max_X_pos-Camera_Boundaries(a2),d0
+.useLastBound16RK:
+	; Never move the camera back past its existing LEFT boundary.
+	cmp.w	Camera_Min_X_pos-Camera_Boundaries(a2),d0
+	bhs.s	.saveCamera16RK
+	move.w	Camera_Min_X_pos-Camera_Boundaries(a2),d0
+.saveCamera16RK:
+	move.w	d0,(a1)
+	; Match original 1P: left minimum = camera's furthest X.
+	cmp.w	Camera_Min_X_pos-Camera_Boundaries(a2),d0
+	bls.s	.setDelta16RK
+	move.w	d0,Camera_Min_X_pos-Camera_Boundaries(a2)
+.setDelta16RK:
+	sub.w	d4,d0
+	asl.w	#8,d0
+	move.w	d0,(a4)
+.done16RK:
+	rts
+
+; 16RF: OIL OCEAN ACT 2 - 2P capsule handoff.
+; Wait for the ENTIRE escape and for any Obj55 child to disappear.
+; Only then stream capsule art, wait for the Nemesis queue to drain,
+; spawn ONE remote capsule at the exact native layout coordinates.
+; State 0=wait boss to leave, 1=wait capsule PLC, 3=spawned.
+CoopOOZ2CapsuleEvent16RF:
+	move.b	(OOZ2P_CapsuleState16RF).w,d0
+	cmpi.b	#3,d0
+	bhs.w	.done16RF
+	tst.b	d0
+	bne.w	.waitPLC16RF
+	; 16RG: recovery in case a boss was forced into its defeat state
+	; without passing Boss_Defeat (normal game always sets state 1).
+	moveq	#PLCID_Capsule,d0
+	jsr	(LoadPLC).l
+	move.b	#1,(OOZ2P_CapsuleState16RF).w
+	rts
+.waitPLC16RF:
+	; Capsule graphics load in parallel with Eggman's defeat sequence.
+	; Never instantiate the capsule until the PLC is fully drained.
+	tst.l	(Plc_Buffer).w
+	bne.s	.done16RF
+	tst.w	(Plc_PatternsLeft).w
+	bne.s	.done16RF
+	; Only the MAIN Obj55 (subtype 2) must have vanished. Other
+	; child objects use the low boss VRAM and cannot corrupt the capsule
+	; graphics at $D000. This removes the needless full-Obj55 wait.
+	lea	(Dynamic_Object_RAM).w,a1
+	moveq	#(Dynamic_Object_RAM_End-Dynamic_Object_RAM)/object_size-1,d1
+.checkMain55_16RG:
+	cmpi.b	#ObjID_OOZBoss,id(a1)
+	bne.s	.nextObj16RG
+	cmpi.b	#2,boss_subtype(a1)
+	beq.s	.done16RF
+.nextObj16RG:
+	lea	next_object(a1),a1
+	dbf	d1,.checkMain55_16RG
+	jsr	(AllocateObject).l
+	bne.s	.done16RF	; retry on full object RAM
+	move.b	#ObjID_EggPrison,id(a1)
+	move.b	#1,subtype(a1)
+	move.w	#$2AC0,x_pos(a1)
+	move.w	#$0240,y_pos(a1)
+	move.b	#3,(OOZ2P_CapsuleState16RF).w
+.done16RF:
+	rts
+
+; OOZ2: physical right fence while the remote capsule is prepared;
+; after loading, leave the capsule accessible but block the oil pit.
+; Neither player is teleported if already dead or respawning.
+CoopOOZ2CapsuleFence16RF:
+	; 16RH: after victory, close LEFT behind each independent camera,
+	; as on the original 1P Oil Ocean boss exit. Do not use the hardcoded
+	; $2B00 post-capsule right wall from 16RG: it stopped Sonic on the
+	; platform while the capsule was already present (user screenshot).
+	; Until the capsule is READY (state 3), retain the $2A60 right wall.
+	; Once ready, use only that player's camera right edge minus 24px,
+	; same approach as CNZ2, protecting the visible playfield.
+	tst.w	(Two_player_mode).w
+	beq.w	.done16RH
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done16RH
+	tst.b	(Boss_defeated_flag).w
+	beq.w	.done16RH
+	lea	(MainCharacter).w,a0
+	move.w	(Camera_X_pos).w,d1
+	; Use the actual P1 viewport like CPZ2 (not only the stale min).
+	move.w	d1,d2
+	cmp.w	(Camera_Min_X_pos).w,d2
+	bhs.s	.sonicFence16RI
+	move.w	(Camera_Min_X_pos).w,d2
+.sonicFence16RI:
+	bsr.s	.one16RH
+	lea	(Sidekick).w,a0
+	move.w	(Camera_X_pos_P2).w,d1
+	; Independent P2 left wall, retaining the previous forward bound.
+	move.w	d1,d2
+	cmp.w	(Tails_Min_X_pos).w,d2
+	bhs.s	.tailsFence16RI
+	move.w	(Tails_Min_X_pos).w,d2
+.tailsFence16RI:
+	bsr.s	.one16RH
+.done16RH:
+	rts
+.one16RH:
+	; Avoid interfering with dead, hurt, or respawning players.
+	cmpi.b	#2,routine(a0)
+	bne.s	.oneDone16RH
+	; Progressive left fence follows only this player's camera minimum.
+	addi.w	#24,d2
+	cmp.w	x_pos(a0),d2
+	ble.s	.right16RH
+	move.w	d2,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.right16RH:
+	; No absolute right cap after capsule creation. The visible
+	; viewport edge provides the same moving safety fence as CNZ2.
+	addi.w	#(screen_width-24),d1
+	cmpi.b	#3,(OOZ2P_CapsuleState16RF).w
+	bhs.s	.rightEdge16RH
+	cmpi.w	#$2A60,d1
+	bls.s	.rightEdge16RH
+	move.w	#$2A60,d1
+.rightEdge16RH:
+	cmp.w	x_pos(a0),d1
+	bge.s	.oneDone16RH
+	move.w	d1,x_pos(a0)
+	clr.w	x_vel(a0)
+	clr.w	inertia(a0)
+.oneDone16RH:
 	rts
 ; ===========================================================================
 ; loc_F13E:
@@ -24658,6 +25195,68 @@ CPZ2P_ClampCameraSonic16JB:
 .done16JB:
 	rts
 
+; 16QU - OOZ2 native split-screen boss, Sonic viewport left platform.
+; The 16QT catch-up gave the camera back to ScrollHoriz as soon as it
+; hit $2880; moving Sonic back over the left platform still resulted in
+; visible contention. Keep one owner throughout that platform instead.
+;
+; Left platform active while Sonic X <= cameraMin+$A0 = $2920.
+; Camera goes to the original 1P boss left limit $2880 at <=8px/frame
+; and stays there (zero delta) once aligned. As Sonic moves right beyond
+; $2920, normal ScrollHoriz takes over with the native dead zone.
+; Both camera position and scroll delta are written together before
+; SetHorizScrollFlags. Tails remains on its original ScrollHoriz path.
+; Input: a0=MainCharacter; a1=Camera_X_pos; a4=Camera_X_pos_diff.
+; Output: d0.b=1 if handled, 0 if caller should run ScrollHoriz.
+; d4=old camera position for SetHorizScrollFlags only when handled.
+; Preserves all address registers, D2-D7. No RAM flags/persistent state.
+OOZ2P_StableLeftCameraSonic16QU:
+	moveq	#0,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.done16QU
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16QU
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done16QU
+	cmpi.b	#8,(Current_Boss_ID).w
+	bne.s	.done16QU
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16QU
+	tst.b	(Teleport_flag).w
+	bne.s	.done16QU
+	cmpi.b	#2,routine(a0)
+	beq.s	.checkPosition16QU
+	cmpi.b	#4,routine(a0)	; also after player takes damage
+	bne.s	.done16QU
+.checkPosition16QU:
+	cmpi.w	#$2920,x_pos(a0)
+	bhi.s	.done16QU
+	move.w	(a1),d4	; pre-scroll P1 camera X for tile flags
+	move.w	d4,d1
+	cmpi.w	#$2880,d1
+	beq.s	.store16QU
+	blo.s	.catchRight16QU
+	; P1 camera is right of the left bound: move smoothly left.
+	subi.w	#8,d1
+	cmpi.w	#$2880,d1
+	bhs.s	.store16QU
+	move.w	#$2880,d1
+	bra.s	.store16QU
+.catchRight16QU:
+	; Respawns may leave P1's camera behind the boss left bound.
+	addi.w	#8,d1
+	cmpi.w	#$2880,d1
+	bls.s	.store16QU
+	move.w	#$2880,d1
+.store16QU:
+	move.w	d1,(a1)
+	sub.w	d4,d1
+	lsl.w	#8,d1
+	move.w	d1,(a4)
+	moveq	#1,d0	; do not also run native ScrollHoriz
+.done16QU:
+	rts
+
 ; 16JN: checkpoint-independent, player-specific CPZ2 waiting-platform return.
 ; Input a0 = player who died (still holds their death X); d0/d1 = the
 ; individual starpost checkpoint X/Y. Output d0/d1 = selected spawn X/Y.
@@ -24711,6 +25310,108 @@ CoopHTZ2P_WaitLavaRespawn16QK:
 	bne.s	.done16QK
 	addq.w	#4,d1	; Tails' 4px shorter collision height
 .done16QK:
+	rts
+
+; 16RD: a death INSIDE OOZ2's boss sector is an individual respawn,
+; before, during and after the fight, even when Boss_defeated_flag = 1.
+; Bit 0/1 is captured at the instant of death, not after the falling
+; animation, and is consumed ONLY when positioning that player.
+; a0 = dying Sonic or Tails. Return d0 = 1 if an arena death was marked.
+CoopOOZBossDeathEligible16QO:
+	moveq	#0,d0
+	tst.w	(Two_player_mode).w
+	beq.s	.done16QO
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16QO
+	cmpa.l	#Sidekick,a0
+	beq.s	.tails16RD
+	btst	#0,(OOZ2P_OilDeathPending16RB).w
+	beq.s	.done16QO
+	bra.s	.eligible16RD
+.tails16RD:
+	btst	#1,(OOZ2P_OilDeathPending16RB).w
+	beq.s	.done16QO
+.eligible16RD:
+	moveq	#1,d0
+.done16QO:
+	rts
+
+; Called by Obj07 on true oil suffocation, with a0 = the dying player.
+; Only X=$27D0..$29E8 (final arena approach/oil) is eligible.
+; The rest of Oil Ocean Act 2 and all of Act 1 remain unchanged.
+; No changes to checkpoints or camera during death animation.
+ ; 16RD: capture any type of death (oil suffocation, fall, attack)
+; from the boss sector, without depending on Obj07 or boss state.
+; The stage's capsule is at X=$2AC0; limit stops at X=$2B00.
+; Preserve d0: KillCharacter's original caller/register contract.
+CoopOOZ2MarkArenaDeath16RD:
+	movem.l	d0,-(sp)
+	tst.w	(Two_player_mode).w
+	beq.s	.done16RD
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16RD
+	move.w	x_pos(a0),d0
+	cmpi.w	#$2708,d0
+	blo.s	.done16RD
+	cmpi.w	#$2B00,d0
+	bhi.s	.done16RD
+	cmpa.l	#Sidekick,a0
+	beq.s	.tails16RD
+	bset	#0,(OOZ2P_OilDeathPending16RB).w
+	bra.s	.done16RD
+.tails16RD:
+	bset	#1,(OOZ2P_OilDeathPending16RB).w
+.done16RD:
+	movem.l	(sp)+,d0
+	rts
+
+CoopOOZ2MarkOilDeath16RB:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16RB
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16RB
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	bhs.s	.done16RB ; boss already active: existing respawn handles it
+	tst.b	(Boss_defeated_flag).w
+	bne.s	.done16RB
+	cmpi.w	#$27D0,x_pos(a0) ; boss-entry approach begins here
+	blo.s	.done16RB ; earlier oil in OOZ2 stays normal
+	cmpi.w	#$29E8,x_pos(a0)
+	bhi.s	.done16RB
+	cmpa.l	#Sidekick,a0
+	beq.s	.tails16RB
+	bset	#0,(OOZ2P_OilDeathPending16RB).w
+	rts
+.tails16RB:
+	bset	#1,(OOZ2P_OilDeathPending16RB).w
+.done16RB:
+	rts
+
+; 16RD: same fixed arena respawn for every death recorded inside
+; the OOZ2 boss sector (before/during/after Eggman's defeat).
+; Sonic X=$28E0,Y=$0239; Tails X=$28E0,Y=$023D.
+; Preserve separate checkpoints and camera of the living player.
+; Input a0=player, d0/d1=personal checkpoint; output d0/d1.
+CoopOOZ2WaitBossRespawn16QM:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16QM
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16QM
+	cmpa.l	#Sidekick,a0
+	beq.s	.tails16RB
+	bclr	#0,(OOZ2P_OilDeathPending16RB).w
+	beq.s	.done16QM
+	bset	#4,(OOZ2P_OilDeathPending16RB).w ; Sonic oil-boss grace pending
+	move.w	#$28E0,d0
+	move.w	#$0239,d1
+	rts
+.tails16RB:
+	bclr	#1,(OOZ2P_OilDeathPending16RB).w
+	beq.s	.done16QM
+	bset	#5,(OOZ2P_OilDeathPending16RB).w ; Tails oil-boss grace pending
+	move.w	#$28E0,d0
+	move.w	#$023D,d1
+.done16QM:
 	rts
 
 ; Same vertical target for both cameras, but a separate, gradual P2 limit.
@@ -25259,8 +25960,8 @@ LoadPLC_AnimalExplosion:
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
 	lea	(Animal_PLCTable).l,a2
-	move.b	(a2,d0.w),d0
-	jsrto	JmpTo2_LoadPLC
+	jsr	(OOZ2P_LoadAnimalPLC16RQ).l
+	nop	; preserve following executable offsets
 	moveq	#PLCID_Explosion,d0
 	jsrto	JmpTo2_LoadPLC
 	rts
@@ -28116,8 +28817,9 @@ Obj28_InitRandom:
 	move.w	(a1)+,animal_ground_x_vel(a0)
 	move.w	(a1)+,animal_ground_y_vel(a0)
 	move.l	(a1)+,mappings(a0)
-	bsr.w	Adjust2PArtPointer
-	move.b	#$C,y_radius(a0)
+	jsr	(OOZ2P_AnimalMapping16RQ).l
+	nop
+	nop	; original 4+6 bytes preserved
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	bset	#render_flags.x_flip,render_flags(a0)
 	move.b	#6,priority(a0)
@@ -31236,8 +31938,8 @@ Obj34_LoadStandardWaterAndAnimalArt:
 	jsrto	JmpTo3_LoadPLC
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
-	move.b	Animal_PLCTable(pc,d0.w),d0 ; load the animal graphics for the current zone
-	jsrto	JmpTo3_LoadPLC
+	jsr	(OOZ2P_LoadAnimalPLC16RQ).l
+	nop	; keep same instruction budget as 16RP
 	; 16GV: CPZ Act 2 2P uses a completely isolated 8-tile bubble bank.
 	; The original 3rd surface frame is unused by 2P mappings.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
@@ -35395,6 +36097,17 @@ ChkDrawSprite_2P:
 	beq.w	DrawSprite_2P
 	cmpi.b	#ObjID_OOZMovingPform,id(a0)
 	beq.w	DrawSprite_2P
+	; 16RB: draw only the attacking robot (4=laser, 6=tentacle)
+	; with 2P X/Y flipping. Eggman's vehicle (0/2) retains the
+	; original 16QZ rendering while surfacing/retreating.
+	; Never change the flip flag: it controls real attack directions.
+	cmpi.b	#ObjID_OOZBoss,id(a0)
+	bne.s	.checkMCZBoss16PO
+	cmpi.b	#4,boss_subtype(a0)
+	blo.s	.checkMCZBoss16PO
+	cmpi.b	#8,boss_subtype(a0)
+	bhs.s	.checkMCZBoss16PO ; lasers and floor fire unchanged
+	bra.w	DrawSprite_2P
 .checkMCZBoss16PO:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkMCZ16FH
@@ -38893,6 +39606,8 @@ Obj0D_Init:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.hideBossSign16BD
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.hideBossSign16BD
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.hideBossSign16BD
 	move.l	#Obj0D_MapUnc_19656,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_2p_Signpost,0,0),art_tile(a0)
@@ -42929,7 +43644,11 @@ CheckGameOver:
 	jsr	(CoopHTZBossDeathEligible16FF).l
 	tst.b	d0
 	bne.w	.htzWaitSonic16FF
-	; TESTE 15Q: na arena, o Sonic fica fora ate o fim da tentativa.
+	; 16QP: OOZ2 split boss. Respawn SONIC alone without restarting Obj55
+	; or changing Tails' routine/camera/checkpoint, like HTZ2 and CPZ2.
+	jsr	(CoopOOZBossDeathEligible16QO).l
+	tst.b	d0
+	bne.w	.htzWaitSonic16FF
 	tst.b	($FFFFFF60).w
 	beq.w	Obj01_ResetLevel
 	bset	#0,($FFFFFF6E).w
@@ -42995,6 +43714,7 @@ Obj01_ResetLevel_Part2:
 	move.w	(Saved_y_pos).w,d1
 	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
 	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
+	jsr	(CoopOOZ2WaitBossRespawn16QM).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile).w,art_tile(a0)
@@ -45996,7 +46716,11 @@ Obj02_CheckGameOver_2Pmode:
 	jsr	(CoopHTZBossDeathEligible16FF).l
 	tst.b	d0
 	bne.w	.htzWaitTails16FF
-	; TESTE 15Q: Tails so volta se a dupla inteira precisar reiniciar.
+	; 16QP: OOZ2 split boss. Respawn TAILS alone without restarting Obj55
+	; or changing Sonic's routine/camera/checkpoint.
+	jsr	(CoopOOZBossDeathEligible16QO).l
+	tst.b	d0
+	bne.w	.htzWaitTails16FF
 	tst.b	($FFFFFF60).w
 	beq.w	Obj02_ResetLevel
 	bset	#1,($FFFFFF6E).w
@@ -46078,6 +46802,7 @@ Obj02_ResetLevel_Part3:
 	move.w	(Saved_y_pos_2P).w,d1
 	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
 	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
+	jsr	(CoopOOZ2WaitBossRespawn16QM).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile_2P).w,art_tile(a0)
@@ -46147,7 +46872,29 @@ Obj02_Respawning:
 ; ---------------------------------------------------------------------------
 CoopEHZBossRespawnGrace16CD:
 	tst.w	(Two_player_mode).w
-	beq.s	.done16CD
+	beq.w	.done16CD
+	; 16QR: same individual 3 rings + 3 seconds grace as other 2P bosses.
+	; Only once each player's own camera has finished returning to respawn.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.otherBossGrace16QM
+	; 16RD: consume per-player grace recorded when reset selected the
+	; boss spawn. Do not reject this because the boss was defeated.
+	cmpa.l	#Sidekick,a0
+	beq.s	.oozTailsOilGrace16RB
+	bclr	#4,(OOZ2P_OilDeathPending16RB).w
+	bne.s	.grantGraceOOZ16RD
+	bra.s	.oozActiveBossGrace16RB
+.oozTailsOilGrace16RB:
+	bclr	#5,(OOZ2P_OilDeathPending16RB).w
+	bne.s	.grantGraceOOZ16RD
+.oozActiveBossGrace16RB:
+	; Legacy active-boss-only grace retained for old save states.
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done16CD
+	cmpi.b	#8,(Current_Boss_ID).w
+	bne.s	.done16CD
+	bra.s	.grantGrace16QR
+.otherBossGrace16QM:
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkGrace16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -46161,10 +46908,13 @@ CoopEHZBossRespawnGrace16CD:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.done16CD
 .checkGrace16CG:
-	cmpi.b	#6,(Dynamic_Resize_Routine).w	; EHZ2 ja entrou na arena
+	cmpi.b	#6,(Dynamic_Resize_Routine).w	; outras arenas: comportamento original
 	blo.s	.done16CD
+.grantGrace16QR:
 	tst.b	(Boss_defeated_flag).w
 	bne.s	.done16CD
+.grantGraceOOZ16RD:
+	; Recorded OOZ arena death receives protection even after victory.
 	move.w	#3*60,invulnerable_time(a0)	; 3 segundos (60 quadros/s)
 	; TESTE 16CF: reaparecer no boss com 3 aneis individuais.
 	; A rotina so e chamada quando o jogador recupera controle apos
@@ -47942,7 +48692,7 @@ Obj08_Init:
 	move.w	#Sidekick,parent(a0)
 	move.w	#tiles_to_bytes(ArtTile_ArtNem_TailsDust),obj08_vram_address(a0)
 +
-	bsr.w	Adjust2PArtPointer
+	jsr	(Adjust2PArtPointer).l
 
 ; loc_1DD90:
 Obj08_Main:
@@ -55687,6 +56437,14 @@ Obj07_Index:	offsetTable
 ; ===========================================================================
 ; loc_24032:
 Obj07_Init:
+	; 16RB: do not carry a pre-boss oil-death marker into a new level.
+	; Other acts and single-player keep their original initialization.
+	tst.w	(Two_player_mode).w
+	beq.s	.oilInitDone16RB
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.oilInitDone16RB
+	clr.b	(OOZ2P_OilDeathPending16RB).w
+.oilInitDone16RB:
 	addq.b	#2,routine(a0) ; => Obj07_Main
 	move.w	#$758,y_pos(a0)
 	move.b	#$20,width_pixels(a0)
@@ -55717,6 +56475,9 @@ Obj07_CheckKillChar1:
 
 ; loc_24082:
 Obj07_CheckSupportChar1:
+	; 16RC: independent oil collision for P1 in native split-screen.
+	; The partner may still be on the earlier, lower oil section.
+	bsr.w	Obj07_SelectOilHeight16RC
 	moveq	#$20,d1
 	moveq	#0,d3
 	move.b	oil_char1submersion(a0),d3
@@ -55744,6 +56505,8 @@ Obj07_CheckKillChar2:
 
 ; loc_240BE:
 Obj07_CheckSupportChar2:
+	; 16RC: use Tails' own X, never Sonic's camera/position.
+	bsr.w	Obj07_SelectOilHeight16RC
 	moveq	#$20,d1
 	moveq	#0,d3
 	move.b	oil_char2submersion(a0),d3
@@ -55761,10 +56524,35 @@ Obj07_SuffocateCharacter:
 	move.l	a0,-(sp)
 	movea.l	a0,a2
 	movea.l	a1,a0
+	; 16RB: remember this was an Oil object death near OOZ2's boss.
+	; The normal KillCharacter flow remains untouched.
+	jsr	(CoopOOZ2MarkOilDeath16RB).l
 	jsrto	JmpTo3_KillCharacter
 	movea.l	(sp)+,a0 ; load 0bj address
 
 Obj07_End:
+	rts
+; ---------------------------------------------------------------------------
+; 16RC - OOZ2 boss-approach oil, independent of the other player.
+; Entry: a0 = Oil object, a1 = character about to be collision-tested.
+; The 1P routine and all other zones/acts keep the original oil height.
+; X=$2708 corresponds approximately to the original 1P camera activation
+; at $2668, leaving ample distance before the boss gate at X=$27D0.
+; Do not use a single prematurely raised global Oil Y for both players:
+; an earlier Tails/Sonic must still collide with the old Y=$0758.
+; Registers unchanged; only Oil+y_pos is set before each collision call.
+Obj07_SelectOilHeight16RC:
+	tst.w	(Two_player_mode).w
+	beq.s	.done16RC
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done16RC
+	cmpi.w	#$2708,x_pos(a1)
+	blo.s	.normalOil16RC
+	move.w	#$02D8,y_pos(a0)
+	rts
+.normalOil16RC:
+	move.w	#$0758,y_pos(a0)
+.done16RC:
 	rts
 ; ===========================================================================
 
@@ -67022,15 +67810,17 @@ Obj58_Init:
 	; Converter o indice para sprites 2P (cada tile = 8x16), como
 	; para o Eggman. A conversao tinha sido pulada na 16BY.
 	tst.w	(Two_player_mode).w
-	beq.s	.normalExplosion16BZ
+	beq.w	.normalExplosion16BZ
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.ehzExplosion16CG
+	beq.w	.ehzExplosion16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczUseFiery16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplArt16FK
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.htzExplArt16JA
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.oozExplArt16QW
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalExplosion16BZ
 	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
@@ -67057,6 +67847,13 @@ Obj58_Init:
 	bra.s	.normalExplosion16BZ
 .ehzExplosion16CG:
 	move.w	#make_art_tile($494,0,1),art_tile(a0)
+	bra.s	.normalExplosion16BZ
+.oozExplArt16QW:
+	; 16QW: $BD00-$BEFF, 16 real 8x8 tiles (8 interlace 8x16 tiles).
+	; $5E8-$5F7 is above the small explosion's last tile ($5E7),
+	; below Plane A P1 ($600), and independent from the Obj55 boss atlas.
+	move.l	#Obj58_MapUnc_Ooz2P_16QW,mappings(a0)
+	move.w	#make_art_tile($5E8,0,1),art_tile(a0)
 .normalExplosion16BZ:
 	jsrto	JmpTo59_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
@@ -67074,6 +67871,8 @@ Obj58_Init:
 	beq.s	.mczExplInit16DY
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.htzInit16JA
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.oozExplInit16QW
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.noCnzInit16CP
 	move.w	#56,objoff_2A(a0)
@@ -67086,6 +67885,10 @@ Obj58_Init:
 .mczExplInit16DY:
 	move.w	#56,objoff_2A(a0)
 	bsr.w	CNZ2P_FieryUpdate16CP
+	bra.s	.noCnzInit16CP
+.oozExplInit16QW:
+	move.w	#56,objoff_2A(a0)
+	bsr.w	OOZ2P_FieryUpdate16QW
 .noCnzInit16CP:
 	move.w	#SndID_BossExplosion,d0
 	jmp	(PlaySound).l
@@ -67104,6 +67907,8 @@ Obj58_Main:
 	beq.s	.mczExplMain16DY
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.htzMain16JA
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.oozExplMain16QW
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalMain16CP
 	subq.w	#1,objoff_2A(a0)
@@ -67119,6 +67924,11 @@ Obj58_Main:
 	subq.w	#1,objoff_2A(a0)
 	ble.w	JmpTo50_DeleteObject
 	bsr.w	CNZ2P_FieryUpdate16CP
+	jmpto	JmpTo33_DisplaySprite
+.oozExplMain16QW:
+	subq.w	#1,objoff_2A(a0)
+	ble.w	JmpTo50_DeleteObject
+	bsr.w	OOZ2P_FieryUpdate16QW
 	jmpto	JmpTo33_DisplaySprite
 .normalMain16CP:
 	subq.b	#1,anim_frame_duration(a0)
@@ -67141,6 +67951,8 @@ JmpTo50_DeleteObject ; JmpTo
 Obj58_MapUnc_2D50A:	include "mappings/sprite/obj58.asm"
 ; Teste 16CP: mapeamento 2P com indice zero em todos os quadros.
 Obj58_MapUnc_Cnz2P_16CP: include "mappings/sprite/obj58_cnz2p_16CP.asm"
+; 16QW: Oil Ocean-specific 2P interlace tile-bound mappings.
+Obj58_MapUnc_Ooz2P_16QW: include "mappings/sprite/obj58_ooz2p_16QW.asm"
 
 CNZ_FieryDMALastFrame16CP = $FFFFF75E ; espaco nao usado do Boss_variables
 
@@ -67224,6 +68036,34 @@ HTZ2P_FieryUpdate16FK:
 .noDMA16FK:
 	movem.l	(sp)+,d0-d3/a1
 	rts
+
+; 16QW: Oil Ocean 2P boss fiery explosions, independent sprite VRAM.
+; The entire seven-frame source is shared with CNZ/HTZ but the DMA
+; target is ONLY $BD00..$BEFF ($5E8..$5F7, no overlap with small
+; explosion $5A4..$5E7, boss $1F0..$2C9, HUD or 2P plane tables).
+OOZ2P_FieryUpdate16QW:
+	movem.l	d0-d3/a1,-(sp)
+	moveq	#0,d0
+	move.w	(Level_frame_counter).w,d0
+	lsr.w	#3,d0
+	divu	#7,d0
+	swap	d0
+	move.b	d0,mapping_frame(a0)
+	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	beq.s	.noDMA16QW
+	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
+	lsl.w	#8,d0
+	add.w	d0,d0
+	lea	(ArtUnc_CNZFieryFrames16CP).l,a1
+	adda.w	d0,a1
+	move.l	a1,d1
+	move.w	#$BD00,d2
+	move.w	#$100,d3
+	jsr	(QueueDMATransfer).l
+.noDMA16QW:
+	movem.l	(sp)+,d0-d3/a1
+	rts
+
 ; ===========================================================================
 
 	; Unused - a little dead code here (until the next label)
@@ -67271,6 +68111,16 @@ Boss_Defeat:
 	jsrto	JmpTo_AddPoints
 	move.w	#$B3,(Boss_Countdown).w
 	move.b	#8,boss_routine(a0)
+	; 16RG: preload OOZ2 2P capsule graphics immediately at defeat,
+	; just like original 1P. Capsule art $D000..$D61F does NOT overlap
+	; boss interlace bank $3E00..$5940 or the 2P name tables.
+	; State 1 means the PLC request has already been queued.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalCapsule16RG
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.originalCapsule16RG
+	move.b	#1,(OOZ2P_CapsuleState16RF).w
+.originalCapsule16RG:
 	moveq	#PLCID_Capsule,d0
 	jsrto	JmpTo4_LoadPLC
 	rts
@@ -72937,6 +73787,8 @@ CoopBossSelectTarget16AS:
 	beq.s	.splitTarget16CG
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.splitTarget16CG
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.splitTarget16CG
 .oldTarget16CG:
 	tst.b	($FFFFFF60).w
 	beq.s	.done16AS
@@ -74854,6 +75706,23 @@ Obj54_MapUnc_32DC6:	include "mappings/sprite/obj54.asm"
 ; ----------------------------------------------------------------------------
 ; Object 55 - OOZ boss
 ; ----------------------------------------------------------------------------
+; 16QZ: OOZ2 co-op target; switch when Eggman has surfaced completely.
+; Bit 7 marks FIRST surfacing (leave Sonic selected); bit 0 selects
+; Sonic=0 / Tails=1. Other bits are unused. Dead targets keep last X.
+OOZ2P_RoundTarget16QY = $FFFFF79A ; byte
+OOZ2P_LastSonicX16QY = $FFFFF79C ; word
+OOZ2P_LastSonicY16QY = $FFFFF79E ; word
+OOZ2P_LastTailsX16QY = $FFFFF7A0 ; word
+OOZ2P_LastTailsY16QY = $FFFFF7A2 ; word
+; 16RB: free byte after the existing OOZ2 target history, before F7A7.
+; bits 0/1=oil death pending for Sonic/Tails;
+; bits 4/5=grant approved 3 rings + 3s when that player respawns.
+OOZ2P_OilDeathPending16RB = $FFFFF7A4
+; 16RG: $FFFFF7A5 is unused in Boss_variables (F79A-F7A6).
+; 0=not requested, 1=PLC queued at boss defeat, 3=remote capsule created.
+; 16RH: right fence $2A60 until state 3, then each camera right edge.
+OOZ2P_CapsuleState16RF = $FFFFF7A5
+
 ; OST Variables:
 Obj55_status			= objoff_2A	; bitfield
 Obj55_anim_frame_duration	= objoff_2C	; number of frames the laser shooter displays its shooting frame
@@ -74864,8 +75733,56 @@ Obj55_Wave_delay	= objoff_32	; time before the next part of the wave is created
 Obj55_Wave_parent	= objoff_34	; pointer to main vehicle
 Obj55_Wave_count	= objoff_36	; number of waves to make
 
+; OOZ cooperative: record each character's last position while alive.
+; Player routine 2=normal and 4=hurt; 6/8=death (freeze coordinates).
+; When routine returns to 2/4 (respawn), position tracking resumes.
+OOZ2P_TrackLastAlive16QY:
+	cmpi.b	#2,(MainCharacter+routine).w
+	blo.s	.checkTails16QY
+	cmpi.b	#6,(MainCharacter+routine).w
+	bhs.s	.checkTails16QY
+	move.w	(MainCharacter+x_pos).w,(OOZ2P_LastSonicX16QY).w
+	move.w	(MainCharacter+y_pos).w,(OOZ2P_LastSonicY16QY).w
+.checkTails16QY:
+	cmpi.b	#2,(Sidekick+routine).w
+	blo.s	.done16QY
+	cmpi.b	#6,(Sidekick+routine).w
+	bhs.s	.done16QY
+	move.w	(Sidekick+x_pos).w,(OOZ2P_LastTailsX16QY).w
+	move.w	(Sidekick+y_pos).w,(OOZ2P_LastTailsY16QY).w
+.done16QY:
+	rts
+
+; Return target's last living X; NEVER switch because of death.
+; Round target changes only on the Main_Surface -> Main_Wait transition.
+; In 1P retain the original live character selector.
+OOZ2P_GetRoundTargetX16QY:
+	tst.w	(Two_player_mode).w
+	beq.s	.original1P16QY
+	btst	#0,(OOZ2P_RoundTarget16QY).w
+	bne.s	.tails16QY
+	move.w	(OOZ2P_LastSonicX16QY).w,d1
+	rts
+.tails16QY:
+	move.w	(OOZ2P_LastTailsX16QY).w,d1
+	rts
+.original1P16QY:
+	jsr	(CoopBossSelectTarget16AS).l
+	move.w	x_pos(a1),d1
+	rts
+
 ; Sprite_32F90:
 Obj55:
+	; Track last live positions once per frame, boss subtypes 2/4/6 only.
+	; Laser and floor fire subtypes (8) must not overwrite snapshots.
+	tst.w	(Two_player_mode).w
+	beq.s	.noTracking16QY
+	cmpi.b	#2,boss_subtype(a0)
+	blo.s	.noTracking16QY
+	cmpi.b	#6,boss_subtype(a0)
+	bhi.s	.noTracking16QY
+	bsr.w	OOZ2P_TrackLastAlive16QY
+.noTracking16QY:
 	moveq	#0,d0
 	move.b	boss_subtype(a0),d0
 	move.w	Obj55_Index(pc,d0.w),d1
@@ -74881,8 +75798,26 @@ Obj55_Index:	offsetTable
 ; ===========================================================================
 ; loc_32FA8:
 Obj55_Init:
+	; Initialise alternating target for each new OOZ boss encounter.
+	; Sonic is initially selected. Bit 7 skips toggling on first surfacing.
+	tst.w	(Two_player_mode).w
+	beq.s	.noRoundInit16QY
+	; 16RF: clear only OOZ2's capsule handoff state, not other boss flags.
+	clr.b	(OOZ2P_CapsuleState16RF).w
+	move.b	#$80,(OOZ2P_RoundTarget16QY).w
+	move.w	(MainCharacter+x_pos).w,(OOZ2P_LastSonicX16QY).w
+	move.w	(MainCharacter+y_pos).w,(OOZ2P_LastSonicY16QY).w
+	move.w	(Sidekick+x_pos).w,(OOZ2P_LastTailsX16QY).w
+	move.w	(Sidekick+y_pos).w,(OOZ2P_LastTailsY16QY).w
+.noRoundInit16QY:
 	move.l	#Obj55_MapUnc_33756,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZBoss,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.oozBossNormalArt16QO
+	move.l	#Map_obj55_2P16QO,mappings(a0)
+	move.w	#make_art_tile($1F0,0,0),art_tile(a0)
+	jsr	(Adjust2PArtPointer).l
+.oozBossNormalArt16QO:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
     if ~~fixBugs
 	; Multi-sprite objects cannot use the 'priority' SST as it is
@@ -74914,9 +75849,10 @@ Obj55_Main_Index:	offsetTable
 ; ===========================================================================
 ; loc_32FFE:
 Obj55_Main_Init:
+	; Prepare underwater rise, but do not advance the round yet.
 	move.w	#$2940,(Boss_X_pos).w
 	bclr	#render_flags.x_flip,render_flags(a0)	; face right
-	move.w	(MainCharacter+x_pos).w,d1
+	bsr.w	OOZ2P_GetRoundTargetX16QY
 	cmpi.w	#$293A,d1	; is player on the left side of the arena?
 	bhs.s	+		; if not, branch
 	bchg	#render_flags.x_flip,render_flags(a0)	; face left
@@ -74949,6 +75885,23 @@ Obj55_Main_Surface:
 	cmpi.w	#$290,(Boss_Y_pos).w	; has boss reached its target position?
 	bhs.w	Obj55_Main_End		; if not, branch
 	move.w	#$290,(Boss_Y_pos).w
+	; 16QZ: one target change per completed surfacing (Y=$290).
+	; This branch runs once because we immediately enter Main_Wait.
+	; On the first surfacing, keep Sonic (bit 7 is initially set).
+	; In 1P the following target selection/facing is untouched.
+	tst.w	(Two_player_mode).w
+	beq.s	.roundReady16QZ
+	bclr	#7,(OOZ2P_RoundTarget16QY).w
+	bne.s	.targetSelected16QZ
+	bchg	#0,(OOZ2P_RoundTarget16QY).w
+.targetSelected16QZ:
+	; Match facing to the newly selected character at the surface.
+	bclr	#render_flags.x_flip,render_flags(a0)
+	bsr.w	OOZ2P_GetRoundTargetX16QY
+	cmpi.w	#$293A,d1
+	bhs.s	.roundReady16QZ
+	bset	#render_flags.x_flip,render_flags(a0)
+.roundReady16QZ:
 	addq.b	#2,boss_routine(a0)	; => Obj55_Main_Wait
 	move.w	#$A8,(Boss_Countdown).w
 	btst	#7,Obj55_status(a0)	; was boss hit?
@@ -75004,6 +75957,13 @@ Obj55_Main_Dive_Part2:
 	blo.s	Obj55_Main_End		; if yes, branch
 	move.w	#$2D0,(Boss_Y_pos).w
 	clr.b	boss_routine(a0)
+	; 2P: every round is tentacle attack followed by all 3 lasers.
+	; Single player keeps the original conditional attack selection.
+	tst.w	(Two_player_mode).w
+	beq.s	.originalAttack16QY
+	move.b	#6,boss_subtype(a0) ; spiked tentacle before lasers
+	bra.s	Obj55_Main_End
+.originalAttack16QY:
 	addq.b	#2,boss_subtype(a0)	; => Obj55_LaserShooter
 	btst	#7,Obj55_status(a0)	; was boss hit?
 	beq.s	Obj55_Main_End		; if not, branch
@@ -75058,6 +76018,20 @@ Obj55_AlignSprites:
 ; ===========================================================================
 ; loc_331A6:
 Obj55_Main_Defeated:
+	; OOZ2 cooperative: Sonic already receives original bonus. Award Tails once.
+	tst.w	(Two_player_mode).w
+	bne.s	.oozCoopBonusCheck16QO
+	tst.b	($FFFFFF60).w
+	beq.s	.noTailsBonus16QM
+.oozCoopBonusCheck16QO:
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.noTailsBonus16QM
+	cmpi.w	#$B3,(Boss_Countdown).w
+	bne.s	.noTailsBonus16QM
+	moveq	#100,d0
+	lea	(Sidekick).w,a3
+	jsr	(AddPoints2).l
+.noTailsBonus16QM:
 	clr.w	(Normal_palette_line2+2).w	; set color to black
 	subq.w	#1,(Boss_Countdown).w		; wait for a while
 	bmi.s	Obj55_Main_Defeated_Part2	; branch, if wait is over
@@ -75094,11 +76068,20 @@ Obj55_Main_Defeated_Part2:
 	tst.b	(Boss_defeated_flag).w	; has boss been defeated?
 	bne.s	Obj55_ReleaseCamera	; if yes, branch
 	jsrto	JmpTo8_PlayLevelMusic
+	; 16RF: OOZ2 2P keeps explosive boss graphics until the vehicle is
+	; deleted. Animals and common explosion are loaded on capsule press.
+	tst.w	(Two_player_mode).w
+	bne.s	.oozDeferredAnimals16RF
 	jsrto	JmpTo8_LoadPLC_AnimalExplosion
+.oozDeferredAnimals16RF:
 	move.b	#1,(Boss_defeated_flag).w
 
 ; loc_331DE:
 Obj55_ReleaseCamera:
+	tst.w	(Two_player_mode).w
+	beq.s	.oozCamReleaseOriginal16QO
+	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+.oozCamReleaseOriginal16QO:
 	cmpi.w	#$2A20,(Camera_Max_X_pos).w	; has camera reached its destination?
 	bhs.s	Obj55_ChkDelete			; if yes, branch
 	addq.w	#2,(Camera_Max_X_pos).w		; else, move camera some more
@@ -75113,7 +76096,7 @@ Obj55_ChkDelete:
 ; loc_331FA:
 Obj55_Defeated_Sink:
 	addi_.w	#1,y_pos(a0)
-	bsr.s	Obj55_AlignSprites
+	bsr.w	Obj55_AlignSprites
     if fixBugs
 	; Multi-sprite objects cannot use the 'priority' SST value, so they
 	; must use 'DisplaySprite3' instead of 'DisplaySprite'.
@@ -75149,7 +76132,7 @@ Obj55_LaserShooter_Init:
 	clr.w	(Normal_palette_line2+2).w	; reset palette flash
 	move.w	#$2940,(Boss_X_pos).w
 	bclr	#render_flags.x_flip,render_flags(a0)
-	move.w	(MainCharacter+x_pos).w,d1
+	bsr.w	OOZ2P_GetRoundTargetX16QY
 	cmpi.w	#$293A,d1		; is player left from center?
 	blo.s	+			; if yes, branch
 	bchg	#render_flags.x_flip,render_flags(a0)
@@ -75305,7 +76288,8 @@ Obj55_LaserShooter_MoveUp:
 ; ===========================================================================
 ; loc_333E0:
 Obj55_LaserShooter_FacePlayer:
-	move.w	(MainCharacter+x_pos).w,d0
+	bsr.w	OOZ2P_GetRoundTargetX16QY
+	move.w	d1,d0
 	sub.w	x_pos(a0),d0
 	blt.s	Obj55_LaserShooter_FaceLeft	; branch, if player is to the left
 	subi_.w	#8,d0		; allow an 8 pixel margin
@@ -75372,7 +76356,7 @@ Obj55_SpikeChain_Init:
 	clr.w	(Normal_palette_line2+2).w	; reset palette flash
 	move.w	#$28C0,(Boss_X_pos).w
 	bclr	#render_flags.x_flip,render_flags(a0)
-	move.w	(MainCharacter+x_pos).w,d1
+	bsr.w	OOZ2P_GetRoundTargetX16QY
 	cmpi.w	#$293A,d1	; is player on the left side of the arena?
 	blo.s	+		; if yes, branch
 	move.w	#$29C0,(Boss_X_pos).w
@@ -75491,6 +76475,12 @@ Obj55_Laser_Init:
 	addq.b	#2,routine_secondary(a0)	; => Obj55_Laser_Main
 	move.l	#Obj55_MapUnc_33756,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZBoss,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.oozLaserNormalArt16QO
+	move.l	#Map_obj55_2P16QO,mappings(a0)
+	move.w	#make_art_tile($1F0,0,0),art_tile(a0)
+	jsr	(Adjust2PArtPointer).l
+.oozLaserNormalArt16QO:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#4,priority(a0)
 	movea.l	Obj55_Wave_parent(a0),a1 ; a1=object
@@ -75569,7 +76559,13 @@ Obj55_Laser_CreateWave:
 	move.w	#0,y_vel(a1)
 	move.l	#Obj55_MapUnc_33756,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZBoss,0,0),art_tile(a1)
-	jsrto	JmpTo63_Adjust2PArtPointer
+	tst.w	(Two_player_mode).w
+	beq.s	.oozWaveNormalArt16QO
+	move.l	#Map_obj55_2P16QO,mappings(a1)
+	move.w	#make_art_tile($1F0,0,0),art_tile(a1)
+.oozWaveNormalArt16QO:
+	; 16QX: object wave is in a1. Adjust its art pointer, not a0 (laser).
+	jsrto	JmpTo63_Adjust2PArtPointer2
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#2,priority(a1)
 	move.w	#5,Obj55_Wave_delay(a1)
@@ -75656,9 +76652,11 @@ byte_33753:
 ; sprite mappings
 ; ----------------------------------------------------------------------------
 Obj55_MapUnc_33756:	include "mappings/sprite/obj55.asm"
+; 16QO: 1P Obj55 art remapped as 8x16 for both split-screen cameras.
+	include "mappings/sprite/OOZ_Boss_2P_16QO.asm"
 ; ===========================================================================
 
-	jmpTos JmpTo41_DisplaySprite,JmpTo62_DeleteObject,JmpTo18_AllocateObject,JmpTo38_MarkObjGone,JmpTo11_PlaySound,JmpTo24_AllocateObjectAfterCurrent,JmpTo22_AnimateSprite,JmpTo5_RandomNumber,JmpTo63_Adjust2PArtPointer,JmpTo13_CalcSine,JmpTo8_PlayLevelMusic,JmpTo8_LoadPLC_AnimalExplosion,JmpTo25_ObjectMove
+	jmpTos JmpTo41_DisplaySprite,JmpTo62_DeleteObject,JmpTo18_AllocateObject,JmpTo38_MarkObjGone,JmpTo11_PlaySound,JmpTo24_AllocateObjectAfterCurrent,JmpTo22_AnimateSprite,JmpTo5_RandomNumber,JmpTo63_Adjust2PArtPointer2,JmpTo13_CalcSine,JmpTo8_PlayLevelMusic,JmpTo8_LoadPLC_AnimalExplosion,JmpTo25_ObjectMove
 
 
 
@@ -91682,6 +92680,10 @@ loc_3F212:
 	; 16JE: CPZ2 native map capsule exists too early, keep ONLY
 	; subtype=1 remote capsule created after the boss art is freed.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.requireMarker16CG
+	; 16RF: OOZ2 must also suppress the original layout capsule.
+	; Event4 creates subtype=1 after Eggman is gone and VRAM is ready.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.startCapsule16CB
 .requireMarker16CG:
 	cmpi.b	#1,subtype(a0)
@@ -91810,7 +92812,16 @@ loc_3F2B4:
 	; TESTE 16EE: os animais de Mystic Cave sao carregados apos
 	; a capsula aparecer. Se ainda em fila, esperar ate ficarem prontos.
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.mczWaitRelease16EE
+	; 16RF: OOZ2 loads animals/explosion ONLY after the capsule button
+	; is pressed. Then uses the existing secondary state 8 to wait for
+	; both PLC jobs before releasing the cover and the animals.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalRelease16CU
+	movem.l	d0-d2/a0-a2,-(sp)
+	jsr	(LoadPLC_AnimalExplosion).l
+	movem.l	(sp)+,d0-d2/a0-a2
+.mczWaitRelease16EE:
 	move.b	#8,routine_secondary(a0)
 	rts
 .cnzRelease16CU:
@@ -91901,7 +92912,14 @@ loc_3F354:
 	; Se o ativador ja tinha seu timer parado, usar o outro ativo.
 	; Nao reaplicar nos quadros seguintes (os dois flags ja estao zerados).
 	tst.w	(Two_player_mode).w
+	bne.s	.checkCoopCapsuleZone16QM
+	; FF60 is the existing full-screen cooperative boss-state marker.
+	tst.b	($FFFFFF60).w
 	beq.s	.originalStop16CC
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopTime16CG
+	bra.s	.originalStop16CC
+.checkCoopCapsuleZone16QM:
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopTime16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -91914,6 +92932,8 @@ loc_3F354:
 	beq.s	.coopTime16CG
 	; 16JE: CPZ2 also stops both clocks and shares the finisher time.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopTime16CG
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.originalStop16CC
 .coopTime16CG:
 	move.b	(Update_HUD_timer).w,d1
@@ -92040,6 +93060,9 @@ loc_3F406:
 	beq.s	.coopFinish16BV
 	; 16JE: CPZ2 -> common coop Results, with lives, Continue and SS.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopFinish16BV
+	; 16RF: Oil Ocean Act 2 capsule uses the same cooperative Results.
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.singleFinish15E
 .coopFinish16BV:
 	clr.b	(Last_star_pole_hit).w
@@ -92648,6 +93671,9 @@ Hurt_Sound:
 KillCharacter:
 	tst.w	(Debug_placement_mode).w
 	bne.s	++
+	; 16RD: remember arena deaths from ALL causes at the instant they happen.
+	; Never classify a death by the player's position after the fall animation.
+	jsr	(CoopOOZ2MarkArenaDeath16RD).l
 	clr.b	status_secondary(a0)
 	move.b	#6,routine(a0)
 	jsrto	JmpTo_Sonic_ResetOnFloor_Part2
@@ -97381,9 +98407,10 @@ PLCptr_HtzBoss_Coop16FF: offsetTableEntry.w PlrList_HtzBoss_Coop16FF ; 76
 PLCptr_CpzObj0B2P16GI: offsetTableEntry.w PlrList_CpzObj0B2P16GI ; 77
 PLCptr_CpzEnemies2P16GL: offsetTableEntry.w PlrList_CpzEnemies2P16GL ; 78
 PLCptr_CpzGrabberPostTitle16GN: offsetTableEntry.w PlrList_CpzGrabberPostTitle16GN ; 79
-PLCptr_Ooz2PNoOverflow16OU: offsetTableEntry.w PlrList_Ooz2PNoOverflow16OU ; 80
+PLCptr_Ooz2PNoOverflow16OU: offsetTableEntry.w PlrList_Ooz2PNoOverflow16OU ; 80, reused by 2P OOZ animals
 PLCptr_Ooz1Interlace16OW: offsetTableEntry.w PlrList_Ooz1Interlace16OW ; 81
 PLCptr_Ooz2Interlace16OW: offsetTableEntry.w PlrList_Ooz2Interlace16OW ; 82
+PLCptr_OozBossSplit16QO: offsetTableEntry.w PlrList_OozBossSplit16QO ; 83
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -97697,17 +98724,17 @@ PlrList_Ooz2Interlace16OW: plrlistheader
 	plreq $226, ArtNem_OOZ_Octus_2P16OW
 PlrList_Ooz2Interlace16OW_End
 
-PlrList_Ooz2PNoOverflow16OU: plrlistheader
-	plreq ArtTile_ArtNem_OOZPlatform, ArtNem_OOZPlatform
-	plreq ArtTile_ArtNem_PushSpring, ArtNem_PushSpring
-	plreq ArtTile_ArtNem_OOZSwingPlat, ArtNem_OOZSwingPlat
-	plreq ArtTile_ArtNem_StripedBlocksHoriz, ArtNem_StripedBlocksHoriz
-	plreq ArtTile_ArtNem_OOZFanHoriz, ArtNem_OOZFanHoriz
-	plreq ArtTile_ArtNem_Button, ArtNem_Button
-	plreq ArtTile_ArtNem_Spikes, ArtNem_Spikes
-	plreq ArtTile_ArtNem_DignlSprng, ArtNem_DignlSprng
-	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
-	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
+; 16RQ: reuse previously unused PLC slot 80 for OOZ 2P animals.
+; Keep 62-byte span: four entries and 36 bytes padding, preserving addresses.
+; Pecky $B000-$B2FF, Rocky $B300-$B47F and two safe single-pattern
+; gaps at $5C40 and $5F00. Animated OOZ tiles at $7E40 remain untouched.
+PlrList_Ooz2PNoOverflow16OU:
+    dc.w 3 ; Four queued patterns
+    plreq $580, ArtNem_Pecky2P16RQ
+    plreq $598, ArtNem_Rocky2P16RQ_Main6
+    plreq $2E2, ArtNem_Rocky2P16RQ_Extra6
+    plreq $2F8, ArtNem_Rocky2P16RQ_Extra7
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 PlrList_Ooz2PNoOverflow16OU_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
@@ -98080,6 +99107,11 @@ PlrList_OozBoss: plrlistheader
 	plreq ArtTile_ArtNem_OOZBoss, ArtNem_OOZBoss
 	plreq ArtTile_ArtNem_FieryExplosion, ArtNem_FieryExplosion
 PlrList_OozBoss_End
+; Boss 2P only. Tiles $1F0-$2C9 (VRAM $3E00-$5940) are borrowed ONLY
+; once both characters enter the arena; no enemies/springs used there.
+PlrList_OozBossSplit16QO: plrlistheader
+	plreq $1F0, ArtNem_OOZBoss_2P16QO
+PlrList_OozBossSplit16QO_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; Fiery Explosion
@@ -99195,6 +100227,8 @@ ArtNem_CNZBoss_2P_16CL_High128: BINCLUDE "art/nemesis/CNZ boss 2P 16CL high128.n
 ArtNem_CNZBoss_2P_16CL_Tail28: BINCLUDE "art/nemesis/CNZ boss 2P 16CL tail28.nem"
 	even
 ArtNem_OOZBoss:			BINCLUDE	"art/nemesis/OOZ boss.nem"
+	even
+ArtNem_OOZBoss_2P16QO:	BINCLUDE "art/nemesis/OOZ_Boss_2P_16QO.nem"
 	even
 ArtNem_MTZBoss:			BINCLUDE	"art/nemesis/MTZ boss.nem"
 	even
@@ -100771,16 +101805,15 @@ CoopTitleBossShortcuts16AI:
 	clr.b	($FFFFFF61).w
 	rts
 .normalAtalhos16FW:
-	; 16QK: A+C+START was not assigned to a dedicated 2P shortcut.
-	; Start HTZ2 at the final 1P starpost, WITHOUT the B+C Super grant.
+	; 16QM: A+C+START starts OOZ2 at its final original 1P starpost.
+	; The discarded Casino 16QL change is NOT in this baseline.
 	move.b	(Ctrl_1_Held).w,d0
 	andi.b	#button_A_mask|button_B_mask|button_C_mask,d0
 	cmpi.b	#button_A_mask|button_C_mask,d0
 	bne.s	.noHTZLavaShortcut16QK
-	move.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
-	clr.b	(Current_Zone_2P).w
-	clr.b	(Current_Act_2P).w
-	move.b	#6,($FFFFFF61).w
+	move.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	move.b	#7,($FFFFFF61).w
 	rts
 .noHTZLavaShortcut16QK:
 	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
@@ -100834,6 +101867,11 @@ CoopTitleBossShortcuts16AI:
 CoopBossArenaCenterHoriz16BE:
 	move.w	#$28F0,d0
 	move.w	(Current_ZoneAndAct).w,d1
+	cmpi.w	#oil_ocean_zone_act_2,d1
+	bne.s	.noOozCenter16QM
+	move.w	#$28A0,d0
+	bra.s	.move16BE
+.noOozCenter16QM:
 	cmpi.w	#casino_night_zone_act_2,d1
 	bne.s	.checkMCZ16BE
 	move.w	#$28A0,d0
@@ -100860,6 +101898,11 @@ CoopBossArenaCenterHoriz16BE:
 CoopBossArenaCenterVert16BE:
 	move.w	#$388,d0
 	move.w	(Current_ZoneAndAct).w,d1
+	cmpi.w	#oil_ocean_zone_act_2,d1
+	bne.s	.noOozVert16QM
+	move.w	#$1D8,d0
+	bra.s	.move16BE
+.noOozVert16QM:
 	cmpi.w	#casino_night_zone_act_2,d1
 	bne.s	.checkMCZ16BE
 	move.w	#$62E,d0	; enquadrar o piso da arena (limite vertical original CNZ2)
@@ -100893,10 +101936,10 @@ CoopBossArenaCenterVert16BE:
 ; ---------------------------------------------------------------------------
 
 CoopProgression16AH:
-	; TESTE 16AH: campanha 2P em ordem fixa, com ou sem Special Stage:
-	; 16FU: campanha cooperativa na ordem exigida:
-	; EHZ1 > EHZ2 > CNZ1 > CNZ2 > HTZ1 > HTZ2 > MCZ1 > MCZ2
-	; > Sky Chase > Title Screen. Retorno do Special Stage usa esta tabela.
+	; 16RP: campanha exclusiva 2P, com Results e Special Stage preservados:
+	; EHZ1 > EHZ2 > CPZ1 > CPZ2 > CNZ1 > CNZ2 > HTZ1 > HTZ2
+	; > MCZ1 > MCZ2 > OOZ1 > OOZ2 > Sky Chase > Title Screen.
+	; O Special Stage retorna a esta rotina antes do proximo ato.
 	; Esta rotina so e chamada no resultado do ato cooperativo ou
 	; no retorno do Special Stage marcado pelo flag FF6F.
 	clr.b	($FFFFFF6F).w
@@ -100919,7 +101962,7 @@ CoopProgression16AH:
 	cmpi.w	#mystic_cave_zone_act_1,d0
 	beq.w	.nextMCZ2_16AH
 	cmpi.w	#mystic_cave_zone_act_2,d0
-	beq.w	.nextSCZ16AM
+	beq.w	CoopNextOOZ1_16RP
 	cmpi.w	#sky_chase_zone_act_1,d0
 	beq.w	.skyFinished16AO
 	cmpi.w	#hill_top_zone_act_1,d0
@@ -100932,11 +101975,11 @@ CoopProgression16AH:
 	; 16GP: CPZ Act 1 -> CPZ Act 2, apos resultados e Special Stage.
 	cmpi.w	#chemical_plant_zone_act_1,d0
 	beq.w	.nextCPZ2_16GP
-	; 16OOZ: OOZ1 -> OOZ2, OOZ2 -> VS menu (never trigger the 1P boss sequence).
+	; 16RP: Oil Ocean 1 -> Oil Ocean 2 -> Sky Chase (only 2P).
 	cmpi.w	#oil_ocean_zone_act_1,d0
 	beq.w	.oozNextAct2
 	cmpi.w	#oil_ocean_zone_act_2,d0
-	beq.w	.oozBackMenu
+	beq.w	.nextSCZ16AM
 	; Unknown zone: original 2P level select fallback (not part of coop sequence).
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
@@ -101690,6 +102733,70 @@ CoopNextCPZ1_16KR:
 	clr.b	(Current_Act_2P).w
 	move.b	#GameModeID_Level,(Game_Mode).w
 	rts
+
+; 16RP: MCZ2 -> OOZ1 in cooperative campaign ONLY.
+; Called after cooperative Results, optionally after Special Stage.
+; Keep all OOZ maps, camera and boss routines unchanged.
+CoopNextOOZ1_16RP:
+	move.w	#oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	move.b	#GameModeID_Level,(Game_Mode).w
+	rts
+
+; ============================================================================
+; 16RQ: OOZ-only 2P animal repairs (Aquis destruction + capsule animals).
+; All helpers and resources are appended BEFORE ROM padding to preserve
+; every address in the 16RP source outside the three fixed-width hooks.
+; ============================================================================
+OOZ2P_LoadAnimalPLC16RQ:
+    ; d0 = zone index from titlecard/capsule. Preserve a2 for 1P and 2P.
+    move.l  a2,-(sp)
+    lea     (Animal_PLCTable).l,a2
+    move.b  (a2,d0.w),d0
+    movea.l (sp)+,a2
+    tst.w   (Two_player_mode).w
+    beq.s   .load
+    cmpi.b  #oil_ocean_zone,(Current_Zone).w
+    bne.s   .load
+    moveq   #80,d0 ; old unused 16OU slot points to special animals PLC
+.load:
+    jmp     (LoadPLC).l
+
+OOZ2P_AnimalMapping16RQ:
+    ; Called after Obj28 chose animal species and loaded properties.
+    ; animal_ground_routine_base = 2 for Pecky; 3 for Rocky.
+    tst.w   (Two_player_mode).w
+    beq.s   .native
+    cmpi.b  #oil_ocean_zone,(Current_Zone).w
+    bne.s   .native
+    cmpi.b  #2,animal_ground_routine_base(a0)
+    bne.s   .checkSeal
+    move.l  #Map_Pecky_OOZ2P16RQ,mappings(a0)
+    bra.s   .native
+.checkSeal:
+    cmpi.b  #3,animal_ground_routine_base(a0)
+    bne.s   .native
+    move.l  #Map_Rocky_OOZ2P16RQ,mappings(a0)
+    ; Map uses absolute 2P tile indices for the split seal art.
+    clr.w   art_tile(a0)
+.native:
+    jsr     (Adjust2PArtPointer).l
+    move.b  #$C,y_radius(a0)
+    rts
+
+; The original Object 28 mapping tables remain unchanged.
+    include "mappings/sprite/obj28_pecky_OOZ2P16RQ.asm"
+    include "mappings/sprite/obj28_rocky_OOZ2P16RQ.asm"
+
+ArtNem_Pecky2P16RQ: BINCLUDE "art/nemesis/Pecky 2P16RQ.nem"
+    even
+ArtNem_Rocky2P16RQ_Main6: BINCLUDE "art/nemesis/Rocky 2P16RQ Main6.nem"
+    even
+ArtNem_Rocky2P16RQ_Extra6: BINCLUDE "art/nemesis/Rocky 2P16RQ Extra6.nem"
+    even
+ArtNem_Rocky2P16RQ_Extra7: BINCLUDE "art/nemesis/Rocky 2P16RQ Extra7.nem"
+    even
 
 ; end of 'ROM'
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)

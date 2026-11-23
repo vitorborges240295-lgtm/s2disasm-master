@@ -183,7 +183,7 @@ common.convert_dpcm_files_in_directory("sound/DAC")
 
 -- Build the ROM.
 local compression = improved_sound_driver_compression and "saxman-optimised" or "saxman-bugged"
-common.build_rom_and_handle_failure("s2", "s2built", "", "-p=0 -z=0," .. compression .. ",Size_of_Snd_driver_guess,after", true, repository)
+common.build_rom_and_handle_failure("s2", "s2built", "-maxsympass 50", "-p=0 -z=0," .. compression .. ",Size_of_Snd_driver_guess,after", true, repository)
 
 -- Patch the ROM with the correct sound driver size.
 amend_sound_driver_size()
