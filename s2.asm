@@ -2995,6 +2995,15 @@ PalCycle_HPZ:
 ; ===========================================================================
 
 PalCycle_OOZ:
+	; 16PX: restore the stock four-frame oil palette cycle in 2P.
+	; All OOZ Obj1C falling-oil subtypes ($0A-$14) use palette line 3,
+	; so this re-enables their movement without rewriting sprite VRAM.
+	; The 16QD floor oil uses OOZ 2P low-VRAM gaps $6400 and $6740.
+	; Keep the same 6-byte code length as the old 2P early-return guard:
+	; this avoids relocating any later ROM code/data or changing pointers.
+	nop
+	nop
+	nop
 	subq.w	#1,(PalCycle_Timer).w
 	bpl.s	.return
 	move.w	#7,(PalCycle_Timer).w
@@ -5009,7 +5018,7 @@ Level_NoMusicFade:
 
 	; load title cards, queue PLCs, setup screen, play music
 	tst.w	(Demo_mode_flag).w				; is an ending sequence demo running? (unused)
-	bmi.s	Level_ClrRam					; if yes, don't load title screen or main level patterns
+	bmi.w	Level_ClrRam					; if yes, don't load title screen or main level patterns
 
 	move	#$2700,sr					; disable interrupts
 	bsr.w	ClearScreen					; wipe the screen
@@ -5027,7 +5036,17 @@ Level_NoMusicFade:
 	add.w	d1,d0
 
 	lea	(LevelArtPointers).l,a2				; load level art pointers
-	lea	(a2,d0.w),a2					; get relevant header for current level
+	lea	(a2,d0.w),a2
+	; 16OOZ: preserve primary PLC ID and switch the source pointer for OOZ 2P.
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.oozBootOriginal
+	tst.w	(Two_player_mode).w
+	beq.s	.oozBootOriginal
+	lea	(OOZ_2P_ArtPtrs_Act1_16PK).l,a2
+	tst.b	(Current_Act).w
+	beq.s	.oozBootOriginal
+	lea	(OOZ_2P_ArtPtrs_Act2_16PK).l,a2
+.oozBootOriginal:					; get relevant header for current level
 	moveq	#0,d0						; clear d0
 	move.b	(a2),d0						; get first PLC entry
 	beq.s	Level_NoPLC					; if it's null, branch (never the case)
@@ -5440,6 +5459,17 @@ Level_Demo:
 	jsr	(CoopArenaHudInstall15H).l
 .noArenaHudInstall15J:
 	; enter main loop...
+
+; 16PC: OOZ 2P titlecard leaves tile $82ED in P1/P2 Plane A name tables.
+; $2ED is 2P titlecard backdrop ($5DA>>1) and reused by OOZ object art;
+; after titlecard exits, spring fragments cover the skyline due to this.
+; Redraw both *full* FG planes once before gameplay. Do not touch PLCs.
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.noOOZTitleCardClean16PC
+	tst.w	(Two_player_mode).w
+	beq.s	.noOOZTitleCardClean16PC
+	jsr	(OOZ2P_RestoreForegroundPNT16PC).l
+.noOOZTitleCardClean16PC:
 
 ; ---------------------------------------------------------------------------
 ; Main level loop (when all title card and loading sequences are finished)
@@ -6917,10 +6947,20 @@ LoadZoneTiles:
 	lea	(a2,d0.w),a2
 	; 16FX: CPZ 2P uses a separate 8x16 tile bank and block map.
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
-	bne.s	.cpzArt1P16FX
+	bne.s	.checkOOZArt2P
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzArt1P16FX
 	lea	(CPZ_2P_ArtPtrs16GB).l,a2
+	bra.s	.cpzArt1P16FX
+.checkOOZArt2P:
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.cpzArt1P16FX
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzArt1P16FX
+	lea	(OOZ_2P_ArtPtrs_Act1_16PK).l,a2
+	tst.b	(Current_Act).w
+	beq.s	.cpzArt1P16FX
+	lea	(OOZ_2P_ArtPtrs_Act2_16PK).l,a2
 .cpzArt1P16FX:
 	move.l	(a2)+,d0
 	andi.l	#$FFFFFF,d0	; 8x8 tile pointer
@@ -12621,13 +12661,13 @@ MenuScreen:
 	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
 	move.l	#vdpComm(tiles_to_bytes(ArtTile_ArtNem_FontStuff),VRAM,WRITE),(VDP_control_port).l
 	lea	(ArtNem_FontStuff).l,a0
-	bsr.w	NemDec
+	jsr	(NemDec).l
 	move.l	#vdpComm(tiles_to_bytes(ArtTile_ArtNem_MenuBox),VRAM,WRITE),(VDP_control_port).l
 	lea	(ArtNem_MenuBox).l,a0
-	bsr.w	NemDec
+	jsr	(NemDec).l
 	move.l	#vdpComm(tiles_to_bytes(ArtTile_ArtNem_LevelSelectPics),VRAM,WRITE),(VDP_control_port).l
 	lea	(ArtNem_LevelSelectPics).l,a0
-	bsr.w	NemDec
+	jsr	(NemDec).l
 	lea	(Chunk_Table).l,a1
 	lea	(MapEng_MenuBack).l,a0
 	move.w	#make_art_tile(ArtTile_VRAM_Start,3,0),d0
@@ -15901,10 +15941,23 @@ InitCam_Null2:
 ; ===========================================================================
 ;loc_C322:
 InitCam_OOZ:
+	tst.w	(Two_player_mode).w
+	bne.w	InitCam_OOZ_BG_2P_16OV
 	lsr.w	#3,d0
 	addi.w	#$50,d0
 	move.w	d0,(Camera_BG_Y_pos).w
 	clr.l	(Camera_BG_X_pos).w
+	rts
+; ===========================================================================
+; 16OV: Oil Ocean 2P background skyline.
+; OOZ's normal layout has the sun around Y=$C0 and factory buildings
+; beginning at Y=$100. Starting BG Y=0 (HTZ's default) hides the
+; factory below the 112-line 2P viewport. Move BOTH player views
+; to Y=$C0 without changing level art, object PLC or foreground maps.
+InitCam_OOZ_BG_2P_16OV:
+	bsr.w	InitCam_HTZ
+	move.w	#$C0,(Camera_BG_Y_pos).w
+	move.w	#$C0,(Camera_BG_Y_pos_P2).w
 	rts
 ; ===========================================================================
 ;loc_C332:
@@ -17256,8 +17309,22 @@ SwScrl_HPZ:
 	; scroll data pointed to by 'a2'.
 	bra.w	SwScrl_HPZ_Continued
 ; ===========================================================================
+; 16OV: dedicated OOZ 2P scroll wrapper.
+; HTZ's 2P scroller hardcodes P2 background V-scroll to -224,
+; ignoring the skyline Y offset applied by InitCam_OOZ_BG_2P_16OV.
+; Keep HTZ's proven split-screen/FG behavior but restore the offset
+; ONLY for the OOZ background, never altering other zones or VRAM PLCs.
+SwScrl_OOZ_2P_BG_16OV:
+	bsr.w	SwScrl_HTZ_2P
+	move.w	(Camera_BG_Y_pos).w,(Vscroll_Factor_P2_BG).w
+	subi.w	#screen_height,(Vscroll_Factor_P2_BG).w
+	rts
+; ===========================================================================
 ; loc_CC66:
 SwScrl_OOZ:
+	; 16OV: preserve OOZ factory vertical offset for both 2P viewports.
+	tst.w	(Two_player_mode).w
+	bne.w	SwScrl_OOZ_2P_BG_16OV
     if fixBugs
 	; As described below, part of Oil Ocean Zone's background is rendered
 	; unused because the basic background drawer that this zone uses is
@@ -21271,10 +21338,20 @@ loadZoneBlockMaps:
 	lea	(a2,d0.w),a2
 	; 16FX: preserve 1P and other zone pointers.
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
-	bne.s	.cpzBlock1P16FX
+	bne.s	.checkOOZBlock2P
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzBlock1P16FX
 	lea	(CPZ_2P_ArtPtrs16GB).l,a2
+	bra.s	.cpzBlock1P16FX
+.checkOOZBlock2P:
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.cpzBlock1P16FX
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzBlock1P16FX
+	lea	(OOZ_2P_ArtPtrs_Act1_16PK).l,a2
+	tst.b	(Current_Act).w
+	beq.s	.cpzBlock1P16FX
+	lea	(OOZ_2P_ArtPtrs_Act2_16PK).l,a2
 .cpzBlock1P16FX:
 	move.l	a2,-(sp)
 	addq.w	#4,a2
@@ -23878,6 +23955,12 @@ LevEvents_OOZ2_Index: offsetTable
 ; ===========================================================================
 ; loc_F07C:
 LevEvents_OOZ2_Routine1:
+	tst.w	(Two_player_mode).w
+	beq.s	.oozAct2Original
+	move.w	#$2920,(Camera_Max_X_pos).w
+	move.w	#$2920,(Tails_Max_X_pos).w
+	rts
+.oozAct2Original:
 	cmpi.w	#$2668,(Camera_X_pos).w
 	blo.s	+	; rts
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
@@ -25710,6 +25793,13 @@ Obj15_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj15_MapUnc_101E8,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZSwingPlat,2,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj15OOZ1P16OW
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj15OOZ1P16OW
+	move.l	#Map_obj15_a_2P16OW,mappings(a0)
+	move.w	#make_art_tile($3B8,2,0),art_tile(a0) ; 16PA $7700
+.obj15OOZ1P16OW:
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#3,priority(a0)
 	move.b	#$20,width_pixels(a0)
@@ -26930,6 +27020,11 @@ Obj1A_Init:
 	bne.s	+
 	move.l	#Obj1F_MapUnc_110C6,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZPlatform,3,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.oozPlatform1P16OW
+	move.l	#Map_obj1F_b_2P16OW,mappings(a0)
+	move.w	#make_art_tile($382,3,0),art_tile(a0) ; 16PA $7040
+.oozPlatform1P16OW:
 	bsr.w	Adjust2PArtPointer
 	move.b	#$40,width_pixels(a0)
 	move.l	#Obj1A_OOZ_SlopeData,collapsing_platform_slope_pointer(a0)
@@ -27045,6 +27140,11 @@ Obj1F_Init:
 	bne.s	+
 	move.l	#Obj1F_MapUnc_110C6,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZPlatform,3,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.oozPlatform1P16OW
+	move.l	#Map_obj1F_b_2P16OW,mappings(a0)
+	move.w	#make_art_tile($382,3,0),art_tile(a0) ; 16PA $7040
+.oozPlatform1P16OW:
 	bsr.w	Adjust2PArtPointer
 	move.b	#$40,width_pixels(a0)
 	move.l	#Obj1F_OOZ_DelayData,collapsing_platform_delay_pointer(a0)
@@ -27126,7 +27226,15 @@ Obj1F_FragmentFall:
 	bra.w	DisplaySprite
 ; ===========================================================================
 ; loc_10B62:
+; 16QH: Collapse Oil Ocean 2P as seven complete visual chunks instead of
+; only seven lone 8x16 tiles. Other zones and 1P use the original routine.
 Obj1F_CreateFragments:
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.stock16QH
+	tst.w	(Two_player_mode).w
+	beq.s	.stock16QH
+	bra.w	Obj1F_OOZ2P_CreateGrouped16QH
+.stock16QH:
 	addq.b	#1,mapping_frame(a0)
 	bra.s	+
 ; ===========================================================================
@@ -27168,6 +27276,50 @@ Obj1A_CreateFragments:
 	bsr.w	DisplaySprite2
 +	dbf	d1,-
 +
+	bsr.w	DisplaySprite
+	move.w	#SndID_Smash,d0
+	jmp	(PlaySound).l
+; ===========================================================================
+; 16QH - OOZ 2P: retain ALL 44 visual tiles, but animate them in seven
+; independent groups (4 top 32x32 sections, then 3 lower 32x16 sections).
+; This keeps the visual silhouette intact until each section falls.
+; Each group is one object, not eight separate objects. No new art/VRAM.
+Obj1F_OOZ2P_CreateGrouped16QH:
+	move.l	d6,-(sp)                   ; preserve object-loop register
+	movea.l	#Obj1F_OOZ_DelayData,a4
+	moveq	#6,d1                       ; 7 groups including original object
+	moveq	#0,d6                       ; animation frame = group index
+	_move.b	id(a0),d4
+	move.b	render_flags(a0),d5
+	andi.b	#~(1<<render_flags.static_mappings),d5
+	movea.l	a0,a1
+	bra.s	.groupInit16QH
+.groupNext16QH:
+	bsr.w	AllocateObject
+	bne.w	.groupDone16QH            ; no free object slots
+	clr.b	collapsing_platform_stood_on_flag(a1)
+.groupInit16QH:
+	move.b	#4,routine(a1)
+	_move.b	d4,id(a1)
+	move.l	#Map_obj1F_b_Groups16QH,mappings(a1)
+	move.b	d6,mapping_frame(a1)
+	move.b	d5,render_flags(a1)
+	move.w	x_pos(a0),x_pos(a1)
+	move.w	y_pos(a0),y_pos(a1)
+	clr.w	x_vel(a1)
+	clr.w	y_vel(a1)
+	move.w	art_tile(a0),art_tile(a1)
+	move.b	priority(a0),priority(a1)
+	move.b	width_pixels(a0),width_pixels(a1)
+	move.b	y_radius(a0),y_radius(a1)
+	move.b	(a4)+,collapsing_platform_delay_counter(a1)
+	cmpa.l	a0,a1
+	bhs.s	+
+	bsr.w	DisplaySprite2
++	addq.w	#1,d6
+	dbf	d1,.groupNext16QH
+.groupDone16QH:
+	move.l	(sp)+,d6                   ; restore object-loop register
 	bsr.w	DisplaySprite
 	move.w	#SndID_Smash,d0
 	jmp	(PlaySound).l
@@ -27349,6 +27501,24 @@ Obj1C_Init:
 	move.b	(a1),mapping_frame(a0)
 	move.l	(a1)+,mappings(a0)
 	move.w	(a1)+,art_tile(a0)
+	; Oilfall art 8x16 split-screen (subtypes $A..$14 only)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj1C_Oil1P16OW
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj1C_Oil1P16OW
+	cmpi.b	#$A,subtype(a0)
+	bcs.s	.obj1C_Oil1P16OW
+	cmpi.b	#$15,subtype(a0)
+	bcc.s	.obj1C_Oil1P16OW
+	cmpi.b	#$10,subtype(a0)
+	bcs.s	.obj1C_OilC16OW
+	move.l	#Map_obj1C_d_2P16OW,mappings(a0)
+	move.w	#make_art_tile($32C,2,0),art_tile(a0) ; 16PA: OOZ Oilfall2
+	bra.s	.obj1C_Oil1P16OW
+.obj1C_OilC16OW:
+	move.l	#Map_obj1C_c_2P16OW,mappings(a0)
+	move.w	#make_art_tile($32C,2,0),art_tile(a0) ; 16PA: OOZ Oilfall2
+.obj1C_Oil1P16OW:
 	bsr.w	Adjust2PArtPointer
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	(a1)+,width_pixels(a0)
@@ -32951,6 +33121,16 @@ Obj36_Init:
 	addq.b	#2,routine(a0)	; => Obj36_Sideways
 	move.w	#make_art_tile(ArtTile_ArtNem_HorizSpike,1,0),art_tile(a0)
 +
+	; 16PA: standard spikes must not read the $8000-$8FFF map of P2.
+	tst.w	(Two_player_mode).w
+	beq.s	.obj36OOZ2PDone
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj36OOZ2PDone
+	move.w	#make_art_tile($270,1,0),art_tile(a0)
+	cmpi.b	#4,d0
+	blo.s	.obj36OOZ2PDone
+	move.w	#make_art_tile($278,1,0),art_tile(a0)
+.obj36OOZ2PDone:
 	btst	#status.npc.y_flip,status(a0)		; are spikes upside-down?
 	beq.s	+			; if not, branch
 	move.b	#6,routine(a0)	; => Obj36_Upsidedown
@@ -33855,6 +34035,29 @@ MarkObjGone3:
 	bra.w	DeleteObject
 ; ===========================================================================
 ; input: a0 = the object
+; 16OOZ: Long Distance 2P despawn as advised by E-122-Psi/Sock Team.
+; The $100 extension reduces flicker/softlocks from ball launchers and bullets.
+MarkObjGone_LongDistance_16OOZ:
+	tst.w	(Two_player_mode).w
+	beq.w	MarkObjGone_P1
+	move.w	x_pos(a0),d0
+	andi.w	#$FF00,d0
+	addi.w	#$100,d0
+	move.w	d0,d1
+	sub.w	(Camera_X_pos_coarse).w,d0
+	cmpi.w	#$300,d0
+	bls.w	DisplaySprite
+	sub.w	(Camera_X_pos_coarse_P2).w,d1
+	cmpi.w	#$300,d1
+	bls.w	DisplaySprite
+	lea	(Object_Respawn_Table).w,a2
+	moveq	#0,d0
+	move.b	respawn_index(a0),d0
+	beq.s	.delete
+	bclr	#7,Obj_respawn_data-Object_Respawn_Table(a2,d0.w)
+.delete:
+	bra.w	DeleteObject
+; ==========================================================================
 ; loc_16472:
 MarkObjGone_P1:
 	tst.w	(Two_player_mode).w
@@ -35144,6 +35347,16 @@ ChkDrawSprite_2P:
 	tst.b	(Super_Sonic_flag).w
 	bne.w	DrawSprite_2P
 .checkMCZBoss16ET:
+	; 16PO: em OOZ 2P a bola transportadora e o elevador podem
+	; mudar orientacao com subtype; respeitar X/Y flip como no 1P.
+	; Nao altera o renderer de outros objetos ou outras zonas.
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.checkMCZBoss16PO
+	cmpi.b	#ObjID_LauncherBall,id(a0)
+	beq.w	DrawSprite_2P
+	cmpi.b	#ObjID_OOZMovingPform,id(a0)
+	beq.w	DrawSprite_2P
+.checkMCZBoss16PO:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkMCZ16FH
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
@@ -35183,8 +35396,9 @@ ChkDrawSprite_2P:
 	bne.w	DrawSprite_2P_FlipY
 ; loc_16DC6:
 DrawSprite_2P_Loop:
-    if fixBugs
-	; See the bugfix under 'DrawSprite_Loop'.
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
 	cmpi.b	#80,d5			; has the sprite limit been reached?
 	bhs.s	DrawSprite_2P_Done	; if it has, branch
     endif
@@ -35231,8 +35445,9 @@ DrawSprite_2P_FlipX:
 	bne.w	DrawSprite_2P_FlipXY
 
 -
-    if fixBugs
-	; See the bugfix under 'DrawSprite_Loop'.
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
 	cmpi.b	#80,d5		; has the sprite limit been reached?
 	bhs.s	++		; if it has, branch
     endif
@@ -35279,8 +35494,9 @@ byte_16E56:
 ; loc_16E66:
 DrawSprite_2P_FlipY:
 -
-    if fixBugs
-	; See the bugfix under 'DrawSprite_Loop'.
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
 	cmpi.b	#80,d5		; has the sprite limit been reached?
 	bhs.s	++		; if it has, branch
     endif
@@ -35334,8 +35550,9 @@ byte_16EB2:
 ; loc_16EC2:
 DrawSprite_2P_FlipXY:
 -
-    if fixBugs
-	; See the bugfix under 'DrawSprite_Loop'.
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
 	cmpi.b	#80,d5		; has the sprite limit been reached?
 	bhs.s	++		; if it has, branch
     endif
@@ -36714,8 +36931,18 @@ SelectObjects2P_SonLVL:
 	rts
 .checkCPZ2_16FW:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done
+	bne.s	.checkOOZ1_2P
 	lea	(Objects_CPZ2_2P_16FW).l,a0
+	rts
+.checkOOZ1_2P:
+	cmpi.w	#oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkOOZ2_2P
+	lea	(Objects_OOZ1_2P).l,a0
+	rts
+.checkOOZ2_2P:
+	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	lea	(Objects_OOZ2_2P).l,a0
 	rts
 .done:
 	rts
@@ -37842,6 +38069,22 @@ Obj41_Init_DiagonallyDown:
 ; loc_18954:
 Obj41_Init_Up:
 Obj41_Init_Common:
+	; 16PA: rebase standard springs outside P2 name tables only for OOZ 2P.
+	; The red/blue subtype palette selection below still takes effect.
+	tst.w	(Two_player_mode).w
+	beq.s	.obj41OOZ2PDone
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj41OOZ2PDone
+	move.w	#make_art_tile($2A0,0,0),art_tile(a0) ; vertical/up/down
+	cmpi.b	#4,routine(a0)
+	bne.s	.obj41OOZ2PNotHoriz
+	move.w	#make_art_tile($2B4,0,0),art_tile(a0) ; horizontal
+	bra.s	.obj41OOZ2PDone
+.obj41OOZ2PNotHoriz:
+	cmpi.b	#8,routine(a0)
+	blo.s	.obj41OOZ2PDone
+	move.w	#make_art_tile($280,0,0),art_tile(a0) ; diagonal
+.obj41OOZ2PDone:
 	; checks color of spring
 	move.b	subtype(a0),d0
 	andi.w	#2,d0
@@ -53010,6 +53253,11 @@ Obj19_Init:
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w ; are we in OOZ?
 	bne.s	+			; if not, branch
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZElevator,3,0),art_tile(a0) ; set OOZ art
+	; 16OW: OOZ converted mapping, primary PLC at the original OOZ address.
+	tst.w	(Two_player_mode).w
+	beq.s	+
+	move.l	#Map_obj19_2P16OW,mappings(a0)
+	move.w	#make_art_tile(0,3,0),art_tile(a0) ; 16PQ: absolute interlace pairs $E9-$F7 in zone art
 +
 	cmpi.b	#wing_fortress_zone,(Current_Zone).w ; are we in WFZ?
 	bne.s	+			; if not, branch
@@ -54930,6 +55178,12 @@ Obj33_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj33_MapUnc_23DDC,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_BurnerLid,3,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj33Lid1P16OW
+	move.l	#Map_obj33_a_2P16OW,mappings(a0)
+	move.w	#make_art_tile($31A,3,0),art_tile(a0) ; 16PA Burner lid
+.obj33Lid1P16OW:
+	jsr	(Adjust2PArtPointer).l
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#3,priority(a0)
 	move.b	#$18,width_pixels(a0)
@@ -54949,6 +55203,12 @@ Obj33_Init:
 	subi.w	#$10,y_pos(a1)
 	move.l	#Obj33_MapUnc_23DF0,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZBurn,3,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj33Flame1P16OW
+	move.l	#Map_obj33_b_2P16OW,mappings(a1)
+	move.w	#make_art_tile($2D0,3,0),art_tile(a1) ; 16PA Burner flame
+.obj33Flame1P16OW:
+	jsr	(Adjust2PArtPointer2).l
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#4,priority(a1)
 	move.b	#$10,width_pixels(a1)
@@ -55194,6 +55454,12 @@ Obj43_Properties:
 Obj43_Init:
 	addq.b	#2,routine(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_SpikyThing,2,1),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj43ArtDone16PA
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj43ArtDone16PA
+	move.w	#make_art_tile($2FA,2,1),art_tile(a0) ; 16PA Sliding spike
+.obj43ArtDone16PA:
 	jsrto	JmpTo19_Adjust2PArtPointer
 	moveq	#0,d1
 	move.b	subtype(a0),d1
@@ -55214,6 +55480,10 @@ loc_23E84:
 
 loc_23EA8:
 	move.l	#Obj43_MapUnc_23FE0,mappings(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj43m1P16OW
+	move.l	#Map_obj43_2P16OW,mappings(a1)
+.obj43m1P16OW:
 	move.w	art_tile(a0),art_tile(a1)
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#4,priority(a1)
@@ -55241,7 +55511,10 @@ loc_23ED4:
 	add.w	d0,x_pos(a1)
 
 loc_23F0A:
-	bsr.s	loc_23F66
+	bsr.w	loc_23F66
+	; 16QI: Preserve the original camera 1 checks, including in 1P.
+	; In split-screen, only delete after the obstacle is out of range
+	; of BOTH cameras. Keep both endpoints active for Tails as well.
 	move.w	objoff_32(a0),d0
 	andi.w	#$FF80,d0
 	sub.w	(Camera_X_pos_coarse).w,d0
@@ -55250,6 +55523,20 @@ loc_23F0A:
 	move.w	objoff_34(a0),d0
 	andi.w	#$FF80,d0
 	sub.w	(Camera_X_pos_coarse).w,d0
+	cmpi.w	#$280,d0
+	bls.s	JmpTo13_DisplaySprite
+	; Both ends are outside Sonic's camera. In 1P, despawn as before.
+	tst.w	(Two_player_mode).w
+	beq.s	loc_23F36
+	; In 2P check the same two original boundaries against Tails's camera.
+	move.w	objoff_32(a0),d0
+	andi.w	#$FF80,d0
+	sub.w	(Camera_X_pos_coarse_P2).w,d0
+	cmpi.w	#$280,d0
+	bls.s	JmpTo13_DisplaySprite
+	move.w	objoff_34(a0),d0
+	andi.w	#$FF80,d0
+	sub.w	(Camera_X_pos_coarse_P2).w,d0
 	cmpi.w	#$280,d0
 	bhi.s	loc_23F36
 
@@ -55515,6 +55802,11 @@ Obj45_InitVertical:
 	move.b	subtype(a0),d0
 	andi.w	#2,d0
 	move.w	Obj45_Strengths(pc,d0.w),obj45_strength(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj45P1P16OW
+	move.l	#Map_obj45_2P16OW,mappings(a0)
+	move.w	#make_art_tile($39C,2,0),art_tile(a0) ; 16PA $7380
+.obj45P1P16OW:
 	jsrto	JmpTo20_Adjust2PArtPointer
 	rts
 ; ===========================================================================
@@ -55898,6 +56190,11 @@ Obj46_Init:
 	move.b	#$F,x_radius(a0)
 	move.l	#Obj46_MapUnc_24C52,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_BallThing,3,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj46P1P16OW
+	move.l	#Map_obj46_2P16OW,mappings(a0)
+	move.w	#make_art_tile($33A,3,0),art_tile(a0) ; 16PA OOZ ball
+.obj46P1P16OW:
 	jsrto	JmpTo20_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#3,priority(a0)
@@ -55918,6 +56215,12 @@ Obj46_Init:
 	addi.w	#$12,y_pos(a1)
 	move.l	#Obj45_MapUnc_2451A,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_PushSpring,2,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj46ChildP1P16OW
+	move.l	#Map_obj45_2P16OW,mappings(a1)
+	move.w	#make_art_tile($39C,2,0),art_tile(a1)
+	jsr	(Adjust2PArtPointer2).l
+.obj46ChildP1P16OW:
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$10,width_pixels(a1)
 	move.b	#4,priority(a1)
@@ -56104,6 +56407,12 @@ Obj47_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj47_MapUnc_24D96,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_Button,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj47OOZ2PDone
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj47OOZ2PDone
+	move.w	#make_art_tile($260,0,0),art_tile(a0) ; 16PA OOZ 2P button
+.obj47OOZ2PDone:
 	jsrto	JmpTo21_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
@@ -56181,10 +56490,21 @@ Obj3D_Init:
 	move.l	#Obj3D_MapUnc_250BA,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_StripedBlocksVert,3,0),art_tile(a0)
 	tst.b	subtype(a0)
-	beq.s	+
+	beq.s	.obj3Dvert16OW
 	move.w	#make_art_tile(ArtTile_ArtNem_StripedBlocksHoriz,3,0),art_tile(a0)
 	move.b	#2,mapping_frame(a0)
-+
+.obj3Dvert16OW:
+	tst.w	(Two_player_mode).w
+	beq.s	.obj3Ddone16OW
+	tst.b	subtype(a0)
+	beq.s	.obj3DvertBank16OW
+	move.w	#make_art_tile($2C8,3,0),art_tile(a0) ; VRAM $5900
+	move.l	#OOZ_obj3D_H_2P16OW,mappings(a0)
+	bra.s	.obj3Ddone16OW
+.obj3DvertBank16OW:
+	move.w	#make_art_tile($2C0,3,0),art_tile(a0) ; VRAM $5800
+	move.l	#OOZ_obj3D_V_2P16OW,mappings(a0)
+.obj3Ddone16OW:
 	jsrto	JmpTo22_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
@@ -56459,8 +56779,13 @@ Obj48:
 	jsr	Obj48_Index(pc,d1.w)
 	move.b	objoff_2C(a0),d0
 	add.b	objoff_36(a0),d0
-	beq.w	JmpTo14_MarkObjGone
+	beq.w	Obj48_OOZ2PMark
 	jmpto	JmpTo15_DisplaySprite
+
+; 16OOZ: use the special dual-camera despawn from MarkObjGone_P1;
+; otherwise 2P's plain MarkObjGone never deletes the launcher, filling object RAM.
+Obj48_OOZ2PMark:
+	jmp	(MarkObjGone_LongDistance_16OOZ).l
 
     if removeJmpTos
 JmpTo14_MarkObjGone ; JmpTo
@@ -56490,7 +56815,17 @@ Obj48_Properties:
 Obj48_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj48_MapUnc_254FE,mappings(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj48m1P16OW
+	move.l	#Map_obj48_2P16OW,mappings(a0)
+.obj48m1P16OW:
 	move.w	#make_art_tile(ArtTile_ArtNem_LaunchBall,3,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj48ArtDone16PA
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.obj48ArtDone16PA
+	move.w	#make_art_tile($2E4,3,0),art_tile(a0) ; 16PO split bank: tail $2E4 + main $34E
+.obj48ArtDone16PA:
 	jsrto	JmpTo23_Adjust2PArtPointer
 	move.b	subtype(a0),d0
 	andi.w	#$F,d0
@@ -63012,6 +63347,11 @@ Obj3F_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj3F_MapUnc_2AA12,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_OOZFanHoriz,3,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj3F1P16OW
+	move.l	#Map_obj3F_a_2P16OW,mappings(a0)
+	move.w	#make_art_tile($3D4,3,0),art_tile(a0) ; 16PA VRAM $7A80
+.obj3F1P16OW:
 	jsrto	JmpTo48_Adjust2PArtPointer
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
@@ -63020,6 +63360,10 @@ Obj3F_Init:
 	bpl.s	Obj3F_Horizontal
 	addq.b	#2,routine(a0)
 	move.l	#Obj3F_MapUnc_2AAC4,mappings(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj3Fvert1P16OW
+	move.l	#Map_obj3F_b_2P16OW,mappings(a0)
+.obj3Fvert1P16OW:
 	bra.w	Obj3F_Vertical
 ; ===========================================================================
 ; loc_2A802:
@@ -65722,7 +66066,7 @@ Obj4A_Bullet:
 	jsrto	JmpTo19_ObjectMove
 	lea	(Ani_obj4A).l,a1
 	jsrto	JmpTo13_AnimateSprite
-	jmpto	JmpTo32_MarkObjGone
+	jmp	(MarkObjGone_LongDistance_16OOZ).l
 ; ===========================================================================
 ; loc_2CA46:
 Obj4A_Angry:	; Used by removed sub-object
@@ -65739,6 +66083,12 @@ JmpTo47_DeleteObject ; JmpTo
 Obj4A_Init:
 	move.l	#Obj4A_MapUnc_2CBFE,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_Octus,1,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj4A1P16OW
+	move.l	#Map_obj4A_2P16OW,mappings(a0)
+	move.w	#make_art_tile($226,1,0),art_tile(a0) ; 16OY VRAM $B700
+	jsr	(Adjust2PArtPointer).l
+.obj4A1P16OW:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$A,collision_flags(a0)
 	move.b	#4,priority(a0)
@@ -65752,12 +66102,22 @@ Obj4A_Init:
 	add.w	d1,y_pos(a0)
 	move.w	#0,y_vel(a0)
 	addq.b	#2,routine(a0)
+	; 16QJ: In OOZ 2P, point Octus toward the closest player at spawn.
+	; Keep the exact original Sonic-only facing logic in 1P.
+	tst.w	(Two_player_mode).w
+	beq.s	.obj4AUseSonic16QJ
+	jsr	(Obj_GetOrientationToPlayer).l
+	tst.w	d0		; 2 = closest player is to the right
+	beq.s	.obj4AFacingDone16QJ
+	bra.s	.obj4AFaceRight16QJ
+.obj4AUseSonic16QJ:
 	move.w	x_pos(a0),d0
 	sub.w	(MainCharacter+x_pos).w,d0
-	bpl.s	+
+	bpl.s	.obj4AFacingDone16QJ
+.obj4AFaceRight16QJ:
 	bchg	#status.npc.x_flip,status(a0)
-+
-	move.w	y_pos(a0),octus_start_position(a0)
+.obj4AFacingDone16QJ:
++	move.w	y_pos(a0),octus_start_position(a0)
 	rts
 ; ===========================================================================
 ; loc_2CAB8:
@@ -65780,16 +66140,38 @@ Obj4A_Main_Index: offsetTable
 ; ===========================================================================
 ; loc_2CADE:
 Obj4A_WaitForCharacter:
+	; 16QJ: the original $80 proximity window also applies to Tails,
+	; but ONLY in 2P. One shot cycle is started, never two at once.
 	move.w	x_pos(a0),d0
 	sub.w	(MainCharacter+x_pos).w,d0
 	cmpi.w	#$80,d0
-	bgt.s	+	; rts
+	bgt.s	.obj4ACheckTails16QJ
 	cmpi.w	#-$80,d0
-	blt.s	+	; rts
+	bge.s	.obj4AShoot16QJ
+.obj4ACheckTails16QJ:
+	tst.w	(Two_player_mode).w
+	beq.s	.obj4ANoTarget16QJ
+	move.w	x_pos(a0),d0
+	sub.w	(Sidekick+x_pos).w,d0
+	cmpi.w	#$80,d0
+	bgt.s	.obj4ANoTarget16QJ
+	cmpi.w	#-$80,d0
+	blt.s	.obj4ANoTarget16QJ
+.obj4AShoot16QJ:
+	; Face the closest of the two characters at attack time (2P only),
+	; so the bullet does not fly away from Tails when Sonic is distant.
+	tst.w	(Two_player_mode).w
+	beq.s	.obj4AStartAttack16QJ
+	jsr	(Obj_GetOrientationToPlayer).l
+	bclr	#status.npc.x_flip,status(a0)
+	tst.w	d0
+	beq.s	.obj4AStartAttack16QJ
+	bset	#status.npc.x_flip,status(a0)
+.obj4AStartAttack16QJ:
 	addq.b	#2,routine_secondary(a0)
 	move.b	#3,anim(a0)
 	move.w	#$20,objoff_2C(a0)
-+
+.obj4ANoTarget16QJ:
 	rts
 ; ===========================================================================
 ; loc_2CB04:
@@ -65851,6 +66233,12 @@ Obj4A_FireBullet:
 	move.b	#6,routine(a1)
 	move.l	#Obj4A_MapUnc_2CBFE,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_Octus,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj4AMissile1P16OW
+	move.l	#Map_obj4A_2P16OW,mappings(a1)
+	move.w	#make_art_tile($226,1,0),art_tile(a1)
+	jsr	(Adjust2PArtPointer2).l
+.obj4AMissile1P16OW:
 	move.b	#4,priority(a1)
 	move.b	#$10,width_pixels(a1)
 	move.w	x_pos(a0),x_pos(a1)
@@ -65931,6 +66319,12 @@ Obj50_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj50_MapUnc_2CF94,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_Aquis,1,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj50Main1P16OW
+	move.l	#Map_obj50_2P16OW,mappings(a0)
+	move.w	#make_art_tile($1F0,1,0),art_tile(a0) ; 16OY VRAM $B000
+	jsr	(Adjust2PArtPointer).l
+.obj50Main1P16OW:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$A,collision_flags(a0)
 	move.b	#4,priority(a0)
@@ -65961,7 +66355,7 @@ Obj50_Init:
 
 	; creat wing child object
 	jsrto	JmpTo12_AllocateObject
-	bne.s	Obj50_Main
+	bne.w	Obj50_Main
 
 	_move.b	#ObjID_Aquis,id(a1) ; load obj50
 	move.b	#4,routine(a1)	; => Obj50_Wing
@@ -65971,6 +66365,12 @@ Obj50_Init:
 	addi.w	#-6,y_pos(a1)
 	move.l	#Obj50_MapUnc_2CF94,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_Aquis,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj50Child1P16OWWing
+	move.l	#Map_obj50_2P16OW,mappings(a1)
+	move.w	#make_art_tile($1F0,1,0),art_tile(a1)
+	jsr	(Adjust2PArtPointer2).l
+.obj50Child1P16OWWing:
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#3,priority(a1)
 	move.b	status(a0),status(a1)
@@ -66020,7 +66420,7 @@ Obj50_Bullet:
 	jsrto	JmpTo20_ObjectMove
 	lea	(Ani_obj50).l,a1
 	jsrto	JmpTo14_AnimateSprite
-	jmpto	JmpTo33_MarkObjGone
+	jmp	(MarkObjGone_LongDistance_16OOZ).l
 ; ===========================================================================
 ; wait and do nothing until on screen
 ; loc_2CE06:
@@ -66051,19 +66451,25 @@ Obj50_ChkIfShoot:
 	st.b	Obj50_shooting_flag(a0)	; else, disallow shooting after this
 	jsrto	JmpTo_Obj_GetOrientationToPlayer
 	tst.w	d1		; is player above object?
-	beq.s	return_2CEAC	; if yes, don't shoot
+	beq.w	return_2CEAC	; if yes, don't shoot
 	cmpi.w	#$FFF0,d1	; ? d1 should only be 0 or 2 here...
-	bhs.s	return_2CEAC
+	bhs.w	return_2CEAC
 
 	; shoot bullet
 	jsrto	JmpTo12_AllocateObject
-	bne.s	return_2CEAC
+	bne.w	return_2CEAC
 	_move.b	#ObjID_Aquis,id(a1) ; load obj50
 	move.b	#6,routine(a1)	; => Obj50_Bullet
 	move.w	x_pos(a0),x_pos(a1)	; align with parent object
 	move.w	y_pos(a0),y_pos(a1)
 	move.l	#Obj50_MapUnc_2CF94,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_Aquis,1,0),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.obj50Bullet1P16OW
+	move.l	#Map_obj50_2P16OW,mappings(a1)
+	move.w	#make_art_tile($1F0,1,0),art_tile(a1)
+	jsr	(Adjust2PArtPointer2).l
+.obj50Bullet1P16OW:
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#3,priority(a1)
 	move.b	#$98,collision_flags(a1)
@@ -66145,6 +66551,19 @@ BranchTo_JmpTo20_ObjectMove ; BranchTo
 ; ===========================================================================
 ; loc_2CF32:
 Obj50_ControlWing:
+	; 16QJ: In OOZ 2P object slots can be exhausted, leaving the wing
+	; unallocated. Never write through a missing/reused child pointer.
+	; 1P continues running the stock code unchanged.
+	tst.w	(Two_player_mode).w
+	beq.s	.obj50StockWing16QJ
+	move.l	Obj50_child(a0),d0
+	beq.s	.obj50NoWing16QJ
+	movea.l	d0,a1
+	cmpi.b	#ObjID_Aquis,id(a1)
+	bne.s	.obj50NoWing16QJ
+	cmpi.b	#4,routine(a1) ; verify wing, not a bullet or new occupant
+	bne.s	.obj50NoWing16QJ
+.obj50StockWing16QJ:
 	moveq	#$A,d0	; x offset
 	moveq	#-6,d1	; y offset
 	movea.l	Obj50_child(a0),a1 ; a1=object
@@ -66159,6 +66578,7 @@ Obj50_ControlWing:
 +
 	add.w	d0,x_pos(a1)
 	add.w	d1,y_pos(a1)
+.obj50NoWing16QJ:
 	rts
 ; ===========================================================================
 ; animation script
@@ -92635,6 +93055,12 @@ AniArt_Load:
 	beq.s	.animNormal16GB
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
 	beq.s	.animSkip16GB
+	; 16PW: animate ONLY 2P Oil Ocean oil. The stock 1P OOZ script
+	; overwrites 2P sprites at $2C0+, so this custom animation writes
+	; only the dedicated OOZ 2P oil patterns at $6400/$6740.
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.animNormal16GB
+	jmp	(OOZ2P_AnimateOil16PW).l
 .animNormal16GB:
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
@@ -93399,6 +93825,16 @@ Animated_Null:
 ; ===========================================================================
 ; loc_402D4:
 LoadAnimatedBlocks:
+	; 16PD: OOZ 2P's original APM_OOZ writes 1P tile IDs $2B6+ into
+	; 12 blocks $2F4-$2FF, while their patterns are reused by 2P sprites.
+	; Also, fixBugs=0 uses a broken d1 counter in LoadLevelBlocks_2P.
+	; Use OOZ-only static 8x16 patterns in FREE VRAM $7E40-$7FFF.
+	tst.w	(Two_player_mode).w
+	beq.s	.normalOOZAPM16PD
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.normalOOZAPM16PD
+	jmp	(OOZ2P_LoadStaticAnimatedBlocks16PD).l
+.normalOOZAPM16PD:
 	; 16GB: Do not overwrite the animated placeholder block $2FF in CPZ 2P.
 	; Chunk entries now point to new static block $2BB instead.
 	tst.w	(Two_player_mode).w
@@ -96904,6 +97340,9 @@ PLCptr_HtzBoss_Coop16FF: offsetTableEntry.w PlrList_HtzBoss_Coop16FF ; 76
 PLCptr_CpzObj0B2P16GI: offsetTableEntry.w PlrList_CpzObj0B2P16GI ; 77
 PLCptr_CpzEnemies2P16GL: offsetTableEntry.w PlrList_CpzEnemies2P16GL ; 78
 PLCptr_CpzGrabberPostTitle16GN: offsetTableEntry.w PlrList_CpzGrabberPostTitle16GN ; 79
+PLCptr_Ooz2PNoOverflow16OU: offsetTableEntry.w PlrList_Ooz2PNoOverflow16OU ; 80
+PLCptr_Ooz1Interlace16OW: offsetTableEntry.w PlrList_Ooz1Interlace16OW ; 81
+PLCptr_Ooz2Interlace16OW: offsetTableEntry.w PlrList_Ooz2Interlace16OW ; 82
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -97166,6 +97605,69 @@ PlrList_Ooz2: plrlistheader
 	plreq ArtTile_ArtNem_Aquis, ArtNem_Aquis
 	plreq ArtTile_ArtNem_Octus, ArtNem_Octus
 PlrList_Ooz2_End
+;---------------------------------------------------------------------------------------
+; 16OU: Oil Ocean 2P secondary object PLC, without graphics that overwrite
+; Tails's 2P Plane A name table at $A000-$AFFF.
+; In stock 1P Aquis starts at VRAM $A000 and Octus at $A700; both of them
+; MUST NOT be loaded at those destinations while the split-screen is active.
+; Their sprites remain to be adapted later; this is an isolated display fix.
+;---------------------------------------------------------------------------------------
+; 16OW: Oil Ocean 2P only: 8x16-compatible object patterns.
+; All destinations are verified not to overlap the Tails Plane A $A000-$AFFF.
+; 16PA: Aquis/Octus + generic 2P objects moved to $1F0-$2BF, freed by
+; compacting OOZ 2P level art to 248 8x16 pairs. $B000-$BE3F is NOT
+; free: std titlecard explosion + animal PLC overwrite this area.
+; Primary queue: 9 entries (under 16-entry engine queue cap).
+; 16PA: Interlace OOZ object sprites are packed at tiles $2C0-$3F1.
+; No OOZ-specific 2P sprite PLC writes into P2 B map $400-$47F.
+; 1P animation DMA is disabled for OOZ 2P, which otherwise overwrites $2C0-$2E1.
+PlrList_Ooz1Interlace16OW: plrlistheader
+	plreq $2C0, ArtNem_OOZ_StripedBlockVert_2P16OW
+	plreq $2D0, ArtNem_OOZ_BurnerFlame_2P16OW
+	; 16PQ: elevator art is embedded in the 2P level art bank ($3A40-$3DFF).
+	plreq $2E4, ArtNem_OOZ_LauncherTail_2P16PO
+	plreq $2FA, ArtNem_OOZ_SlidingSpike_2P16OW
+	plreq $31A, ArtNem_OOZ_BurnerLid_2P16OW
+	; 16QD freed: plreq $320, ArtNem_OOZ_Oilfall_2P16OW (not referenced in either OOZ 2P layout)
+	plreq $32C, ArtNem_OOZ_Oilfall2_2P16OW
+	; 16QD freed: plreq $33A, ArtNem_OOZ_BallThing_2P16OW (not referenced in either OOZ 2P layout)
+	plreq $34E, ArtNem_OOZ_LauncherBall_2P16OW
+PlrList_Ooz1Interlace16OW_End
+; Secondary queue: 14 entries, safe sprite region $1F0-$2BF.
+; 16PA complete low-VRAM allocation: all bytes [$3E00,$5800) exclusive.
+; Aquis $1F0-$225 (54), Octus $226-$25F (58), Button $260-$26F (16),
+; Spikes $270-$277 (8), Horizontal Spikes $278-$27F (8),
+; DiagSpring $280-$29F (32), VertSpring $2A0-$2B3 (20), HorzSpring $2B4-$2BF (12).
+; No standard TitleCard animal/explosion ($B000+), Shield/Checkpoint ($9000+),
+; Plane B / Plane A, Super Star or HUD regions are written by these PLCs.
+PlrList_Ooz2Interlace16OW: plrlistheader
+	plreq $382, ArtNem_OOZ_OOZPlatform_2P16OW
+	plreq $39C, ArtNem_OOZ_PushSpring_2P16OW
+	plreq $3B8, ArtNem_OOZ_SwingPlatform_2P16OW
+	plreq $2C8, ArtNem_OOZ_StripedBlockHoriz_2P16OW
+	plreq $3D4, ArtNem_OOZ_Fan_2P16OW
+	plreq $260, ArtNem_Button
+	plreq $270, ArtNem_Spikes
+	plreq $278, ArtNem_HorizSpike
+	plreq $280, ArtNem_DignlSprng
+	plreq $2A0, ArtNem_VrtclSprng
+	plreq $2B4, ArtNem_HrzntlSprng
+	plreq $1F0, ArtNem_OOZ_Aquis_2P16OW
+	plreq $226, ArtNem_OOZ_Octus_2P16OW
+PlrList_Ooz2Interlace16OW_End
+
+PlrList_Ooz2PNoOverflow16OU: plrlistheader
+	plreq ArtTile_ArtNem_OOZPlatform, ArtNem_OOZPlatform
+	plreq ArtTile_ArtNem_PushSpring, ArtNem_PushSpring
+	plreq ArtTile_ArtNem_OOZSwingPlat, ArtNem_OOZSwingPlat
+	plreq ArtTile_ArtNem_StripedBlocksHoriz, ArtNem_StripedBlocksHoriz
+	plreq ArtTile_ArtNem_OOZFanHoriz, ArtNem_OOZFanHoriz
+	plreq ArtTile_ArtNem_Button, ArtNem_Button
+	plreq ArtTile_ArtNem_Spikes, ArtNem_Spikes
+	plreq ArtTile_ArtNem_DignlSprng, ArtNem_DignlSprng
+	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
+	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
+PlrList_Ooz2PNoOverflow16OU_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; MCZ Primary
@@ -98370,9 +98872,65 @@ ArtNem_WfzSwitch:		BINCLUDE	"art/nemesis/WFZ boss chamber switch.nem" ; Rivet th
 ArtNem_BreakPanels:		BINCLUDE	"art/nemesis/Breakaway panels from WFZ.nem"
 	even
 
+; 16OW second wave - dedicated interlace mappings
+	include "mappings/sprite/OOZ_OOZPlatform_obj1F_b_2P16OW.asm"
+	include "mappings/sprite/OOZ_PushSpring_obj45_2P16OW.asm"
+	include "mappings/sprite/OOZ_SwingPlatform_obj15_a_2P16OW.asm"
+	include "mappings/sprite/OOZ_BallThing_obj46_2P16OW.asm"
+	include "mappings/sprite/OOZ_Oilfall2_obj1C_c_2P16OW.asm"
+	include "mappings/sprite/OOZ_Oilfall2_obj1C_d_2P16OW.asm"
+; 16OW Oil Ocean two-player-only 8x16 sprite mappings
+	include "mappings/sprite/OOZ_Aquis_obj50_2P16OW.asm"
+	include "mappings/sprite/OOZ_Octus_obj4A_2P16OW.asm"
+	include "mappings/sprite/OOZ_BurnerLid_obj33_a_2P16OW.asm"
+	include "mappings/sprite/OOZ_BurnerFlame_obj33_b_2P16OW.asm"
+	include "mappings/sprite/OOZ_LauncherBall_obj48_2P16OW.asm"
+	include "mappings/sprite/OOZ_Fan_obj3F_a_2P16OW.asm"
+	include "mappings/sprite/OOZ_Fan_obj3F_b_2P16OW.asm"
+	include "mappings/sprite/OOZ_Elevator_obj19_2P16OW.asm"
+	include "mappings/sprite/OOZ_SlidingSpike_obj43_2P16OW.asm"
+	include "mappings/sprite/OOZ_StripedBlockVert_obj3D_2P16OW.asm"
+	include "mappings/sprite/OOZ_StripedBlockHoriz_obj3D_2P16OW.asm"
+
 ;---------------------------------------------------------------------------------------
 ; OOZ Assets
 ;---------------------------------------------------------------------------------------
+; 16OW - art 2P OOZ, sprites packed into 8x16 consecutive tile pairs
+; 16OW second wave - 8x16 Oil Ocean platforms, spring and falling oil
+ArtNem_OOZ_OOZPlatform_2P16OW: BINCLUDE "art/nemesis/OOZ OOZPlatform 2P16OW.nem"
+	even
+ArtNem_OOZ_PushSpring_2P16OW: BINCLUDE "art/nemesis/OOZ PushSpring 2P16OW.nem"
+	even
+ArtNem_OOZ_SwingPlatform_2P16OW: BINCLUDE "art/nemesis/OOZ SwingPlatform 2P16OW.nem"
+	even
+ArtNem_OOZ_BallThing_2P16OW: BINCLUDE "art/nemesis/OOZ BallThing 2P16OW.nem"
+	even
+ArtNem_OOZ_Oilfall_2P16OW: BINCLUDE "art/nemesis/OOZ Oilfall 2P16OW.nem"
+	even
+ArtNem_OOZ_Oilfall2_2P16OW: BINCLUDE "art/nemesis/OOZ Oilfall2 2P16OW.nem"
+	even
+ArtNem_OOZ_Aquis_2P16OW: BINCLUDE "art/nemesis/OOZ Aquis 2P16OW.nem"
+	even
+ArtNem_OOZ_Octus_2P16OW: BINCLUDE "art/nemesis/OOZ Octus 2P16OW.nem"
+	even
+ArtNem_OOZ_BurnerLid_2P16OW: BINCLUDE "art/nemesis/OOZ BurnerLid 2P16OW.nem"
+	even
+ArtNem_OOZ_BurnerFlame_2P16OW: BINCLUDE "art/nemesis/OOZ BurnerFlame 2P16OW.nem"
+	even
+ArtNem_OOZ_LauncherBall_2P16OW: BINCLUDE "art/nemesis/OOZ LauncherBall 2P16OW.nem"
+ArtNem_OOZ_LauncherTail_2P16PO: BINCLUDE "art/nemesis/OOZ LauncherBall Tail 2P16PO.nem"
+	even
+ArtNem_OOZ_Fan_2P16OW: BINCLUDE "art/nemesis/OOZ Fan 2P16OW.nem"
+	even
+ArtNem_OOZ_Elevator_2P16OW: BINCLUDE "art/nemesis/OOZ Elevator 2P16OW.nem"
+	even
+ArtNem_OOZ_SlidingSpike_2P16OW: BINCLUDE "art/nemesis/OOZ SlidingSpike 2P16OW.nem"
+	even
+ArtNem_OOZ_StripedBlockVert_2P16OW: BINCLUDE "art/nemesis/OOZ StripedBlockVert 2P16OW.nem"
+	even
+ArtNem_OOZ_StripedBlockHoriz_2P16OW: BINCLUDE "art/nemesis/OOZ StripedBlockHoriz 2P16OW.nem"
+	even
+
 ArtNem_SpikyThing:		BINCLUDE	"art/nemesis/Spiked ball from OOZ.nem"
 	even
 ArtNem_BurnerLid:		BINCLUDE	"art/nemesis/Burner Platform from OOZ.nem"
@@ -98838,6 +99396,227 @@ BM128_HPZ:	;BINCLUDE	"mappings/128x128/HPZ.kos"
 BM16_OOZ:	BINCLUDE	"mappings/16x16/OOZ.kos"
 ArtKos_OOZ:	BINCLUDE	"art/kosinski/OOZ.kos"
 BM128_OOZ:	BINCLUDE	"mappings/128x128/OOZ.kos"
+; 16OOZ: 2P 8x16 art derived from the existing OOZ 1P tiles; full level collision preserved.
+BM16_OOZ_2P: BINCLUDE "mappings/16x16/OOZ_2P_generated.kos"
+	even
+; 16PD: static copies of seven 8x16 animated patterns (448 B) and
+; 12 x 16x16 placeholder block maps (96 B) for Oil Ocean 2P only.
+; 16PD: 12 OOZ animated blocks are loaded by chunks $2F4-$2FF.
+; The 1P APM block references dynamic tile IDs $2B6-$2E1, which collide
+; with sprites loaded in the compressed Oil Ocean 2P layout. Instead:
+;   load 7 static 8x16 patterns into the unused tail $7E40-$7FFF;
+;   initialize 12 block mappings at $17A0-$17FF, with 2P tile IDs
+;   already halved (no call to broken LoadLevelBlocks_2P).
+; Only Oil Ocean 2P reaches this path. No other graphics destination changed.
+; ---------------------------------------------------------------------------
+; 16PW - Oil Ocean split-screen dynamic oil art only.
+; Four 1024-byte frames, with original playback order 0,1,2,3,2,1,
+; matching Animated_OOZ's $11 delay. One queued DMA per animation tick.
+; Oilfall (Obj1C), LauncherBall, elevators, 1P logic: untouched.
+; Uses previously unused OOZ 2P Anim_Counters bytes 6 and 7.
+; ---------------------------------------------------------------------------
+OOZ2P_AnimateOil16PW:
+	; 16QF: animate the other three original OOZ features in existing
+	; late-VRAM tail $7E40-$7FBF. Oil, oilfalls and objects untouched.
+	bsr.w	OOZ2P_AnimateMissing16QF
+	subq.b	#1,(Anim_Counters+6).w
+	bcc.s	.return16PW
+	move.b	#$11,(Anim_Counters+6).w
+	moveq	#0,d0
+	move.b	(Anim_Counters+7).w,d0
+	cmpi.b	#6,d0
+	bcs.s	.validFrame16PW
+	moveq	#0,d0
+.validFrame16PW:
+	move.b	.frameOrder16PW(pc,d0.w),d0
+	lsl.l	#8,d0
+	lsl.l	#2,d0		; 1024 bytes per animation frame
+	lea	(OOZ2P_OilAnimFrames16PW).l,a0
+	adda.l	d0,a0
+	; 16QD: six 8x16 pairs are at $6400-$657F (unused OOZ 2P
+	; Oilfall1 bank); the other ten at $6740-$69BF (unused beta
+	; Obj46 bank). Never touch Powerups/HUD at $D000.
+	move.l	a0,-(sp)
+	move.l	a0,d1
+	move.w	#$6400,d2
+	move.w	#(384/2),d3
+	jsr	(QueueDMATransfer).l
+	movea.l	(sp)+,a0
+	lea	384(a0),a0
+	move.l	a0,d1
+	move.w	#$6740,d2
+	move.w	#(640/2),d3
+	jsr	(QueueDMATransfer).l
+	addq.b	#1,(Anim_Counters+7).w
+	cmpi.b	#6,(Anim_Counters+7).w
+	bcs.s	.return16PW
+	clr.b	(Anim_Counters+7).w
+.return16PW:
+	rts
+.frameOrder16PW:
+	dc.b	0,1,2,3,2,1
+	even
+; ---------------------------------------------------------------------------
+; ---------------------------------------------------------------------------
+; 16QF - Animated OOZ pulse and both rotating square patterns for 2P.
+; Uses the 6 original 8x16 pattern-pair slots at $7E40-$7FBF.
+; $7FC0-$7FFF remains transparent. No sprite PLC destinations changed.
+; 2P-only; APM and normal animated artwork for 1P remain original.
+; Anim_Counters[0..3]: pulse timer/frame + synchronized squares timer/frame.
+; Anim_Counters[6..7]: existing 16QD floor oil timer/frame (unchanged).
+;
+; QueueDMATransfer: d1=ROM source, d2=VRAM dest, d3=word count.
+; Max traffic on common animation tick: 128+256+1024 bytes, in 4 DMAs.
+; ---------------------------------------------------------------------------
+OOZ2P_AnimateMissing16QF:
+	; Preserve the original pulsing sequence and per-frame durations.
+	subq.b	#1,(Anim_Counters).w
+	bcc.s	.squares16QF
+	moveq	#0,d0
+	move.b	(Anim_Counters+1).w,d0
+	andi.w	#3,d0
+	move.b	.pulseDurations16QF(pc,d0.w),(Anim_Counters).w
+	move.w	d0,-(sp)
+	addq.b	#1,d0
+	andi.b	#3,d0
+	move.b	d0,(Anim_Counters+1).w
+	move.w	(sp)+,d0
+	lsl.w	#7,d0	; 4 frames x 128 B
+	lea	(OOZ2P_MissingAnimFrames16QF).l,a0
+	adda.w	d0,a0
+	move.l	a0,d1
+	move.w	#$7E40,d2
+	move.w	#64,d3	; 2 pattern pairs = 128 bytes
+	jsr	(QueueDMATransfer).l
+.squares16QF:
+	; The 2 square animations have the same 6-tick script duration
+	; and frame index in the original OOZ animation script.
+	subq.b	#1,(Anim_Counters+2).w
+	bcc.s	.return16QF
+	move.b	#6,(Anim_Counters+2).w
+	moveq	#0,d0
+	move.b	(Anim_Counters+3).w,d0
+	andi.w	#3,d0
+	lsl.w	#8,d0	; 4 frames x 256 B
+	lea	(OOZ2P_MissingAnimFrames16QF+512).l,a0
+	adda.w	d0,a0
+	move.l	a0,d1
+	move.w	#$7EC0,d2
+	move.w	#128,d3	; 4 pattern pairs = 256 bytes
+	jsr	(QueueDMATransfer).l
+	addq.b	#1,(Anim_Counters+3).w
+	andi.b	#3,(Anim_Counters+3).w
+.return16QF:
+	rts
+.pulseDurations16QF:
+	dc.b	$B,5,9,3
+	even
+; ---------------------------------------------------------------------------
+OOZ2P_LoadStaticAnimatedBlocks16PD:
+	movem.l	d0/a0-a1,-(sp)
+	move.w	sr,-(sp)
+	move.w	#$2700,sr
+	move.w	#$8F02,(VDP_control_port).l
+	move.l	#vdpComm($7E40,VRAM,WRITE),(VDP_control_port).l
+	lea	(OOZ2P_StaticAnimPatterns16PD).l,a0
+	move.w	#(448/2)-1,d0
+.copyArt16PD:
+	move.w	(a0)+,(VDP_data_port).l
+	dbf	d0,.copyArt16PD
+	; 16QD: first oil frame only into two unoccupied 2P sprite banks.
+	; All OOZ 2P Oilfall2 graphics remain $6580-$673F.
+	move.l	#vdpComm($6400,VRAM,WRITE),(VDP_control_port).l
+	lea	(OOZ2P_OilAnimFrames16PW).l,a0
+	move.w	#(384/2)-1,d0
+.copyOilPartA16QD:
+	move.w	(a0)+,(VDP_data_port).l
+	dbf	d0,.copyOilPartA16QD
+	move.l	#vdpComm($6740,VRAM,WRITE),(VDP_control_port).l
+	move.w	#(640/2)-1,d0
+.copyOilPartB16QD:
+	move.w	(a0)+,(VDP_data_port).l
+	dbf	d0,.copyOilPartB16QD
+	lea	(OOZ2P_StaticAnimBlockMaps16PD).l,a0
+	lea	(Block_Table+$17A0).w,a1
+	moveq	#(96/4)-1,d0
+.copyBlocks16PD:
+	move.l	(a0)+,(a1)+
+	dbf	d0,.copyBlocks16PD
+	move.w	(sp)+,sr
+	movem.l	(sp)+,d0/a0-a1
+	rts
+
+OOZ2P_StaticAnimPatterns16PD: BINCLUDE "art/uncompressed/OOZ_2P_StaticAnimated_16PD.bin"
+	even
+OOZ2P_MissingAnimFrames16QF: BINCLUDE "art/uncompressed/OOZ_2P_MissingAnimFrames_16QF.bin"
+	even
+OOZ2P_OilAnimFrames16PW: BINCLUDE "art/uncompressed/OOZ_2P_OilAnimated_16PW.bin"
+	even
+OOZ2P_StaticAnimBlockMaps16PD: BINCLUDE "mappings/16x16/OOZ_2P_StaticAnimated_16PD.bin"
+	even
+; 16PC - OOZ 2P: regenerate both 64x32 Plane A name tables.
+; Exactly 32x32 16px blocks are drawn per player (whole table), so old
+; priority tile $82ED cannot remain, even in offscreen rows. This only
+; runs once after the titlecard disappears; 1P and other zones unchanged.
+OOZ2P_RestoreForegroundPNT16PC:
+	movem.l	d0-d7/a0-a6,-(sp)
+	move.w	sr,-(sp)
+	move.w	#$2700,sr	; avoid H-Int preemption of VDP writes
+	lea	(VDP_control_port).l,a5
+	lea	(VDP_data_port).l,a6
+	lea	(Level_Layout).w,a4
+	lea	(Camera_X_pos_P2).w,a3
+	move.w	#vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+	moveq	#0,d7
+.restoreP2:
+	move.w	d7,d4
+	lsl.w	#4,d4
+	moveq	#0,d5
+	movem.l	d4-d5,-(sp)
+	jsr	(CalculateVRAMAddressOfBlockForPlayer2).l
+	movem.l	(sp)+,d4-d5
+	moveq	#31,d6	; 32 blocks across
+	jsr	(DrawBlockRow_CustomWidth).l
+	addq.w	#1,d7
+	cmpi.w	#32,d7	; 32 rows, full 512px interlace plane
+	blo.s	.restoreP2
+	lea	(Camera_X_pos).w,a3
+	move.w	#vdpComm(VRAM_Plane_A_Name_Table,VRAM,WRITE)>>16,d2
+	moveq	#0,d7
+.restoreP1:
+	move.w	d7,d4
+	lsl.w	#4,d4
+	moveq	#0,d5
+	movem.l	d4-d5,-(sp)
+	jsr	(CalculateVRAMAddressOfBlockForPlayer1).l
+	movem.l	(sp)+,d4-d5
+	moveq	#31,d6
+	jsr	(DrawBlockRow_CustomWidth).l
+	addq.w	#1,d7
+	cmpi.w	#32,d7
+	blo.s	.restoreP1
+	move.w	(sp)+,sr
+	movem.l	(sp)+,d0-d7/a0-a6
+	rts
+; ---------------------------------------------------------------------------
+
+
+; 16PK: independent Oil Ocean 2P interlace art for Act 1 and Act 2.
+; The scene tile budget stays exactly 248 8x16 tile pairs ($0000-$3DFF).
+; Protected BG and static sun/oil animation tiles retain their old indices.
+ArtKos_OOZ_2P_Act1_16PK: BINCLUDE "art/kosinski/OOZ_2P_Act1_16PK.kos"
+ArtKos_OOZ_2P_Act2_16PK: BINCLUDE "art/kosinski/OOZ_2P_Act2_16PK.kos"
+BM16_OOZ_2P_Act1_16PK: BINCLUDE "mappings/16x16/OOZ_2P_Act1_16PK.kos"
+BM16_OOZ_2P_Act2_16PK: BINCLUDE "mappings/16x16/OOZ_2P_Act2_16PK.kos"
+	even ; 16PR: align OOZ 2P pointers (the old unindented even was parsed as a label)
+OOZ_2P_ArtPtrs_Act1_16PK:
+	dc.l (((PLCptr_Ooz1Interlace16OW-ArtLoadCues)/2)<<24)|ArtKos_OOZ_2P_Act1_16PK
+	dc.l (((PLCptr_Ooz2Interlace16OW-ArtLoadCues)/2)<<24)|BM16_OOZ_2P_Act1_16PK
+	dc.l (PalID_OOZ<<24)|BM128_OOZ
+OOZ_2P_ArtPtrs_Act2_16PK:
+	dc.l (((PLCptr_Ooz1Interlace16OW-ArtLoadCues)/2)<<24)|ArtKos_OOZ_2P_Act2_16PK
+	dc.l (((PLCptr_Ooz2Interlace16OW-ArtLoadCues)/2)<<24)|BM16_OOZ_2P_Act2_16PK
+	dc.l (PalID_OOZ<<24)|BM128_OOZ
 
 BM16_MCZ:	BINCLUDE	"mappings/16x16/MCZ.kos"
 ArtKos_MCZ:	BINCLUDE	"art/kosinski/MCZ.kos"
@@ -99285,6 +100064,11 @@ Objects_SCZ1_2P:	BINCLUDE	"level/objects/SCZ_1_2P.bin"
 Objects_CPZ1_2P_16FW:	BINCLUDE	"level/objects/CPZ_1_2P.bin"
 	ObjectLayoutBoundary
 Objects_CPZ2_2P_16FW:	BINCLUDE	"level/objects/CPZ_2_2P.bin"
+	ObjectLayoutBoundary
+; 16OOZ: OOZ dedicated 2P object lists for 1P safety.
+Objects_OOZ1_2P: BINCLUDE "level/objects/OOZ_1_2P.bin"
+	ObjectLayoutBoundary
+Objects_OOZ2_2P: BINCLUDE "level/objects/OOZ_2_2P.bin"
 	ObjectLayoutBoundary
 
 	; Another strange space for a layout
@@ -99926,7 +100710,7 @@ CoopTitleBossShortcuts16AI:
 	move.l	#$01010101,(Got_Emeralds_array).w
 	move.l	#$01010100,(Got_Emeralds_array+4).w
 .noDebugGems16ET:
-	; 16FW EXPERIMENTAL: B+START = CPZ Act 1 e C+START = CPZ Act 2.
+	; 16OOZ TEST: B+START = OOZ1, C+START = OOZ2 (CPZ shortcut temporarily reused).
 	; A+B, B+C e A+B+C continuam com suas prioridades anteriores.
 	btst	#button_A,(Ctrl_1_Held).w
 	bne.s	.normalAtalhos16FW
@@ -99934,14 +100718,16 @@ CoopTitleBossShortcuts16AI:
 	beq.s	.tryAct2_16FW
 	btst	#button_C,(Ctrl_1_Held).w
 	bne.s	.normalAtalhos16FW
-	move.w	#chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+	move.w	#oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Act_2P).w
 	clr.b	($FFFFFF61).w
 	rts
 .tryAct2_16FW:
 	btst	#button_C,(Ctrl_1_Held).w
 	beq.s	.normalAtalhos16FW
-	move.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	move.b	#5,($FFFFFF61).w	; 16KF: CPZ2 at stage start, 40/20 rings.
+	move.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	clr.b	($FFFFFF61).w
 	rts
 .normalAtalhos16FW:
 	; TESTE 16AM: A+B+START abre Sky Chase coop em tela unica.
@@ -100093,9 +100879,21 @@ CoopProgression16AH:
 	; 16GP: CPZ Act 1 -> CPZ Act 2, apos resultados e Special Stage.
 	cmpi.w	#chemical_plant_zone_act_1,d0
 	beq.w	.nextCPZ2_16GP
+	; 16OOZ: OOZ1 -> OOZ2, OOZ2 -> VS menu (never trigger the 1P boss sequence).
+	cmpi.w	#oil_ocean_zone_act_1,d0
+	beq.w	.oozNextAct2
+	cmpi.w	#oil_ocean_zone_act_2,d0
+	beq.w	.oozBackMenu
 	; Unknown zone: original 2P level select fallback (not part of coop sequence).
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
+	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
+	rts
+.oozNextAct2:
+	move.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	bra.w	.startNext16AH
+.oozBackMenu:
 	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
 	rts
 .nextHTZ1_16FU:
