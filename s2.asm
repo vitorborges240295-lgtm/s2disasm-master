@@ -462,7 +462,7 @@ GameMode_Demo:		bra.w	Level			; Demo mode
 GameMode_Level:		bra.w	Level			; Zone play mode
 GameMode_SpecialStage:	bra.w	SpecialStage		; Special stage play mode
 GameMode_ContinueScreen:bra.w	ContinueScreen		; Continue mode
-GameMode_2PResults:	bra.w	TwoPlayerResults	; 2P results mode
+GameMode_2PResults:	jmp	(TwoPlayerResults).l	; 2P results mode
 GameMode_2PLevelSelect:	bra.w	LevelSelectMenu2P	; 2P level select mode
 GameMode_EndingSequence:bra.w	JmpTo_EndingSequence	; End sequence mode
 GameMode_OptionsMenu:	bra.w	OptionsMenu		; Options mode
@@ -517,7 +517,8 @@ V_Int:
 	beq.s	-
 
 	move.l	#vdpComm($0000,VSRAM,WRITE),(VDP_control_port).l
-	move.l	(Vscroll_Factor).w,(VDP_data_port).l ; send screen y-axis pos. to VSRAM
+	jsr	(ARZ2P_CommitVScroll16VL).l
+	nop	; preserve original instruction footprint
 	btst	#6,(Graphics_Flags).w	; is Megadrive PAL?
 	beq.s	+			; if not, branch
 
@@ -615,10 +616,12 @@ Vint_Lag:
 ; ---------------------------------------------------------------------------
 
 Vint0_noWater:
-	; 16HD: on lag frames restore the correct first-scanline palette,
-	; never use Sonic's underwater status to tint an entire viewport.
+	; 16RR: ARZ and CPZ2 share geometry-based split-screen water palette.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzLagCheck16RR
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzLagDone16GV
+.arzLagCheck16RR:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzLagDone16GV
 	tst.b	(Water_flag).w
@@ -638,7 +641,8 @@ Vint0_noWater:
 
 	; Update V-Scroll.
 	move.l	#vdpComm($0000,VSRAM,WRITE),(VDP_control_port).l
-	move.l	(Vscroll_Factor).w,(VDP_data_port).l
+	jsr	(ARZ2P_LagVScroll16VL).l
+	nop
     endif
 
 	btst	#6,(Graphics_Flags).w	; is Megadrive PAL?
@@ -653,7 +657,7 @@ Vint0_noWater:
 	move.w	#$8200|(VRAM_Plane_A_Name_Table/$400),(VDP_control_port).l	; Set scroll A PNT base to $C000
     if ~~fixBugs
 	; Does not need to be done on lag frames.
-	move.l	(Vscroll_Factor_P2).w,(Vscroll_Factor_P2_HInt).w
+	jsr	(ARZ2P_LagP2VScroll16VL).l
     endif
 
 	stopZ80
@@ -786,10 +790,12 @@ Vint_Level:
 
 ; loc_6F8:
 .setNormalOrUnderwaterPalette:
-	; 16HD: start of upper viewport is normal until the WATERLINE,
-	; unless the camera itself starts beneath water level $0710.
+	; 16RR: CPZ2 and ARZ share waterline palette selection per camera.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzVintPalette16RR
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzVintPalLegacy16GV
+.arzVintPalette16RR:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzVintPalLegacy16GV
 	tst.b	(Level_started_flag).w
@@ -813,7 +819,16 @@ Vint_Level:
 .afterPaletteSetup:
 	move.w	(Hint_counter_reserve).w,(a5)
 	move.w	#$8200|(VRAM_Plane_A_Name_Table/$400),(VDP_control_port).l	; Set scroll A PNT base to $C000
-
+	; 16TF: transfer the next ARZ 2P BG name tables BEFORE the HScroll,
+	; sprite and DMA queue work to reduce timing conflicts with CPZ16HD HInt.
+	tst.w	(Two_player_mode).w
+	beq.s	.arzVBlankDone16TF
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arzVBlankDone16TF
+	btst	#GameModeFlag_TitleCard,(Game_Mode).w
+	bne.s	.arzVBlankDone16TF
+	jsr	(ARZ2P_StreamBanks_16SU).l
+.arzVBlankDone16TF:
 	dma68kToVDP Horiz_Scroll_Buf,VRAM_Horiz_Scroll_Table,VRAM_Horiz_Scroll_Table_Size,VRAM
 
     if fixBugs
@@ -851,6 +866,19 @@ Vint_Level:
 	movem.l	(Scroll_flags).w,d0-d3
 	movem.l	d0-d3,(Scroll_flags_copy).w
 	move.l	(Vscroll_Factor_P2).w,(Vscroll_Factor_P2_HInt).w
+	; 16TF: CPZ16KK stale-deferred-work avoidance extended to ARZ1.
+	; The dummy HInt at scanline 54 is NOT a reason to run heavy
+	; Do_Updates inside the final P2 water-palette HInt near VBlank.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.normalUpdateTiming16TF
+	tst.w	(Two_player_mode).w
+	beq.s	.normalUpdateTiming16TF
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	beq.s	.normalUpdateTiming16TF
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.normalUpdateTiming16TF
+	bra.w	Do_Updates
+.normalUpdateTiming16TF:
 	cmpi.b	#$5C,(Hint_counter_reserve+1).w
 	bhs.s	Do_Updates
 	move.b	#1,(Do_Updates_in_H_int).w
@@ -1244,10 +1272,13 @@ H_Int:
 	beq.w	H_Int_Done
 	tst.w	(Two_player_mode).w
 	beq.w	PalToCRAM
-	; Waterline IRQs ONLY during active Chemical Plant Act 2 cooperative play.
-	; The 108-line camera separator is still executed by the stock code below.
+	; 16RR: waterline IRQs for CPZ2 and Aquatic Ruin 2P only.
+	; The 108-line camera separator is still stock.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzHint2P16RR
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.CPZ16HD_Stock
+.arzHint2P16RR:
 	tst.b	(Level_started_flag).w
 	beq.s	.CPZ16HD_Stock
 	tst.b	(Water_flag).w
@@ -1296,11 +1327,12 @@ CPZ16HD_StockBody:
     else
 	dma68kToVDP Sprite_Table_P2,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
     endif
-	; 16HD: palette crossing at the original 108-scanline separator.
-	; Only inspect camera geometry flags (not Sonic/Tails character status).
-	; This code never changes PNT A, SAT, VSRAM or H-Int counter.
+	; 16RR: palette crossing at split for CPZ2 and ARZ2P.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzSplitPalette16RR
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.w	.cpzSplitDone16GV
+.arzSplitPalette16RR:
 	tst.b	(Water_flag).w
 	beq.w	.cpzSplitDone16GV
 	tst.b	(Level_started_flag).w
@@ -5048,8 +5080,17 @@ Level_NoMusicFade:
 	tst.b	(Current_Act).w
 	beq.s	.oozBootOriginal
 	lea	(OOZ_2P_ArtPtrs_Act2_16PK).l,a2
-.oozBootOriginal:					; get relevant header for current level
-	moveq	#0,d0						; clear d0
+.oozBootOriginal:                 ; 16RR: dedicate art source for ARZ 2P, preserve 1P
+    cmpi.b  #aquatic_ruin_zone,(Current_Zone).w
+    bne.s   .arzBootOriginal16RR
+    tst.w   (Two_player_mode).w
+    beq.s   .arzBootOriginal16RR
+    lea     (ARZ_2P_ArtPtrs_Act1_16RR).l,a2
+    tst.b   (Current_Act).w
+    beq.s   .arzBootOriginal16RR
+    lea     (ARZ_2P_ArtPtrs_Act2_16RR).l,a2
+.arzBootOriginal16RR:            ; get relevant header for current level
+    moveq   #0,d0						; clear d0
 	move.b	(a2),d0						; get first PLC entry
 	beq.s	Level_NoPLC					; if it's null, branch (never the case)
 	; Passo 7 do forum: a Hill Top no 2P usa o novo PLC primario.
@@ -5107,9 +5148,13 @@ Level_ClrRam:
 Level_InitWater:
 	move.b	#1,(Water_flag).w				; enable water
 	clr.b	(CPZ2P_MusicFlag16GV).w
-	; 16GS: only CPZ Act 2 in 2P retains two-player mode.
+	; 16RR: ARZ water uses the same split-screen H-INT engine as CPZ2.
+	; Only the original 1P path may clear Two_player_mode.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzWaterCheck2P16RR
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzWaterLegacy16GS
+.arzWaterCheck2P16RR:
 	tst.w	(Two_player_mode).w
 	bne.s	.cpzWaterSplit16GS
 .cpzWaterLegacy16GS:
@@ -5244,6 +5289,36 @@ Level_PlayBgm:
 	ori.b	#$40,d0
 	move.w	d0,(VDP_control_port).l
 .cpzPreloadDone16GF:
+	; 16SS: ARZ 2P PLC writes at VRAM $8000 (Plane B nametable) and
+	; $A000 (Plane A 2P nametable). They must finish BEFORE the act
+	; title card appears. During a visible card, late Nemesis writes
+	; corrupt both viewports and can corrupt sprites/foreground tiles.
+	; Reuse the already-established CPZ 2P hidden-screen preloader.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.w	.arzPreloadDone16SS
+	tst.w	(Two_player_mode).w
+	beq.w	.arzPreloadDone16SS
+	move.w	#$8004,(VDP_control_port).l	; H-int off during preload
+	move.w	(VDP_Reg1_val).w,d0
+	andi.b	#$BF,d0		; disable VDP display
+	move.w	d0,(VDP_control_port).l
+	move	#$2700,sr
+	jsr	(CPZ2P_FastPreloadQueue16GH).l	; primary + standard + 2P life
+	moveq	#((PLCptr_Arz2_2P16TO-ArtLoadCues)/2),d0	; 16TO safe ARZ1 2P secondary PLC
+	bsr.w	LoadPLC
+	jsr	(CPZ2P_FastPreloadQueue16GH).l
+	; Original titlecard map/art were uploaded before PLC: restore
+	; them after all VRAM alias writes, just like CPZ 2P.
+	bsr.w	ClearScreen
+	jsr	(LoadTitleCard).l
+	move	#$2300,sr
+	move.b	#VintID_TitleCard,(Vint_routine).w
+	bsr.w	WaitForVint
+	move.w	#$8014,(VDP_control_port).l	; restore H-int
+	move.w	(VDP_Reg1_val).w,d0
+	ori.b	#$40,d0		; display ON
+	move.w	d0,(VDP_control_port).l
+.arzPreloadDone16SS:
 	move.b	#ObjID_TitleCard,(TitleCard+id).w 		; load title card object
 ; ---------------------------------------------------------------------------
 ; loc_40DA:
@@ -5692,6 +5767,29 @@ UpdateWaterSurface:
 ; ---------------------------------------------------------------------------
 ; sub_450E: ; LZWaterEffects:
 WaterEffects:
+	; 16RR: ARZ uses independent cameras but one shared world water level.
+	; Precompute separate waterlines for each camera; preserve stock 2P split.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.notARZ2P16RR
+	tst.w	(Two_player_mode).w
+	beq.s	.notARZ2P16RR
+	tst.b	(Water_flag).w
+	beq.s	.notARZ2P16RR
+	tst.b	(Deform_lock).w
+	bne.s	.arzCurrentWater16RR
+	cmpi.b	#6,(MainCharacter+routine).w
+	blo.s	.dynamicARZ16TN
+	; Sonic may be dead while Tails is still playing below the water.
+	cmpi.b	#6,(Sidekick+routine).w
+	bhs.s	.arzCurrentWater16RR
+.dynamicARZ16TN:
+	bsr.w	DynamicWater
+.arzCurrentWater16RR:
+	move.w	(Water_Level_2).w,(Water_Level_1).w
+	clr.b	(Water_fullscreen_flag).w
+	jsr	(CPZ16HD_Precalculate).l
+	bra.w	NonWaterEffects
+.notARZ2P16RR:
 	; 16GS: CPZ Act 2 2P fixed water. Do not reprogram H-int or
 	; run the 1P dynamic rise; retain the stock split at scanline 108.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
@@ -6956,13 +7054,24 @@ LoadZoneTiles:
 	bra.s	.cpzArt1P16FX
 .checkOOZArt2P:
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w
-	bne.s	.cpzArt1P16FX
+	bne.s	.checkARZArt2P16RV
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzArt1P16FX
 	lea	(OOZ_2P_ArtPtrs_Act1_16PK).l,a2
 	tst.b	(Current_Act).w
 	beq.s	.cpzArt1P16FX
 	lea	(OOZ_2P_ArtPtrs_Act2_16PK).l,a2
+	bra.s	.cpzArt1P16FX
+.checkARZArt2P16RV:
+	; 16RV: Load the 2P interlace graphics instead of the original 1P tiles.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.cpzArt1P16FX
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzArt1P16FX
+	lea	(ARZ_2P_ArtPtrs_Act1_16RR).l,a2
+	tst.b	(Current_Act).w
+	beq.s	.cpzArt1P16FX
+	lea	(ARZ_2P_ArtPtrs_Act2_16RR).l,a2
 .cpzArt1P16FX:
 	move.l	(a2)+,d0
 	andi.l	#$FFFFFF,d0	; 8x8 tile pointer
@@ -7006,8 +7115,27 @@ LoadZoneTiles:
 	bsr.w	RunPLC_RAM
 	move.w	(sp)+,d7
 	move.w	#$800,d3
-	dbf	d7,-
-
+	dbf d7,-
+	; 16UD: ARZ 2P ACT 1 + ACT 2 ONLY.
+	; Reupload ONLY the 52 new 8x16 sprite tiles (16UC) from a
+	; dedicated ROM source after the main-art DMA has completed.
+	; This guarantees the 16UC pillar/platform tiles at $7180-$7E7F
+	; are present before the title card/gameplay. Earlier tiles,
+	; water, BG, P1/P2 Plane A, and the boss are not touched.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arzUD_End
+	tst.w	(Two_player_mode).w
+	beq.s	.arzUD_End
+	movem.l	d0-d3,-(sp)
+	move.l	#ARZ2P_ExtraTiles_16UD,d1
+	move.w	#$7180,d2
+	move.w	#($D40/2),d3
+	jsr	(ARZ2P_Obj1F_QueueBoth16UK).l
+	move.b	#VintID_TitleCard,(Vint_routine).w
+	bsr.w	WaitForVint
+	bsr.w	RunPLC_RAM
+	movem.l	(sp)+,d0-d3
+.arzUD_End:
 	rts
 ; End of function LoadZoneTiles
 
@@ -18947,6 +19075,12 @@ SwScrl_DEZ_RowHeights:
 ; ===========================================================================
 ; loc_D4AE:
 SwScrl_ARZ:
+	; 16RW: Aquatic Ruin Act 1 needs 2P-specific parallax and scroll
+	; buffer halves. Keep the original 1P path completely untouched.
+	tst.w	(Two_player_mode).w
+	beq.s	.arzScroll1P16RW
+	bra.w	SwScrl_ARZ_2P_16RW
+.arzScroll1P16RW:
 	; Update scroll flags, to dynamically load more of the background as
 	; the player moves around.
 	move.w	(Camera_X_pos_diff).w,d4
@@ -19096,6 +19230,381 @@ SwScrl_ARZ:
 
 	rts
 ; ===========================================================================
+; ==========================================================================
+; 16RW - Aquatic Ruin Act 1 interlace split-screen parallax.
+; The original 1P handler writes a full 224-line HScroll list and updates
+; Plane B map-streaming from only Sonic's camera. In 2P a 4-byte HScroll
+; entry covers TWO physical scanlines, and Plane B is shared by both views.
+; This routine builds 112 P1 + 116 P2 entries independently and avoids 1P
+; BG map-streamer flags (the same design used by CPZ2P in this project).
+SwScrl_ARZ_2P_16RW:
+	; P1 BG X uses ARZ's original 281/256 horizontal ratio.
+	moveq	#0,d0
+	move.w	(Camera_X_pos).w,d0
+	mulu.w	#281,d0
+	lsr.l	#8,d0
+	move.w	d0,(Camera_BG_X_pos).w
+	; 16SM: restore continuous 1:1 vertical world positioning.
+	; A background row streamer updates the Plane B ring as we cross
+	; 16px boundaries; no short 112px repeated plant texture.
+	move.w	(Camera_Y_pos).w,d0
+	subi.w	#$180,d0
+	; ARZ shared 2P BG: avoid negative world Y wrapping into deep map rows.
+	bpl.s	.bgTopP1_16UA
+	moveq	#0,d0
+.bgTopP1_16UA:
+	move.w	d0,(Camera_BG_Y_pos).w
+	; 16SU: P1 uses only the first 256px of Plane B.
+	; Absolute world Y remains in Camera_BG_Y_pos for row streaming
+	; and the horizontal mountain bands.
+	andi.w	#$1F,d0
+	move.w	d0,(Vscroll_Factor_BG).w
+	andi.l	#$FFFEFFFE,(Vscroll_Factor).w
+	; Create 16 horizontal parallax rates, then draw Sonic's 112 rows.
+	move.w	(Camera_X_pos).w,d0
+	move.w	(Camera_BG_X_pos).w,d1
+	move.w	(Camera_BG_Y_pos).w,d5
+	bsr.w	ARZ2P_BuildRates_16RW
+	lea	(TempArray_LayerDef).w,a2
+	lea	(ARZ2P_RowHeights_16RW).l,a3
+	lea	(Horiz_Scroll_Buf).w,a1
+	move.w	(Camera_BG_Y_pos).w,d1
+	andi.w	#$1FF,d1
+	lsr.w	#1,d1
+	move.w	(Camera_X_pos).w,d0
+	neg.w	d0
+	swap	d0
+	move.w	#112-1,d2
+	bsr.w	ARZ2P_FillRows_16RW
+
+	; P2 BG X and Y are calculated only from Tails' own camera.
+	moveq	#0,d0
+	move.w	(Camera_X_pos_P2).w,d0
+	mulu.w	#281,d0
+	lsr.l	#8,d0
+	move.w	d0,(Camera_BG_X_pos_P2).w
+	; 16SM: Tails keeps an independent absolute BG Y coordinate.
+	move.w	(Camera_Y_pos_P2).w,d0
+	subi.w	#$180,d0
+	; Same top clamp for Tails' independent camera and BG bank.
+	bpl.s	.bgTopP2_16UA
+	moveq	#0,d0
+.bgTopP2_16UA:
+	move.w	d0,(Camera_BG_Y_pos_P2).w
+	; 16TF: P2 begins at scanline 108 = 216 interlace pixels.
+	; P2's VRAM region begins at Y=256, so the delta is $28.
+	; Its 16px sectors guarantee <=15px phase plus 232px viewport,
+	; keeping the entire P2 image inside VRAM $E800-$EFFF.
+	andi.w	#$F,d0
+	addi.w	#$28,d0
+	move.w	d0,(Vscroll_Factor_P2_BG).w
+	move.w	(Camera_Y_pos_P2).w,(Vscroll_Factor_P2_FG).w
+	subi.w	#screen_height,(Vscroll_Factor_P2_FG).w
+	andi.l	#$FFFEFFFE,(Vscroll_Factor_P2).w
+	move.w	(Camera_X_pos_P2).w,d0
+	move.w	(Camera_BG_X_pos_P2).w,d1
+	move.w	(Camera_BG_Y_pos_P2).w,d5
+	bsr.w	ARZ2P_BuildRates_16RW
+	lea	(TempArray_LayerDef).w,a2
+	lea	(ARZ2P_RowHeights_16RW).l,a3
+	; 16TF: P2 HScroll starts at the actual split line 108.
+	; Keep 4 table entries before the nominal 112-row boundary but
+	; do not subtract 8px from the world BG band position.
+	lea	(Horiz_Scroll_Buf+(112-4)*4).w,a1
+	move.w	(Camera_BG_Y_pos_P2).w,d1
+	andi.w	#$1FF,d1
+	lsr.w	#1,d1
+	andi.w	#$FF,d1
+	move.w	(Camera_X_pos_P2).w,d0
+	neg.w	d0
+	swap	d0
+	move.w	#112+4-1,d2
+	bsr.w	ARZ2P_FillRows_16RW
+	rts
+
+; ===========================================================================
+; 16TF: Aquatic Ruin Act 1, independent name-table background banks.
+; Sonic retains proven 16SX 32px sectors. Tails uses 16px sectors to
+; prevent its 232px viewport ever sampling Sonic's neighbouring bank.
+; Both transfer ROM-to-VRAM only in VBlank, with Tails first.
+; CPZ's approved HInt, palette and physics systems remain intact.
+ARZ2P_StreamBanks_16SU:
+    movem.l d0-d7/a0-a6,-(sp)
+    ; Tails first - 16px step sectors, P2 lower 256px bank.
+    move.w  (Camera_BG_Y_pos_P2).w,d0
+    asr.w   #4,d0
+    cmp.w   ($FFFFE7F2).w,d0
+    beq.s   .p1_16TF
+    move.w  d0,($FFFFE7F2).w
+    move.w  #$800,d7
+    bsr.w   ARZ2P_DMA_Bank_16TF
+.p1_16TF:
+    ; Sonic - unchanged 16SX 32px step sectors, upper 256px bank.
+    move.w  (Camera_BG_Y_pos).w,d0
+    asr.w   #5,d0
+    cmp.w   ($FFFFE7F0).w,d0
+    beq.s   .done_16TF
+    move.w  d0,($FFFFE7F0).w
+    moveq   #0,d7
+    bsr.w   ARZ2P_DMA_Bank_16TF
+.done_16TF:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
+
+; d0 = BG sector signed, d7 = VRAM player-bank offset 0 or $800.
+; Each source name table is exactly 16 x 32 x 4 = 2048 bytes.
+ARZ2P_DMA_Bank_16TF:
+    move.w  d0,d4
+    tst.w   d7
+    beq.s   .sonicSource_16TF
+    addi.w  #32,d0
+    tst.b   (Current_Act).w
+    beq.s   .p2LimitAct1_16UA
+    cmpi.w  #159,d0      ; 128 + 32 sectors: lower BG in Act 2
+    bra.s   .p2LimitDone_16UA
+.p2LimitAct1_16UA:
+    cmpi.w  #127,d0      ; original Act 1 bound
+.p2LimitDone_16UA:
+    bhi.w   .fullFallback_16TF
+    mulu.w  #$800,d0
+    lea     (ARZ2P_ROM_Banks_Tails_16TF).l,a0
+    tst.b   (Current_Act).w
+    beq.s   .sourceDone_16TF
+    lea     (ARZ2P_ROM_Banks_Tails_Act2_16UA).l,a0
+    bra.s   .sourceDone_16TF
+.sonicSource_16TF:
+    addi.w  #16,d0
+    tst.b   (Current_Act).w
+    beq.s   .p1LimitAct1_16UA
+    cmpi.w  #79,d0       ; 64 + 16 sectors: upper BG in Act 2
+    bra.s   .p1LimitDone_16UA
+.p1LimitAct1_16UA:
+    cmpi.w  #63,d0       ; original Act 1 bound
+.p1LimitDone_16UA:
+    bhi.w   .fullFallback_16TF
+    mulu.w  #$800,d0
+    lea     (ARZ2P_ROM_Banks_16SX).l,a0
+    tst.b   (Current_Act).w
+    beq.s   .sourceDone_16TF
+    lea     (ARZ2P_ROM_Banks_Act2_16UA).l,a0
+.sourceDone_16TF:
+    adda.l  d0,a0
+    ; 16UL: MD VDP ROM-to-VRAM DMA wraps at each 128 KiB ROM boundary.
+    ; Keep the original single DMA for every sector that does not cross.
+    move.l  a0,d1
+    andi.l  #$1FFFF,d1
+    cmpi.l  #$1F800,d1
+    bls.s   .safeSingleDMA16UL
+    ; Crossing the boundary: copy the first bytes to $E000/$E800,
+    ; and the remainder from the next ROM page to adjacent Plane B words.
+    move.l  #$20000,d6
+    sub.l   d1,d6              ; first portion, 2..2046 bytes, always even
+    move.w  d7,d5
+    addi.w  #VRAM_Plane_B_Name_Table,d5
+    bsr.w   ARZ2P_DMA_Chunk16UL
+    adda.w  d6,a0              ; next 128 KiB ROM page
+    add.w   d6,d5              ; corresponding next VRAM word
+    neg.w   d6
+    addi.w  #$800,d6           ; remaining byte count
+    bsr.w   ARZ2P_DMA_Chunk16UL
+    rts
+.safeSingleDMA16UL:
+    move.l  a0,d1
+    lsr.l   #1,d1
+    lea     (VDP_control_port).l,a5
+    move.w  #$9300,(a5)      ; 1024 words, low length register
+    move.w  #$9404,(a5)      ; 1024 words, high length register
+    move.w  d1,d2
+    andi.w  #$FF,d2
+    ori.w   #$9500,d2
+    move.w  d2,(a5)
+    lsr.l   #8,d1
+    move.w  d1,d2
+    andi.w  #$FF,d2
+    ori.w   #$9600,d2
+    move.w  d2,(a5)
+    lsr.l   #8,d1
+    move.w  d1,d2
+    andi.w  #$7F,d2
+    ori.w   #$9700,d2
+    move.w  d2,(a5)
+    move.l  #vdpComm(VRAM_Plane_B_Name_Table,VRAM,DMA),d2
+    tst.w   d7
+    beq.s   .issueDMA_16TF
+    move.l  #vdpComm(VRAM_Plane_B_Name_Table+$800,VRAM,DMA),d2
+.issueDMA_16TF:
+    swap    d2
+    move.w  d2,(a5)
+    swap    d2
+    move.w  d2,(a5)
+.waitDMA_16TF:
+    move.w  (a5),d2
+    btst    #1,d2
+    bne.s   .waitDMA_16TF
+    rts
+
+; Unexpected world Y: use original 16SX full-row source, with P2's
+; 16px sector size. This is not reached inside ARZ1's normal bounds.
+.fullFallback_16TF:
+    tst.w   d7
+    beq.s   .fallbackSonic_16TF
+    lsl.w   #4,d4
+    bra.s   .fallbackReady_16TF
+.fallbackSonic_16TF:
+    lsl.w   #5,d4
+.fallbackReady_16TF:
+    lsr.w   #3,d7
+    lea     (VDP_control_port).l,a5
+    lea     (VDP_data_port).l,a6
+    lea     (Level_Layout+$80).w,a4
+    move.w  #vdpComm(VRAM_Plane_B_Name_Table,VRAM,WRITE)>>16,d2
+    moveq   #16-1,d6
+.nextFallbackRow_16TF:
+    movem.l d4-d7,-(sp)
+    move.w  d4,-(sp)
+    move.w  d7,d4
+    moveq   #0,d5
+    jsr     (CalculateVRAMAddressOfBlockForPlayer1.AbsoluteXAbsoluteY_DoubleResolution).l
+    move.w  (sp)+,d4
+    tst.w   d4
+    bpl.s   .positiveFallback_16TF
+    andi.w  #$1FF,d4
+.positiveFallback_16TF:
+    moveq   #0,d5
+    moveq   #32-1,d6
+    jsr     (DrawBlockRow.AbsoluteXAbsoluteYCustomWidth).l
+    movem.l (sp)+,d4-d7
+    addi.w  #16,d4
+    addi.w  #16,d7
+    dbf     d6,.nextFallbackRow_16TF
+    rts
+; 16UL: one DMA chunk, guaranteed not to cross a 128 KiB ROM page.
+; a0=even ROM source, d5=VRAM byte address, d6=byte length (even).
+; The caller preserves all registers through ARZ2P_StreamBanks_16SU.
+ARZ2P_DMA_Chunk16UL:
+    move.l  a0,d1
+    lsr.l   #1,d1
+    lea     (VDP_control_port).l,a5
+    move.w  d6,d2
+    lsr.w   #1,d2             ; VDP DMA length is in words
+    move.w  d2,d3
+    andi.w  #$FF,d2
+    ori.w   #$9300,d2
+    move.w  d2,(a5)
+    lsr.w   #8,d3
+    ori.w   #$9400,d3
+    move.w  d3,(a5)
+    move.w  d1,d2
+    andi.w  #$FF,d2
+    ori.w   #$9500,d2
+    move.w  d2,(a5)
+    lsr.l   #8,d1
+    move.w  d1,d2
+    andi.w  #$FF,d2
+    ori.w   #$9600,d2
+    move.w  d2,(a5)
+    lsr.l   #8,d1
+    move.w  d1,d2
+    andi.w  #$7F,d2
+    ori.w   #$9700,d2
+    move.w  d2,(a5)
+    ; Convert VRAM byte address to a dynamic VDP DMA destination command.
+    ; Equivalent to QueueDMATransfer's vdpComm($0000,VRAM,DMA) encoding.
+    moveq   #0,d2
+    move.w  d5,d2
+    lsl.l   #2,d2
+    lsr.w   #2,d2
+    swap    d2
+    ori.l   #vdpComm($0000,VRAM,DMA),d2
+    move.l  d2,(a5)
+.waitDMA16UL:
+    move.w  (a5),d2
+    btst    #1,d2
+    bne.s   .waitDMA16UL
+    rts
+
+; ===========================================================================
+; ===========================================================================
+; Inputs: d0=foreground Camera X, d1=ARZ 281/256 BG X.
+; Builds the same *kind* of 16-speed layered background as original 1P.
+; Avoids per-scanline division; only one DIVU per player per frame.
+ARZ2P_BuildRates_16RW:
+	; 16SI: the lower BG vegetation is wrapped into plane rows 0-1.
+	; Those bands now scroll at 1:1 with the player, as does the leafy
+	; row 2. The visible mountain band at row 3 retains 1/10 parallax;
+	; the green bands 4-15 are unchanged from 16SH (foreground 1:1).
+	; ARZ1/2P only, independent for P1 and P2; 1P untouched.
+	lea	(TempArray_LayerDef).w,a2
+	move.w	d0,(a2)+	; row 0: wrapped lower vegetation, foreground 1:1
+	move.w	d0,(a2)+	; row 1: wrapped leafy vegetation, foreground 1:1
+	move.w	d0,(a2)+	; row 2: leafy foliage, foreground 1:1
+	moveq	#0,d3
+	move.w	d0,d3
+	divu.w	#10,d3
+	; Physical row 3 is mountain at the surface. Below water,
+	; the streamer repurposes it for original lower foliage.
+	; 16ST: BG Y can be negative above the surface, so test signed.
+	cmpi.w	#$200,d5
+	blt.s	.mountainRow3_16SM
+	move.w	d0,(a2)+	; underwater foliage: no parallax
+	bra.s	.row3Done_16SM
+.mountainRow3_16SM:
+	move.w	d3,(a2)+	; mountain: 1/10 parallax
+.row3Done_16SM:
+	move.w	d0,(a2)+	; row 4: green foliage, foreground 1:1
+	move.w	d3,d4
+	add.w	d3,d4
+	add.w	d3,d4	; rates not used for vegetation
+    rept 2
+	add.w	d3,d4
+	move.w	d0,(a2)+	; rows 5..6: second green strip, foreground 1:1
+    endm
+    rept 4
+	add.w	d3,d4
+	move.w	d0,(a2)+	; rows 7..10: lower green foliage, foreground 1:1
+    endm
+	move.w	d0,(a2)+	; row 11: fixed to FG
+	move.w	d0,(a2)+	; row 12: fixed to FG
+	move.w	d0,(a2)+	; row 13: fixed to FG
+	move.w	d0,(a2)+	; row 14: fixed to FG
+	move.w	d0,(a2)+	; row 15: fixed to FG
+	rts
+
+; Inputs: a1=HScroll dest, a2=16 row speeds, a3=row heights
+; d0.hi=negative FG X, d1=BG Y in interlace pairs, d2=entry_count-1.
+; Saves d0.hi; replaces only the background X half of each longword.
+ARZ2P_FillRows_16RW:
+.moveToRow16RW:
+	moveq	#0,d5
+	move.b	(a3)+,d5
+	sub.w	d5,d1
+	bcs.s	.foundRow16RW
+	addq.w	#2,a2
+	bra.s	.moveToRow16RW
+.foundRow16RW:
+	neg.w	d1	; number of entries remaining in current row
+	move.w	(a2)+,d0
+	neg.w	d0
+.nextEntry16RW:
+	move.l	d0,(a1)+
+	subq.w	#1,d1
+	bne.s	.stillInRow16RW
+	moveq	#0,d1
+	move.b	(a3)+,d1
+	move.w	(a2)+,d0
+	neg.w	d0
+.stillInRow16RW:
+	dbf	d2,.nextEntry16RW
+	rts
+
+; 2P row heights = the original ARZ 1P band boundaries / 2,
+; preserving cumulative boundaries (including odd-height sections).
+ARZ2P_RowHeights_16RW:
+	; 16SB: grass edited in chunks $DD-$E0 occupies BG Y=$1B0-$1BF
+	; (8 interlace pairs). Next mountain row starts precisely at $1C0.
+	dc.b 88,56,24,48,8,9,7,3,6,15,24,96,120,120,120,120
+	even
+; ==========================================================================
 ; byte_D5CE:
 SwScrl_ARZ_RowHeights:
 	dc.b 176
@@ -19870,6 +20379,10 @@ LoadTilesAsYouMove:
 	lea	(Camera_BG3_copy).w,a3
 	bsr.w	Draw_BG3	; used in CPZ deformation routine
 
+	; 16SW: do not stream ARZ1 BG here. LoadTilesAsYouMove may
+	; execute in the H-Int (after the water palette split), while
+	; Plane B is being read by the VDP for an active 2P viewport.
+	; The guarded BG streamer now runs only from Vint_Level.
 	tst.w	(Two_player_mode).w
 	beq.s	+
 	lea	(Scroll_flags_copy_P2).w,a2
@@ -21300,6 +21813,13 @@ DrawInitialBG:
 	; interlace). Only drawing the 1P window leaves the lower area empty.
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
 	beq.w	DrawInitialBG_LoadWholeBackground_512x512
+	; 16SM: seed 2P BG row streaming on new ARZ Act 1 entry.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arzInitialBGDone16SG
+	move.w	#$FFFF,($FFFFE7F0).w
+	jsr	(ARZ2P_ResetVScroll16VL).l
+	bra.w	DrawInitialBG_LoadWholeBackground_512x512
+.arzInitialBGDone16SG:
 +
 	moveq	#-block_height,d4
 +
@@ -21363,6 +21883,14 @@ DrawInitialBG_LoadWholeBackground_512x512:
 	addi.w	#block_height,d4
 	dbf	d6,-
 
+	; 16SU: initial game load for ARZ Act 1 in 2P. Both BG banks are
+	; rebuilt here, before active gameplay begins.
+	tst.w	(Two_player_mode).w
+	beq.s	.initialBankDone_16SU
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.initialBankDone_16SU
+	jsr	(ARZ2P_StreamBanks_16SU).l
+.initialBankDone_16SU:
 	rts
 ; ===========================================================================
     if fixBugs
@@ -21417,13 +21945,24 @@ loadZoneBlockMaps:
 	bra.s	.cpzBlock1P16FX
 .checkOOZBlock2P:
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w
-	bne.s	.cpzBlock1P16FX
+	bne.s	.checkARZBlock2P16RV
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzBlock1P16FX
 	lea	(OOZ_2P_ArtPtrs_Act1_16PK).l,a2
 	tst.b	(Current_Act).w
 	beq.s	.cpzBlock1P16FX
 	lea	(OOZ_2P_ArtPtrs_Act2_16PK).l,a2
+	bra.s	.cpzBlock1P16FX
+.checkARZBlock2P16RV:
+	; 16RV: Decompress the matching 16x16 interlace mappings and chunks.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.cpzBlock1P16FX
+	tst.w	(Two_player_mode).w
+	beq.s	.cpzBlock1P16FX
+	lea	(ARZ_2P_ArtPtrs_Act1_16RR).l,a2
+	tst.b	(Current_Act).w
+	beq.s	.cpzBlock1P16FX
+	lea	(ARZ_2P_ArtPtrs_Act2_16RR).l,a2
 .cpzBlock1P16FX:
 	move.l	a2,-(sp)
 	addq.w	#4,a2
@@ -21482,10 +22021,14 @@ loadZoneBlockMaps:
 	moveq	#0,d0
 	move.b	(a2),d0	; PLC2 ID
 	beq.s	+
-	; 16GF: CPZ2P secondary objects were loaded before the title card.
-	; Queueing them here would overwrite the newly drawn 2P PNTs.
+	; 16GF/16SS: CPZ and ARZ 2P secondary PLCs were fully
+	; preloaded before their title cards. Queuing them again here
+	; would overwrite the 2P name tables $8000/$A000.
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
+	beq.s	.check2PSecondary16SS
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzSecondaryNormal16GF
+.check2PSecondary16SS:
 	tst.w	(Two_player_mode).w
 	bne.s	+
 .cpzSecondaryNormal16GF:
@@ -21517,8 +22060,19 @@ loadLevelLayout:
 	bra.s	.normalLayout16FW
 .checkAct2_16FW:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.normalLayout16FW
+	bne.s	.checkARZ1_16SI
 	lea	(Level_CPZ2_2P_16FW).l,a0
+	bra.s	.normalLayout16FW
+.checkARZ1_16SI:
+	; ARZ 2P: same wrap rule for both Acts, separate source layouts.
+	cmpi.w	#aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkARZ2_16UA
+	lea	(Level_ARZ1_2P_16SI).l,a0
+	bra.s	.normalLayout16FW
+.checkARZ2_16UA:
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.normalLayout16FW
+	lea	(Level_ARZ2_2P_16UA).l,a0
 .normalLayout16FW:
 	lea	(Level_Layout).w,a1
 	jsrto	JmpTo_KosDec
@@ -25833,6 +26387,12 @@ LevEvents_ARZ2_Index: offsetTable
 ; ===========================================================================
 ; loc_F4EE:
 LevEvents_ARZ2_Routine1:
+	; 16RR: ARZ boss may only start setup after BOTH players arrive.
+	tst.w	(Two_player_mode).w
+	beq.s	.arzRoutine1Legacy16RR
+	cmpi.w	#$2810,(Camera_X_pos_P2).w
+	blo.s	.arzRoutine1Waiting16RR
+.arzRoutine1Legacy16RR:
 	cmpi.w	#$2810,(Camera_X_pos).w
 	blo.s	+	; rts
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
@@ -25844,10 +26404,17 @@ LevEvents_ARZ2_Routine1:
 	moveq	#PLCID_ArzBoss,d0
 	jsrto	JmpTo2_LoadPLC
 +
+.arzRoutine1Waiting16RR:
 	rts
 ; ===========================================================================
 ; loc_F520:
 LevEvents_ARZ2_Routine2:
+	; 16RR: do not close the arena while the second player is outside.
+	tst.w	(Two_player_mode).w
+	beq.s	.arzRoutine2Legacy16RR
+	cmpi.w	#$2A40,(Camera_X_pos_P2).w
+	blo.s	.arzRoutine2Waiting16RR
+.arzRoutine2Legacy16RR:
 	cmpi.w	#$2A40,(Camera_X_pos).w
 	blo.s	+	; rts
 	move.w	#$2A40,(Camera_Max_X_pos).w
@@ -25862,6 +26429,7 @@ LevEvents_ARZ2_Routine2:
 	bne.s	+	; rts
 	move.b	#ObjID_ARZBoss,id(a1) ; load obj89
 +
+.arzRoutine2Waiting16RR:
 	rts
 ; ===========================================================================
 ; loc_F55C:
@@ -25882,6 +26450,14 @@ LevEvents_ARZ2_Routine3:
 ; ===========================================================================
 ; loc_F58A:
 LevEvents_ARZ2_Routine4:
+	; 16RR: independent post-boss left limits; original 1P untouched.
+	tst.w	(Two_player_mode).w
+	beq.s	.arzRoutine4Original16RR
+	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
+	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+	rts
+.arzRoutine4Original16RR:
 	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
 	move.w	(Camera_X_pos).w,(Tails_Min_X_pos).w
@@ -25960,7 +26536,7 @@ LoadPLC_AnimalExplosion:
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
 	lea	(Animal_PLCTable).l,a2
-	jsr	(OOZ2P_LoadAnimalPLC16RQ).l
+	jsr	(ARZ2P_AnimalLoad16VK).l
 	nop	; preserve following executable offsets
 	moveq	#PLCID_Explosion,d0
 	jsrto	JmpTo2_LoadPLC
@@ -26557,6 +27133,13 @@ Obj15_Init:
 	bne.s	+
 	move.l	#Obj15_Obj83_MapUnc_1021E,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,0,0),art_tile(a0)
+	; 16UE: linked swinging platforms share Obj83 sprites in ARZ 2P.
+	tst.w	(Two_player_mode).w
+	beq.s	.arz15_map_done16UE
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz15_map_done16UE
+	move.l	#Map_ARZ2P_RotPlatforms16UE,mappings(a0)
+.arz15_map_done16UE:
 	move.b	#$20,width_pixels(a0)
 	move.b	#8,y_radius(a0)
 +
@@ -27264,6 +27847,14 @@ Obj18_Init:
 
 .notMapARZ:
 	bsr.w	Adjust2PArtPointer
+	; 16UC: only the ARZ 2P platform uses corrected interlaced mappings.
+	tst.w	(Two_player_mode).w
+	beq.s	.arz16UC_done
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz16UC_done
+	move.l	#Map_ARZ2P_Platform16UM,mappings(a0)
+	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,2,0),art_tile(a0)
+.arz16UC_done:
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#4,priority(a0)
 	move.w	y_pos(a0),obj18_y_actual(a0)
@@ -27899,7 +28490,8 @@ Obj1F_Init:
 +
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	Obj1F_Main
-	move.l	#Obj1F_MapUnc_1115E,mappings(a0)
+	jsr	(ARZ2P_Obj1F_Select16UK).l
+	nop
 	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,2,0),art_tile(a0)
 	bsr.w	Adjust2PArtPointer
 	move.b	#$20,width_pixels(a0)
@@ -27969,7 +28561,7 @@ Obj1F_FragmentFall:
 ; 16QH: Collapse Oil Ocean 2P as seven complete visual chunks instead of
 ; only seven lone 8x16 tiles. Other zones and 1P use the original routine.
 Obj1F_CreateFragments:
-	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	jsr	(ARZ2P_Obj1F_DebrisDispatch16US).l
 	bne.s	.stock16QH
 	tst.w	(Two_player_mode).w
 	beq.s	.stock16QH
@@ -28817,7 +29409,7 @@ Obj28_InitRandom:
 	move.w	(a1)+,animal_ground_x_vel(a0)
 	move.w	(a1)+,animal_ground_y_vel(a0)
 	move.l	(a1)+,mappings(a0)
-	jsr	(OOZ2P_AnimalMapping16RQ).l
+	jsr	(ARZ2P_AnimalMap16VK).l
 	nop
 	nop	; original 4+6 bytes preserved
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
@@ -31938,7 +32530,7 @@ Obj34_LoadStandardWaterAndAnimalArt:
 	jsrto	JmpTo3_LoadPLC
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
-	jsr	(OOZ2P_LoadAnimalPLC16RQ).l
+	jsr	(ARZ2P_AnimalLoad16VK).l
 	nop	; keep same instruction budget as 16RP
 	; 16GV: CPZ Act 2 2P uses a completely isolated 8-tile bubble bank.
 	; The original 3rd surface frame is unused by 2P mappings.
@@ -33872,6 +34464,13 @@ Obj36_Init:
 	blo.s	.obj36OOZ2PDone
 	move.w	#make_art_tile($278,1,0),art_tile(a0)
 .obj36OOZ2PDone:
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Spikes16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	btst	#status.npc.y_flip,status(a0)		; are spikes upside-down?
 	beq.s	+			; if not, branch
 	move.b	#6,routine(a0)	; => Obj36_Upsidedown
@@ -35689,8 +36288,43 @@ BuildSprites_P2:
 	lea	(Sprite_Table_P2_Alternate).w,a2
 +
     else
-	tst.w	(Hint_flag).w	; has H-int occured yet?
-	bne.s	BuildSprites_P2	; if not, wait
+	; 16TM: CPZ water H-INT controls palettes AND the stock P2 camera
+	; switch. With a visible waterline on P2, Hint_flag remains set
+	; after the camera split until the *later* water-palette H-INT.
+	; Waiting for that final IRQ needlessly freezes the main 68000
+	; thread on most frames with water in Tails' viewport.
+	; Wait only until the stock camera/sprite split has completed.
+	; H-INT runs at interrupt priority above this loop, so a phase
+	; observed after RTE means the stock sprite DMA has finished.
+	; 16TN: during death/respawn or non-Level V-INT, phase updates
+	; can stop; avoid a busy-wait for an H-INT that will never fire.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.waitStock16TM
+	tst.w	(Two_player_mode).w
+	beq.s	.waitStock16TM
+	cmpi.b	#6,(MainCharacter+routine).w
+	bhs.s	.ready16TM
+	cmpi.b	#6,(Sidekick+routine).w
+	bhs.s	.ready16TM
+	tst.b	(Level_started_flag).w
+	beq.s	.ready16TM
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	beq.s	.waitStock16TM
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.waitTop16TM
+	; Bottom-only: phase 0 at 54, phase 1 at the 108 split.
+	cmpi.b	#2,(CPZ16HD_Phase).w
+	blo.s	BuildSprites_P2
+	bra.s	.ready16TM
+.waitTop16TM:
+	; Top+bottom: phase 2 is the stock 108-line split.
+	cmpi.b	#3,(CPZ16HD_Phase).w
+	blo.s	BuildSprites_P2
+	bra.s	.ready16TM
+.waitStock16TM:
+	tst.w	(Hint_flag).w	; original sprite DMA synchronization
+	bne.s	BuildSprites_P2
+.ready16TM:
 	lea	(Sprite_Table_P2).w,a2
     endif
 	moveq	#0,d5
@@ -36900,8 +37534,19 @@ SelectRings2P_SonLVL:
 	rts
 .checkCPZ2_16FW:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done
+	bne.s	.checkARZ1_2P
 	lea	(Rings_CPZ2_2P_16FW).l,a1
+	rts
+.checkARZ1_2P:
+	; ARZ SonLVL: arquivos exclusivos no modo 2P; 1P mantem a lista original.
+	cmpi.w	#aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkARZ2_2P
+	lea	(Rings_ARZ1_2P).l,a1
+	rts
+.checkARZ2_2P:
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	lea	(Rings_ARZ2_2P).l,a1
 	rts
 .done:
 	rts
@@ -37693,8 +38338,19 @@ SelectObjects2P_SonLVL:
 	rts
 .checkOOZ2_2P:
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done
+	bne.s	.checkARZ1_2P
 	lea	(Objects_OOZ2_2P).l,a0
+	rts
+.checkARZ1_2P:
+	; ARZ SonLVL: arquivos exclusivos no modo 2P; 1P mantem a lista original.
+	cmpi.w	#aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+	bne.s	.checkARZ2_2P
+	lea	(Objects_ARZ1_2P).l,a0
+	rts
+.checkARZ2_2P:
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.done
+	lea	(Objects_ARZ2_2P).l,a0
 	rts
 .done:
 	rts
@@ -38401,7 +39057,8 @@ ChkLoadObj_2P:
 ; ---------------------------------------------------------------------------
 
 +
-	btst	#4,2(a0)
+	jmp	(ARZMobileLoad16VJ).l	; 16VJ: ARZ 2P Whisp/Chop Chop; Grounder unchanged
+ARZGrounderLoadStockBranch16VI:
 	beq.s	+			; if this branch isn't taken, then this object would
 	bsr.w	AllocateObject		; not be loaded into one of the 12 byte blocks after
 	bne.s	return_17FD8		; Dynamic_Object_RAM_2P_End and would most likely end
@@ -38847,6 +39504,17 @@ Obj41_Init_Common:
 	move.l	#Obj41_MapUnc_19032,mappings(a0)
 +
 	bsr.w	Adjust2PArtPointer
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Spring16TO,mappings(a0)
+	btst	#palette_bit_0,art_tile(a0)
+	beq.s	.arz2pSpringColorDone16TO
+	move.l	#Map_ARZ2P_SpringRed16TO,mappings(a0)
+.arz2pSpringColorDone16TO:
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	rts
 ; ===========================================================================
 ; word_1897C:
@@ -41212,11 +41880,13 @@ Obj01_Init_Continued:
 ; ---------------------------------------------------------------------------
 ; loc_1A030: Obj_01_Sub_2:
 Obj01_Control:
-	; 16KJ: Na CPZ2/2P, o Obj0A controla sozinho Sonic durante
-	; os 120 quadros de afogamento. Evitar atualizar fisica/agua
-	; e controles em paralelo a esse deslocamento. Tails e 1P intactos.
+	; 16TN: CPZ2 + ARZ1 2P. While Obj0A moves a drowning player,
+	; normal movement/water code must NOT fight the drowning trajectory.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.checkDrown16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.normalControl16KJ
+.checkDrown16TN:
 	tst.w	(Two_player_mode).w
 	beq.s	.normalControl16KJ
 	cmpi.b	#AniIDSonAni_Drown,anim(a0)
@@ -44439,6 +45109,21 @@ Obj02_Control_Joypad2:
 	bsr.w	TailsCPU_Control
 ; loc_1B9EA:
 Obj02_Control_Part2:
+	; 16TN: ARZ1-specific guard while Obj0A owns Tails' movement.
+	; CPZ2 remains byte-for-byte in behavior and is not retuned here.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.normalTails16TN
+.checkTailsDrown16TN:
+	tst.w	(Two_player_mode).w
+	beq.s	.normalTails16TN
+	cmpi.b	#AniIDSonAni_Drown,anim(a0)
+	bne.s	.normalTails16TN
+	tst.w	(Tails_BreathingBubbles+obj0a_time_until_freeze).w
+	beq.s	.normalTails16TN
+	bsr.w	Tails_Animate
+	bsr.w	LoadTailsDynPLC
+	jmp	(DisplaySprite).l
+.normalTails16TN:
 	btst	#0,obj_control(a0)	; is Tails flying, or interacting with another object that holds him in place or controls his movement somehow?
 	bne.s	+			; if yes, branch to skip Tails' control
 	moveq	#0,d0
@@ -47564,7 +48249,10 @@ Obj0A_Init:
 	; 16GV: CPZ2 2P bubbles are at $7000..$70FF; two private number
 	; banks $7100..$717F. All other zones retain original resources.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzCPZAirAllowed16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzAirArtDone16GV
+.arzCPZAirAllowed16TO:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzAirArtDone16GV
 	move.l	#Map_CPZ2P_BubblesSonic16GV,mappings(a0)
@@ -47666,7 +48354,10 @@ Obj0A_Display:
 	; 16GV: CPZ2 2P also needs the current countdown digit's art
 	; when bubbles transition directly into Obj0A_Display.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzCPZNumberAllowed16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzNumberAlreadyLoaded16GV
+.arzCPZNumberAllowed16TO:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzNumberAlreadyLoaded16GV
 	bsr.w	Obj0A_LoadCountdownArt
@@ -47727,10 +48418,12 @@ Obj0A_BecomeNumberMaybe:
 	move.w	d0,y_pixel(a0)
 
 	move.b	#$C,routine(a0) ; Obj0A_AirLeft
-	; 16GV: while in CPZ2P, number bubbles remain world-space objects;
-	; each viewport renders only its owner's numbers with its own camera.
+	; 16TO: bubbles in ARZ1 2P also stay world-space in each camera.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzCPZNumberWorldAllowed16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzNumberDone16GV
+.arzCPZNumberWorldAllowed16TO:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzNumberDone16GV
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
@@ -47765,7 +48458,10 @@ Obj0A_WobbleData:
 ; loc_1D5C0:
 Obj0A_LoadCountdownArt:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzCPZCountdownAllowed16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzUseOriginalNumbers16GV
+.arzCPZCountdownAllowed16TO:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzUseOriginalNumbers16GV
 	bra.w	CPZ2P_LoadCountdownArt16GV
@@ -47859,10 +48555,12 @@ Obj0A_Countdown:
 	cmpi.w	#12,d0
 	bhi.s	Obj0A_ReduceAir	; play drowning theme when there are 12 seconds left
 	bne.s	+
-	; 16GV: CPZ2P countdown can be started by EITHER player, but
-	; the global soundtrack is changed only once.
+	; 16TN: CPZ2 and ARZ1 both use one shared drowning theme.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopMusic16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzOriginalMusic16GV
+.coopMusic16TN:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzOriginalMusic16GV
 	tst.b	(CPZ2P_MusicFlag16GV).w
@@ -47886,10 +48584,12 @@ Obj0A_Countdown:
 ; ===========================================================================
 ; loc_1D68C:
 Obj0A_WarnSound:
-	; Original suppresses Tails' warning in 1P. In CPZ2P either
-	; controller receives the warnings for its own countdown.
+	; 16TN: both players receive the warning in CPZ2 and ARZ1.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopWarn16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzWarningOriginal16GV
+.coopWarn16TN:
 	tst.w	(Two_player_mode).w
 	bne.s	.cpzPlayWarning16GV
 .cpzWarningOriginal16GV:
@@ -47910,10 +48610,12 @@ Obj0A_ReduceAir:
 	move.b	#10,obj0a_total_bubbles_to_spawn(a0) ; spawn ten bubbles
 	move.w	#1,obj0a_flags(a0)
 	move.w	#60*2,obj0a_time_until_freeze(a0) ; two seconds until the world pauses
-	; 16GV: CPZ2P countdown track stays until the drowning animation
-	; reaches the normal death routine, not while the player is drowning.
+	; 16TN: preserve drowning track during either player's death animation.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopDrownMusic16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzDrownOriginal16GV
+.coopDrownMusic16TN:
 	tst.w	(Two_player_mode).w
 	bne.s	.cpzSkipResumeDrown16GV
 .cpzDrownOriginal16GV:
@@ -47930,10 +48632,13 @@ Obj0A_ReduceAir:
 	move.w	#0,x_vel(a0)
 	move.w	#0,inertia(a0)
 	movea.l	(sp)+,a0 ; load 0bj address ; restore a0 = obj0A
-	; 16GV: never lock the shared deformation/camera when only one
-	; player drowns. The other viewport continues normally in CPZ2P.
+	; 16TN: Never lock shared deformation when Sonic OR Tails drowns
+	; independently in CPZ2/ARZ1 2P. The other camera must continue.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopDrownCam16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzDrownOriginalCam16GV
+.coopDrownCam16TN:
 	tst.w	(Two_player_mode).w
 	bne.s	+
 .cpzDrownOriginalCam16GV:
@@ -47959,10 +48664,13 @@ Obj0A_PlayerHasDrowned:
 	bne.s	+
 	; Signal that the player is dead.
 	move.b	#6,routine(a2)
-	; Only after the drowning animation: restore soundtrack if nobody
-	; else is still undergoing the countdown.
+	; 16TN: resume global soundtrack only when the partner does not
+	; still require drowning music, regardless of which player died.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopEndDrown16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzEndDrown16GV
+.coopEndDrown16TN:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzEndDrown16GV
 	movea.l	a2,a1
@@ -48036,11 +48744,13 @@ Obj0A_MakeBubbleNow:
 ; ---------------------------------------------------------------------------
 ; loc_1D7C6:
 Obj0A_MakeNumberBubbleMaybe:
-	; 16KJ: remover somente os DIGITOS (5..0) na CPZ2/2P.
-	; Manter as bolhas normais e as bolhas de afogamento.
-	; O controle de ar e os avisos sonoros nao mudam.
+	; 16TN: hide countdown DIGITS in CPZ2/ARZ1 2P only.
+	; Keep breathing/drowning bubbles and warning sounds unchanged.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.skipDigits16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.keepNumberLegacy16KJ
+.skipDigits16TN:
 	tst.w	(Two_player_mode).w
 	bne.w	Obj0A_DoneCreatingBubble
 .keepNumberLegacy16KJ:
@@ -48090,8 +48800,12 @@ return_1D81C:
 
 ; loc_1D81E:
 ResumeMusic:
+	; 16TN: shared drowning music, independent air counters in ARZ1 too.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopResume16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.cpzResumeLegacy16GV
+.coopResume16TN:
 	tst.w	(Two_player_mode).w
 	beq.s	.cpzResumeLegacy16GV
 	; Countdown is global, but the life state is NOT. Only stop music
@@ -51194,6 +51908,14 @@ Obj24_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj24_MapUnc_1FBF6,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_BigBubbles,0,1),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	jsr	(ARZ2P_Obj24_SetMapping16UP).l
+	nop
+	jsr	(ARZ2P_Obj24_Priority16UR).l
+.arz2pSkip16TO:
 	jsrto	JmpTo6_Adjust2PArtPointer
 	move.b	#1<<render_flags.on_screen|1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
@@ -51249,8 +51971,7 @@ loc_1F956:
 
 loc_1F988:
 	jsrto	JmpTo3_ObjectMove
-	_btst	#render_flags.on_screen,render_flags(a0)
-	_beq.s	JmpTo13_DeleteObject
+	jsr	(ARZ2P_Obj24_ChildVisible13_16UR).l
 	jmp	(DisplaySprite).l
 ; ===========================================================================
 
@@ -51262,8 +51983,7 @@ loc_1F99E:
 
 	lea	(Ani_obj24).l,a1
 	jsr	(AnimateSprite).l
-	_btst	#render_flags.on_screen,render_flags(a0)
-	_beq.s	JmpTo14_DeleteObject
+	jsr	(ARZ2P_Obj24_ChildVisible14_16UR).l
 	jmp	(DisplaySprite).l
 ; ===========================================================================
 
@@ -51282,8 +52002,8 @@ loc_1F9C0:
 	move.w	(Water_Level_1).w,d0
 	cmp.w	y_pos(a0),d0
 	bhs.w	loc_1FACE
-	_btst	#render_flags.on_screen,render_flags(a0)
-	_beq.w	loc_1FACE
+	jsr	(ARZ2P_Obj24_GenerationGuard16UP).l
+	nop
 	subq.w	#1,objoff_38(a0)
 	bpl.w	loc_1FAC2
 	move.w	#1,objoff_36(a0)
@@ -51359,8 +52079,8 @@ loc_1FAC2:
 	jsr	(AnimateSprite).l
 
 loc_1FACE:
-	move.w	x_pos(a0),d0
-	andi.w	#$FF80,d0
+	jmp	(ARZ2P_Obj24_TwoCameras16UP).l
+	nop
 	sub.w	(Camera_X_pos_coarse).w,d0
 	cmpi.w	#$280,d0
 	bhi.w	JmpTo15_DeleteObject
@@ -52331,6 +53051,13 @@ Obj04_Init:
 	bne.s	Obj04_Action
 	addq.b	#2,routine(a0) ; Obj04_Action2
 	move.l	#Obj04_MapUnc_20AFE,mappings(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Water16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	bra.w	Obj04_Action2
 ; ===========================================================================
 ; loc_20930:
@@ -57920,6 +58647,13 @@ Obj22_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj22_MapUnc_25804,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_ArrowAndShooter,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Arrow16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	jsrto	JmpTo24_Adjust2PArtPointer
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#3,priority(a0)
@@ -58065,6 +58799,13 @@ Obj23_Init:
 	move.l	#Obj23_MapUnc_259E6,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,1,0),art_tile(a0)
 	jsrto	JmpTo25_Adjust2PArtPointer
+	; 16UC: falling pillar graphics in both ARZ acts, 2P only.
+	tst.w	(Two_player_mode).w
+	beq.s	.arz16UC_done
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz16UC_done
+	move.l	#Map_ARZ2P_FallingPillar16UM,mappings(a0)
+.arz16UC_done:
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
 	move.b	#$20,y_radius(a0)
@@ -58207,6 +58948,13 @@ Obj2B_Init:
 	move.l	#Obj2B_MapUnc_25C6E,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,1,0),art_tile(a0)
 	jsrto	JmpTo25_Adjust2PArtPointer
+	; 16UC: rising pillar graphics in both ARZ acts, 2P only.
+	tst.w	(Two_player_mode).w
+	beq.s	.arz16UC_done
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz16UC_done
+	move.l	#Map_ARZ2P_RisingPillar16UM,mappings(a0)
+.arz16UC_done:
     if fixBugs
 	ori.b	#1<<render_flags.level_fg|1<<render_flags.explicit_height,render_flags(a0)
 	move.b	#$1C,width_pixels(a0)
@@ -58371,8 +59119,7 @@ word_25BBE:
 ; ===========================================================================
 
 loc_25BF6:
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0
+	jsr	(ARZ2P_Obj2B_DebrisDispatch16US).l
 	add.w	d0,d0
 	movea.l	mappings(a0),a3
 	adda.w	(a3,d0.w),a3
@@ -58465,11 +59212,12 @@ Obj2C_Init:
 	move.b	subtype(a0),mapping_frame(a0)
 ; loc_26152:
 Obj2C_Main:
-	move.w	x_pos(a0),d0
-	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
-	bhi.w	JmpTo29_DeleteObject
+	; 16UT: 2P ARZ handles BOTH players' contact every frame, no leaves.
+	; 1P and other zones retain the exact legacy path and offsets.
+	jsr (ARZ2P_LeavesBothPlayers16UT).l
+	rept 7
+		nop
+	endm
     if fixBugs
 	; This object never actually displays itself, even in Debug Mode.
 	; This code exists in Beta 8.
@@ -58519,15 +59267,14 @@ loc_261C2:
 ; ===========================================================================
 ; loc_261C8:
 Obj2C_CreateLeaves:
-	mvabs.w	x_vel(a2),d0
-	cmpi.w	#$200,d0
-	bhs.s	loc_261E4
-	mvabs.w	y_vel(a2),d0
-	cmpi.w	#$200,d0
-	blo.s	loc_261C2
+	; 16UQ: same 28 bytes; sound on contact in ARZ 2P, stock threshold in 1P.
+	jmp (ARZ2P_LeavesContact16UQ).l
+	rept 11
+		nop
+	endm
 
 loc_261E4:
-	lea	(Obj2C_Speeds).l,a3
+	jmp	(ARZ2P_LeavesSoundOnly16UP).l
 	moveq	#4-1,d6
 
 loc_261EC:
@@ -58557,6 +59304,13 @@ loc_261EC:
 	move.b	d0,mapping_frame(a1)
 	move.l	#Obj2C_MapUnc_2631E,mappings(a1)
 	move.w	#make_art_tile(ArtTile_ArtNem_Leaves,3,1),art_tile(a1)
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Leaves16TO,mappings(a1)
+	andi.w	#nontile_mask,art_tile(a1)
+.arz2pSkip16TO:
 	move.b	#1<<render_flags.on_screen|1<<render_flags.level_fg,render_flags(a1)
 	move.b	#8,width_pixels(a1)
 	move.b	#1,priority(a1)
@@ -58675,6 +59429,13 @@ Obj40_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj40_MapUnc_265F4,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_LeverSpring,0,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Lever16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	jsrto	JmpTo26_Adjust2PArtPointer
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$1C,width_pixels(a0)
@@ -63686,7 +64447,8 @@ Obj82_Properties:
 Obj82_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj82_MapUnc_2A476,mappings(a0)
-	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,0,0),art_tile(a0)
+	; 16UN: Falling Pillar Obj82, only ARZ 2P. Fixed-width 6-byte JSR.
+	jsr	(ARZ2P_Obj82_Setup16UN).l
 	jsrto	JmpTo46_Adjust2PArtPointer
     if fixBugs
 	ori.b	#1<<render_flags.level_fg|1<<render_flags.explicit_height,render_flags(a0)
@@ -63939,6 +64701,13 @@ Obj83_Init:
 	addq.b	#2,routine(a0)
 	move.l	#Obj15_Obj83_MapUnc_1021E,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtKos_LevelArt,0,0),art_tile(a0)
+	; 16UE: ARZ 2P rotating platforms and all linked child sprites.
+	tst.w	(Two_player_mode).w
+	beq.s	.arz83_map_done16UE
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz83_map_done16UE
+	move.l	#Map_ARZ2P_RotPlatforms16UE,mappings(a0)
+.arz83_map_done16UE:
 	jsrto	JmpTo47_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#4,priority(a0)
@@ -80860,6 +81629,13 @@ Obj8C_Index:	offsetTable
 ; loc_3693C:
 Obj8C_Init:
 	bsr.w	LoadSubObject
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Whisp16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	move.b	#$10,obj8C_timer(a0)
 	move.b	#4,obj8C_attacks_remaining(a0)
 	rts
@@ -80878,7 +81654,7 @@ Obj8C_WaitUntilTimerExpires:
 Obj8C_Animate:
 	lea	(Ani_obj8C).l,a1
 	jsr	(AnimateSprite).l
-	jmp	(MarkObjGone).l
+	jmp	(ARZMobileDisplay16VJ).l
 ; ===========================================================================
 
 loc_36970:
@@ -80900,8 +81676,9 @@ loc_36996:
 Obj8C_ChasePlayer:
 	subq.b	#1,obj8C_timer(a0)
 	bmi.s	loc_369F8
-	bsr.w	Obj_GetOrientationToPlayer
-	bclr	#status.npc.x_flip,status(a0)
+	jsr	(ARZWhispTarget16VJ).l
+	nop
+	nop
 	tst.w	d0
 	beq.s	loc_369C2
 	bset	#status.npc.x_flip,status(a0)
@@ -80917,7 +81694,7 @@ loc_369C2:
 	jsr	(ObjectMove).l
 	lea	(Ani_obj8C).l,a1
 	jsr	(AnimateSprite).l
-	jmp	(MarkObjGone).l
+	jmp	(ARZMobileDisplay16VJ).l
 ; ===========================================================================
 ; word_369F4:
 Obj8C_MovementDeltas:
@@ -80934,14 +81711,14 @@ loc_369F8:
 	bsr.w	Obj_MoveStop
 	lea	(Ani_obj8C).l,a1
 	jsr	(AnimateSprite).l
-	jmp	(MarkObjGone).l
+	jmp	(ARZMobileDisplay16VJ).l
 ; ===========================================================================
 ; loc_36A26:
 Obj8C_FlyAway:
 	jsr	(ObjectMove).l
 	lea	(Ani_obj8C).l,a1
 	jsr	(AnimateSprite).l
-	jmp	(MarkObjGone).l
+	jmp	(ARZMobileDisplay16VJ).l
 ; ===========================================================================
 ; off_36A3E:
 Obj8C_SubObjData:
@@ -80979,6 +81756,13 @@ Obj8D_Index:	offsetTable
 ; loc_36A90:
 Obj8D_Init:
 	bsr.w	LoadSubObject
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_Grounder16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	bclr	#render_flags.y_flip,render_flags(a0)
 	beq.s	+
 	bclr	#status.npc.y_flip,status(a0)
@@ -81028,7 +81812,7 @@ loc_36B0E:
 	beq.s	+
 	bset	#status.npc.x_flip,status(a0)
 +
-	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
+	jmp	(ARZGrounderDisplay16VI).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 ; word_36B30:
 Obj8D_Directions:
@@ -81048,26 +81832,26 @@ loc_36B34:
 	add.w	d1,y_pos(a0)
 	lea	(Ani_obj8D_a).l,a1
 	jsr	(JmpTo25_AnimateSprite).l	; 16GY: fora do alcance BSR.W
-	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
+	jmp	(ARZGrounderDisplay16VI).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B5C:
 	addq.b	#2,routine(a0)
 	move.b	#$3B,objoff_2A(a0)
-	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
+	jmp	(ARZGrounderDisplay16VI).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B6A:
 	subq.b	#1,objoff_2A(a0)
 	bmi.s	loc_36B74
-	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
+	jmp	(ARZGrounderDisplay16VI).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 
 loc_36B74:
 	move.b	#8,routine(a0)
 	neg.w	x_vel(a0)
 	bchg	#status.npc.x_flip,status(a0)
-	jmp	(JmpTo39_MarkObjGone).l	; 16GY: trampoline fora do alcance BRA.W
+	jmp	(ARZGrounderDisplay16VI).l	; 16GY: trampoline fora do alcance BRA.W
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object 8F - Wall behind which Grounder hides, from ARZ
@@ -81132,6 +81916,14 @@ Obj90_Index:	offsetTable
 Obj90_Init:
 	bsr.w	LoadSubObject
 	move.w	#make_art_tile(ArtTile_ArtNem_Grounder,2,0),art_tile(a0)
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_GrounderRocks16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
+
 	move.w	objoff_2E(a0),d0
 	move.b	Obj90_Directions(pc,d0.w),x_vel(a0)
 	move.b	Obj90_Directions+1(pc,d0.w),y_vel(a0)
@@ -81347,6 +82139,13 @@ Obj91_Index:	offsetTable
 ; loc_36DC2:
 Obj91_Init:
 	bsr.w	LoadSubObject
+	tst.w	(Two_player_mode).w
+	beq.s	.arz2pSkip16TO
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.arz2pSkip16TO
+	move.l	#Map_ARZ2P_ChopChop16TO,mappings(a0)
+	andi.w	#nontile_mask,art_tile(a0)
+.arz2pSkip16TO:
 	move.w	#$200,Obj91_move_timer(a0)
 	move.w	#$50,Obj91_bubble_timer(a0)
 	moveq	#$40,d0		; enemy speed
@@ -81371,19 +82170,18 @@ Obj91_Main:
 	neg.w	x_vel(a0)		; ...and reverse movement
 +
 	jsr	(ObjectMove).l	; 16GL: former far JmpTo thunk
-	bsr.w	Obj_GetOrientationToPlayer
-	move.w	d2,d4
+	jsr	(ARZChopSense16VJ).l
 	move.w	d3,d5
 	bsr.w	Obj91_TestCharacterPos	; are Sonic or Tails close enough to attack?
 	bne.s	Obj91_PrepareCharge	; if yes, prepare to charge at them
-	jmp	(MarkObjGone).l	; 16GL: former far JmpTo thunk
+	jmp	(ARZMobileDisplay16VJ).l	; 16GL: former far JmpTo thunk
 ; ===========================================================================
 ; loc_36E20
 Obj91_PrepareCharge:
 	addq.b	#2,routine(a0)	; => Obj91_Waiting
 	move.b	#$10,Obj91_move_timer(a0)	; time to wait before charging at the player
 	clr.w	x_vel(a0)		; stop movement
-	jmp	(MarkObjGone).l	; 16GL: former far JmpTo thunk
+	jmp	(ARZMobileDisplay16VJ).l	; 16GL: former far JmpTo thunk
 ; ===========================================================================
 ; loc_36E32:
 Obj91_Waiting:
@@ -81394,8 +82192,7 @@ Obj91_Waiting:
 ; loc_36E3C:
 Obj91_MoveTowardsPlayer:
 	addq.b	#2,routine(a0)	; => Obj91_Charge
-	bsr.w	Obj_GetOrientationToPlayer
-	lsr.w	#1,d0		; set speed based on closest character
+	jsr	(ARZChopCharge16VJ).l
 	move.b	Obj91_HorizontalSpeeds(pc,d0.w),x_vel(a0)	; horizontal
 	addi.w	#$10,d3
 	cmpi.w	#$20,d3		; is closest character withing $10 pixels above or $F pixels below?
@@ -81421,7 +82218,7 @@ Obj91_Charge:
 Obj91_Animate:
 	lea	(Ani_obj91).l,a1
 	jsr	(AnimateSprite).l	; 16GL: former far JmpTo thunk
-	jmp	(MarkObjGone).l	; 16GL: former far JmpTo thunk
+	jmp	(ARZMobileDisplay16VJ).l	; 16GL: former far JmpTo thunk
 ; ===========================================================================
 ; loc_36E78:
 Obj91_MakeBubble:
@@ -92934,6 +93731,8 @@ loc_3F354:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopTime16CG
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopTime16CG
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.originalStop16CC
 .coopTime16CG:
 	move.b	(Update_HUD_timer).w,d1
@@ -94396,9 +95195,17 @@ Dynamic_CNZ:
 ; ===========================================================================
 
 Dynamic_ARZ:
-	tst.b	(Current_Boss_ID).w
-	beq.s	Dynamic_Normal
-	rts
+    ; 16RT: ARZ1 2P now uses a compact static 8x16 atlas below $3E00.
+    ; The original waterfall DMA ($428-$557 tile indices) is still 1P
+    ; format and could overwrite unrelated 2P sprite/VRAM banks.
+    ; Do not execute it until its animation tiles are converted too.
+    tst.w   (Two_player_mode).w
+    bne.s   .disabled_2p_act1_16RT
+.one_player_16RT:
+    tst.b   (Current_Boss_ID).w
+    beq.w   Dynamic_Normal
+.disabled_2p_act1_16RT:
+    rts
 ; ===========================================================================
 
 Dynamic_Normal:
@@ -98411,6 +99218,8 @@ PLCptr_Ooz2PNoOverflow16OU: offsetTableEntry.w PlrList_Ooz2PNoOverflow16OU ; 80,
 PLCptr_Ooz1Interlace16OW: offsetTableEntry.w PlrList_Ooz1Interlace16OW ; 81
 PLCptr_Ooz2Interlace16OW: offsetTableEntry.w PlrList_Ooz2Interlace16OW ; 82
 PLCptr_OozBossSplit16QO: offsetTableEntry.w PlrList_OozBossSplit16QO ; 83
+PLCptr_Arz1_2P16TO: offsetTableEntry.w PlrList_Arz1_2P16TO ; 84
+PLCptr_Arz2_2P16TO: offsetTableEntry.w PlrList_Arz2_2P16TO ; 85
 
 ; macro for a pattern load request list header
 ; must be on the same line as a label that has a corresponding _End label later
@@ -98899,6 +99708,14 @@ PlrList_Arz2: plrlistheader
 	plreq ArtTile_ArtNem_VrtclSprng, ArtNem_VrtclSprng
 	plreq ArtTile_ArtNem_HrzntlSprng, ArtNem_HrzntlSprng
 PlrList_Arz2_End
+; 16TO: ARZ1 2P artwork for enemies and bubbles is embedded in its
+; interlaced level Kosinski art. Only the safe barrier is PLC-loaded.
+PlrList_Arz1_2P16TO: plrlistheader
+	plreq ArtTile_ArtNem_ARZBarrierThing, ArtNem_ARZBarrierThing
+PlrList_Arz1_2P16TO_End
+PlrList_Arz2_2P16TO: plrlistheader
+	plreq ArtTile_ArtNem_ARZBarrierThing, ArtNem_ARZBarrierThing
+PlrList_Arz2_2P16TO_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
 ; SCZ Primary
@@ -99674,6 +100491,11 @@ Level_CPZ2_2P_16FW:	BINCLUDE	"level/layout/CPZ_2_2P.kos"
 Level_DEZ:	BINCLUDE	"level/layout/DEZ.kos"
 	even
 Level_ARZ1:	BINCLUDE	"level/layout/ARZ_1.kos"
+	even
+; 16SI: ARZ1 2P-only layout: wrap green lower scenery over the 512px Plane B seam
+Level_ARZ1_2P_16SI: BINCLUDE "level/layout/ARZ_1_2P_16SI.kos"
+; Act 2 original zone map with same upper/lower 2P background wrap as Act 1.
+Level_ARZ2_2P_16UA: BINCLUDE "level/layout/ARZ_2_2P_16UA.kos"
 	even
 Level_ARZ2:	BINCLUDE	"level/layout/ARZ_2.kos"
 	even
@@ -100676,6 +101498,43 @@ OOZ2P_RestoreForegroundPNT16PC:
 ; ---------------------------------------------------------------------------
 
 
+ ; 16RT ARZ Act 1: interlace 8x16 scenery, kept separate from untouched 1P.
+ ; Act 2 remains the earlier experimental 16RR art for later conversion.
+ArtKos_ARZ_2P_Act1_16RR: BINCLUDE "art/kosinski/ARZ_2P_Act1_16TO_Sprites.kos"
+ArtKos_ARZ_2P_Act2_16RR: BINCLUDE "art/kosinski/ARZ_2P_Act2_16RR.kos"
+BM16_ARZ_2P_Act1_16RR: BINCLUDE "mappings/16x16/ARZ_2P_Act1_16RT.kos"
+BM16_ARZ_2P_Act2_16RR: BINCLUDE "mappings/16x16/ARZ_2P_Act2_16RR.kos"
+BM128_ARZ_2P_16RR: BINCLUDE "mappings/128x128/ARZ_2P_16RR.kos"
+; 16SB: Use the edited 16RY grass strip only in Act 1 2P.
+BM128_ARZ_2P_Act1_16RY: BINCLUDE "mappings/128x128/ARZ_2P_Act1_16RY.kos"
+    even
+ARZ2P_ROM_Banks_16SX: BINCLUDE "art/misc/ARZ_2P_BG_Banks_16SX.bin"
+    even
+; 16TF: 128 16px-sector BG tables from the same unchanged ARZ art.
+ARZ2P_ROM_Banks_Tails_16TF: BINCLUDE "art/misc/ARZ_2P_BG_Banks_16TF_Tails.bin"
+    even
+; ARZ Act 2 dedicated prebuilt Plane B name-table banks, derived from Act 2 layout.
+ARZ2P_ROM_Banks_Act2_16UA: BINCLUDE "art/misc/ARZ_2P_BG_Banks_Act2_16UA.bin"
+    even
+ARZ2P_ROM_Banks_Tails_Act2_16UA: BINCLUDE "art/misc/ARZ_2P_BG_Banks_Act2_Tails_16UA.bin"
+    even
+Map_ARZ2P_Sprites16TO: include "mappings/sprite/ARZ_2P_Sprites_16TO.asm"
+Map_ARZ2P_PillarsPlatform16UE: include "mappings/sprite/ARZ_2P_Pillars_Platforms_16UE.asm"
+	; 16UD: dedicated backup copy of the 52 appended ARZ 2P tiles.
+ARZ2P_ExtraTiles_16UD: BINCLUDE "art/uncompressed/ARZ_2P_ExtraTiles_16UD.bin"
+	even
+    even
+ARZ_2P_ArtPtrs_Act1_16RR:
+    dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Act1_16RR
+    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Act1_16RR
+    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Act1_16RY
+ARZ_2P_ArtPtrs_Act2_16RR:
+    ; Act 2 uses the same approved interlaced atlas, sprite PLC and blocks
+    ; as Act 1, but its OWN adapted level layout and BG tile streams.
+    dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Act1_16RR
+    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Act1_16RR
+    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Act1_16RY
+
 ; 16PK: independent Oil Ocean 2P interlace art for Act 1 and Act 2.
 ; The scene tile budget stays exactly 248 8x16 tile pairs ($0000-$3DFF).
 ; Protected BG and static sun/oil animation tiles retain their old indices.
@@ -100976,6 +101835,8 @@ Rings_HTZ2_2P:	BINCLUDE	"level/rings/HTZ_2_2P.bin"
 Rings_SCZ1_2P:	BINCLUDE	"level/rings/SCZ_1_2P.bin"
 Rings_CPZ1_2P_16FW:	BINCLUDE	"level/rings/CPZ_1_2P.bin"
 Rings_CPZ2_2P_16FW:	BINCLUDE	"level/rings/CPZ_2_2P.bin"
+Rings_ARZ1_2P:	BINCLUDE	"level/rings/ARZ_1_2P_16RR.bin"
+Rings_ARZ2_2P:	BINCLUDE	"level/rings/ARZ_2_2P_16RR.bin"
 
 
 ; --------------------------------------------------------------------------------------
@@ -101144,6 +102005,12 @@ Objects_CPZ2_2P_16FW:	BINCLUDE	"level/objects/CPZ_2_2P.bin"
 Objects_OOZ1_2P: BINCLUDE "level/objects/OOZ_1_2P.bin"
 	ObjectLayoutBoundary
 Objects_OOZ2_2P: BINCLUDE "level/objects/OOZ_2_2P.bin"
+	ObjectLayoutBoundary
+
+; ARZ: arquivos salvos pelo SonLVL para cada ato 2P.
+Objects_ARZ1_2P: BINCLUDE "level/objects/ARZ_1_2P_16RR.bin"
+	ObjectLayoutBoundary
+Objects_ARZ2_2P: BINCLUDE "level/objects/ARZ_2_2P_16RR.bin"
 	ObjectLayoutBoundary
 
 	; Another strange space for a layout
@@ -101785,7 +102652,7 @@ CoopTitleBossShortcuts16AI:
 	move.l	#$01010101,(Got_Emeralds_array).w
 	move.l	#$01010100,(Got_Emeralds_array+4).w
 .noDebugGems16ET:
-	; 16OOZ TEST: B+START = OOZ1, C+START = OOZ2 (CPZ shortcut temporarily reused).
+	; 16RR ARZ TEST: B+START = ARZ1, C+START = ARZ2 (CPZ shortcut temporarily reused).
 	; A+B, B+C e A+B+C continuam com suas prioridades anteriores.
 	btst	#button_A,(Ctrl_1_Held).w
 	bne.s	.normalAtalhos16FW
@@ -101793,14 +102660,14 @@ CoopTitleBossShortcuts16AI:
 	beq.s	.tryAct2_16FW
 	btst	#button_C,(Ctrl_1_Held).w
 	bne.s	.normalAtalhos16FW
-	move.w	#oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+	move.w	#aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
 	clr.b	(Current_Act_2P).w
 	clr.b	($FFFFFF61).w
 	rts
 .tryAct2_16FW:
 	btst	#button_C,(Ctrl_1_Held).w
 	beq.s	.normalAtalhos16FW
-	move.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+	move.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
 	clr.b	($FFFFFF61).w
 	rts
@@ -101980,9 +102847,23 @@ CoopProgression16AH:
 	beq.w	.oozNextAct2
 	cmpi.w	#oil_ocean_zone_act_2,d0
 	beq.w	.nextSCZ16AM
+	; 16RR experimental ARZ access is shortcut-only, NOT inserted into campaign.
+	; Results / Special Stage would use these exits when the objects work.
+	cmpi.w	#aquatic_ruin_zone_act_1,d0
+	beq.w	.arzNextAct2_16RR
+	cmpi.w	#aquatic_ruin_zone_act_2,d0
+	beq.w	.arzTestExit16RR
 	; Unknown zone: original 2P level select fallback (not part of coop sequence).
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
+	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
+	rts
+.arzNextAct2_16RR:
+	move.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	move.b	#1,(Current_Act_2P).w
+	bra.w	.startNext16AH
+.arzTestExit16RR:
+	; Return to the level select after finishing ARZ2 test (do not change 2P campaign).
 	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
 	rts
 .oozNextAct2:
@@ -102210,7 +103091,7 @@ CPZ16HD_Precalculate:
 	clr.b	(CPZ16HD_NextSplit).w
 	clr.b	(CPZ16HD_NextBottom).w
 	; Upper viewport: 216 world pixels / 108 scanlines in interlace.
-	move.w	#$710,d0
+	move.w	(Water_Level_1).w,d0
 	sub.w	(Camera_Y_pos).w,d0
 	ble.s	.topFull
 	cmpi.w	#216,d0
@@ -102260,11 +103141,23 @@ CPZ16HD_Precalculate:
 .topFull:
 	bset	#0,(CPZ16HD_NextFlags).w
 .topDone:
-	; Lower viewport starts at physical scanline 108.
-	move.w	#$710,d0
+	; 16TJ: use the proven CPZ2 lower-water H-INT geometry instead
+	; of 16TF's 232px window. On ARZ1, account for the P2 camera's
+	; +8px split offset, BUT still stop scheduling palette changes at
+	; 216px from the P2 origin, reserving the final 8 raster lines.
+	; With 232px, a late 64-colour H-INT could land at scanline 223,
+	; overlapping the next V-INT and flashing the Tails palette.
+	; For the last 16px of the P2 viewport, keep normal palette until
+	; the water surface moves further up; CPZ2 unchanged.
+	move.w	(Water_Level_1).w,d0
 	sub.w	(Camera_Y_pos_P2).w,d0
+	move.w	#216,d2
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.bottomGeometry16TF
+	addi.w	#8,d0
+.bottomGeometry16TF:
 	ble.s	.bottomFull
-	cmpi.w	#216,d0
+	cmp.w	d2,d0
 	bhs.s	.bottomDone
 	lsr.w	#1,d0
 	; Reserve >=8 scanlines after the P2 split to change CRAM safely.
@@ -102291,6 +103184,13 @@ CPZ16HD_Precalculate:
 	; Otherwise V-INT loads normal CRAM while the entire upper view
 	; is below the waterline, leaving Sonic's water transparent.
 	; Keep the P2 status/viewport path unchanged.
+	; 16TG: In ARZ 2P the entire lower viewport uses underwater
+	; colors whenever the CAMERA is fully below the water level.
+	; Do not reject the camera geometry based on Tails' status flag:
+	; the physics and camera may update on different frames. Keep the
+	; established CPZ2 status safety condition completely untouched.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	beq.s	.tailsReady16HF
 	btst	#status.player.underwater,(Sidekick+status).w
 	bne.s	.tailsReady16HF
 	bclr	#2,(CPZ16HD_NextFlags).w
@@ -102299,11 +103199,13 @@ CPZ16HD_Precalculate:
 	rts
 
 CPZ16HD_Snapshot:
-	; Called at the beginning of V-INT, INCLUDING lag frames. Do not
-	; use D0: V-INT uses it as the dispatch index immediately afterward.
-	; No modification whatsoever outside CPZ Act 2 cooperative mode.
+	; 16RR: snapshot for both CPZ2 and ARZ split-screen water.
+	; Do not touch the original 1P interrupt path.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.arzSnapshot16RR
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.w	.done
+.arzSnapshot16RR:
 	tst.w	(Two_player_mode).w
 	beq.w	.done
 	; 16KK: A pending 2P deferred Do_Updates belongs to the LAST
@@ -102484,6 +103386,20 @@ CPZ16HD_HInt:
 	rte
 
 CPZ16HD_CopyCRAM:
+	; 16TG: ARZ 2P palette H-INT is time-critical while the P2
+	; waterline is visible. Replace 32 repeated absolute-long VDP
+	; writes and the DBF loop with one data-port address + 32
+	; straight-line longword writes; no DMA or IRQ masking.
+	; CPZ2 retains the old routine for regression safety.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.original16TG
+	lea	(VDP_data_port).l,a1
+	move.l	#vdpComm($0000,CRAM,WRITE),VDP_control_port-VDP_data_port(a1)
+    rept 32
+	move.l	(a0)+,(a1)
+    endm
+	rts
+.original16TG:
 	; H-INT palette-only transfer; never changes any scroll/SAT register.
 	move.l	#vdpComm($0000,CRAM,WRITE),(VDP_control_port).l
 	moveq	#31,d1
@@ -102527,7 +103443,10 @@ CPZ2P_ApplySonicSuperWaterStats16IY:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	tst.b	(Super_Sonic_flag).w
 	beq.s	.done
 	btst	#status.player.underwater,(MainCharacter+status).w
@@ -102542,7 +103461,10 @@ CPZ2P_ApplyTailsSuperWaterStats16IY:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	tst.b	(CoopSuperTails_flag).w
 	beq.s	.done
 	btst	#status.player.underwater,(Sidekick+status).w
@@ -102560,7 +103482,30 @@ CPZ2P_ResetAirAtRespawn16IY:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.resetAir16TN	; original CPZ2 path stays unchanged
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
+	; 16TN: A death from an enemy can happen during the music countdown.
+	; Resume the shared track only if the partner no longer needs it.
+	; Do this BEFORE resetting air_left (ResumeMusic examines the old value).
+	movem.l	a0-a1,-(sp)
+	movea.l	a0,a1
+	jsr	(ResumeMusic).l
+	movem.l	(sp)+,a0-a1
+	; Discard the previous life's fixed-slot breath controller.  The
+	; native Sonic_Water/Tails_Water code recreates it on water entry.
+	cmpa.w	#Sidekick,a0
+	beq.s	.tails16TN
+	clr.b	(Sonic_BreathingBubbles+id).w
+	clr.b	(Sonic_BreathingBubbles+routine).w
+	clr.w	(Sonic_BreathingBubbles+obj0a_time_until_freeze).w
+	bra.s	.resetAir16TN
+.tails16TN:
+	clr.b	(Tails_BreathingBubbles+id).w
+	clr.b	(Tails_BreathingBubbles+routine).w
+	clr.w	(Tails_BreathingBubbles+obj0a_time_until_freeze).w
+.resetAir16TN:
 	move.b	#30,air_left(a0)
 .done:
 	rts
@@ -102569,7 +103514,10 @@ CPZ2P_RestoreSonicPhysics16IV:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	move.w	#$600,(Sonic_top_speed).w
 	move.w	#$C,(Sonic_acceleration).w
 	move.w	#$80,(Sonic_deceleration).w
@@ -102591,7 +103539,10 @@ CPZ2P_RestoreTailsPhysics16IV:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	move.w	#$600,(Tails_top_speed).w
 	move.w	#$C,(Tails_acceleration).w
 	move.w	#$80,(Tails_deceleration).w
@@ -102617,7 +103568,10 @@ CPZ2P_SonicCheckpointWater16IV:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	tst.b	(Water_flag).w
 	beq.s	.done
 	move.b	#30,air_left(a0)
@@ -102634,7 +103588,10 @@ CPZ2P_TailsCheckpointWater16IV:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	tst.b	(Water_flag).w
 	beq.s	.done
 	move.b	#30,air_left(a0)
@@ -102653,7 +103610,10 @@ CPZ2P_SonicHurtWaterExit16IV:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	tst.b	(Water_flag).w
 	beq.s	.done
 	btst	#status.player.underwater,status(a0)
@@ -102672,7 +103632,10 @@ CPZ2P_TailsHurtWaterExit16IV:
 	tst.w	(Two_player_mode).w
 	beq.s	.done
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.zoneOK16TN
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.done
+.zoneOK16TN:
 	tst.b	(Water_flag).w
 	beq.s	.done
 	btst	#status.player.underwater,status(a0)
@@ -102701,8 +103664,9 @@ CPZ2P_TailsHurtWaterExit16IV:
 ; all existing ROM offsets and gameplay systems remain unchanged.
 ; ---------------------------------------------------------------------------
 SonicHurtDMASafe16KQ:
-	cmp.b	(Sonic_LastLoadedDPLC).w,d0
-	beq.s	.done
+	; 16UI: six-byte fixed-size dispatch. Keeps every existing ROM
+	; offset and the original 16KQ hurt handling intact.
+	jmp	(ARZ2P_SonicRun30DMASafe16UI).l
 	cmpi.b	#$4E,d0
 	bne.s	.original
 	tst.w	(Two_player_mode_copy).w
@@ -102796,6 +103760,863 @@ ArtNem_Rocky2P16RQ_Main6: BINCLUDE "art/nemesis/Rocky 2P16RQ Main6.nem"
 ArtNem_Rocky2P16RQ_Extra6: BINCLUDE "art/nemesis/Rocky 2P16RQ Extra6.nem"
     even
 ArtNem_Rocky2P16RQ_Extra7: BINCLUDE "art/nemesis/Rocky 2P16RQ Extra7.nem"
+    even
+
+; ---------------------------------------------------------------------------
+; 16UI - ARZ Act 1/2 2P: Sonic running frame $30 DMA boundary repair.
+; The stock DPLC for frame $30 has a $200-byte block crossing ROM $60000.
+; Avoid crossing a Mega Drive VDP ROM DMA 128 KiB source page.
+; Rest of Sonic's frames, 1P, and other zones follow original 16KQ code.
+; Original 16KQ entry replaced by exactly a 6-byte JMP; do not insert
+; any bytes at that location or other ROM DMA sources may be displaced.
+; ---------------------------------------------------------------------------
+ARZ2P_SonicRun30DMASafe16UI:
+	cmp.b	(Sonic_LastLoadedDPLC).w,d0
+	beq.s	.alreadyLoaded16UI
+	cmpi.b	#$30,d0
+	bne.s	.original16UI
+	tst.w	(Two_player_mode).w
+	beq.s	.original16UI
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.original16UI
+	move.b	d0,(Sonic_LastLoadedDPLC).w
+	move.l	#ARZ2P_SonicRun30ArtSafe16UI,d1
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Sonic),d2
+	move.w	#tiles_to_words(23),d3
+	jmp	(QueueDMATransfer).l
+.original16UI:
+	; Jump directly after the original 6-byte cmp/beq, reusing the
+	; entire existing 16KQ hurt-frame code without copying or edits.
+	jmp	(SonicHurtDMASafe16KQ+6).l
+.alreadyLoaded16UI:
+	rts
+	even
+ARZ2P_SonicRun30ArtSafe16UI:
+	BINCLUDE "art/uncompressed/ARZ2P_Sonic_Run30_Safe16UI.bin"
+	even
+
+; 16UK: Obj1F ARZ 2P ONLY. The 1P and other zone mappings are unchanged.
+ARZ2P_Obj1F_Select16UK:
+	move.l #Obj1F_MapUnc_1115E,mappings(a0)
+	tst.w (Two_player_mode).w
+	beq.s .done
+	move.l #Map_ARZ2P_Obj1F_Falling_16UK,mappings(a0)
+.done:
+	rts
+	even
+
+; Queued during ARZ 2P level init, preserving existing 16UD DMA exactly.
+; New data: $8200..$82FF (4 interlaced 8x16 tiles), NOT in the old atlas.
+ARZ2P_Obj1F_QueueBoth16UK:
+	jsr (QueueDMATransfer).l
+	move.l #ARZ2P_Obj1F_BottomArt16UK,d1
+	move.w #$8200,d2
+	move.w #($100/2),d3
+	jsr (QueueDMATransfer).l
+	; 16UM: upload dedicated graphics for Obj18/23/2B in both ARZ acts, 2P only.
+	move.l #ARZ2P_ThreeObjectsArt16UM,d1
+	move.w #$8300,d2
+	move.w #(2048/2),d3
+	jsr (ARZ2P_Obj24_QueueAfter16UM).l
+	; 16UX: restore missing architectural terrain pieces in blank VRAM $6740..$6FFF.
+	move.l #ARZ2P_Terrain16UX_Art,d1
+	move.w #$6740,d2
+	move.w #($8C0/2),d3
+	jsr (ARZ2P_TerrainGroundQueue16VB).l
+	rts
+	even
+    include "mappings/sprite/ARZ_2P_Obj1F_Falling_16UK.asm"
+	even
+ARZ2P_Obj1F_BottomArt16UK:
+	BINCLUDE "art/uncompressed/ARZ_2P_Obj1F_Bottom_16UK.bin"
+	even
+
+; 16UM: only object mappings 18, 23 and 2B in ARZ 2P; boss untouched.
+    include "mappings/sprite/ARZ_2P_Pillars_Platforms_16UM.asm"
+    even
+ARZ2P_ThreeObjectsArt16UM:
+    BINCLUDE "art/uncompressed/ARZ_2P_ThreeObjects_16UM.bin"
+    even
+; 16UN: correct graphics for Obj82 Falling Pillar, ARZ Act 1+2, 2P only.
+; Existing VRAM $0000-$7EBF remains byte-for-byte unchanged.
+ARZ2P_Obj82_Setup16UN:
+    move.w #make_art_tile(ArtTile_ArtKos_LevelArt,0,0),art_tile(a0)
+    tst.w (Two_player_mode).w
+    beq.s .done
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .done
+    move.l #Map_ARZ2P_Obj82_16UN,mappings(a0)
+.done:
+    rts
+    even
+    include "mappings/sprite/ARZ_2P_Obj82_16UN.asm"
+    even
+; 16UP - ARZ 2P-only leaves sound, no visible leaf particles.
+; Called only after the original speed threshold was reached.
+ARZ2P_LeavesSoundOnly16UP:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    move.w #SndID_Leaves,d0
+    jmp (PlaySound).l
+.stock:
+    lea (Obj2C_Speeds).l,a3
+    jmp (loc_261E4+6).l
+    even
+
+; The recovery bubble Obj24 has a dedicated mapping, never shared with Obj0A.
+ARZ2P_Obj24_SetMapping16UP:
+    move.l #Map_CPZ2P_BubblesSonic16GV,mappings(a0)
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .done
+    move.l #Map_ARZ2P_RecoveryAir16UP,mappings(a0)
+.done:
+    rts
+    even
+
+; Generator may be in either Sonic's or Tails' split-screen viewport.
+; Keep 1P and other zones' on-screen flag behavior unchanged.
+ARZ2P_Obj24_GenerationGuard16UP:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$280,d0
+    bls.s .active
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse_P2).w,d0
+    cmpi.w #$280,d0
+    bls.s .active
+    bra.s .inactive
+.stock:
+    tst.b render_flags(a0)
+    bmi.s .active
+.inactive:
+    addq.l #4,sp
+    jmp (loc_1FACE).l
+.active:
+    rts
+    even
+
+; Original 1P/other-zone camera check preserved, ARZ 2P checks both.
+ARZ2P_Obj24_TwoCameras16UP:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$280,d0
+    bls.s .visible
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse_P2).w,d0
+    cmpi.w #$280,d0
+    bls.s .visible
+    jmp (JmpTo15_DeleteObject).l
+.visible:
+    jmp (loc_1FACE+20).l
+.stock:
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    jmp (loc_1FACE+8).l
+    even
+
+; Called from existing queue; original 16UM transfer must execute first.
+ARZ2P_Obj24_QueueAfter16UM:
+    jsr (QueueDMATransfer).l
+    move.l #ARZ2P_RecoveryBubblesArt16UP,d1
+    move.w #$8B00,d2
+    move.w #($480/2),d3 ; two independent 1P emitter frames
+    jmp (QueueDMATransfer).l
+    even
+
+    include "mappings/sprite/ARZ2P_RecoveryAir_16UP.asm"
+    even
+ARZ2P_RecoveryBubblesArt16UP:
+    BINCLUDE "art/uncompressed/ARZ2P_RecoveryBubbles_16UP.bin"
+    even
+; ARZ 16UQ: sound of foliage remains, but no visible leaves in cooperative mode.
+; Called from a 20-byte, size-preserving guard in Obj2C_Main.
+ARZ2P_LeavesCameras16UQ:
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$280,d0
+    bls.s .active
+    tst.w (Two_player_mode).w
+    beq.s .delete
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .delete
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse_P2).w,d0
+    cmpi.w #$280,d0
+    bls.s .active
+.delete:
+    addq.l #4,sp      ; discard only the helper JSR return, then follow stock delete
+    jmp (JmpTo29_DeleteObject).l
+.active:
+    rts
+    even
+
+; Preserve the original speed test in all 1P/other-zone cases. In ARZ 2P,
+; collision (with Sonic or Tails) plays original SndID_Leaves, even at low speed.
+; No leaves are created: the existing 16UP leaves hook at loc_261E4 handles sound.
+ARZ2P_LeavesContact16UQ:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    jmp (loc_261E4).l
+.stock:
+    mvabs.w x_vel(a2),d0
+    cmpi.w #$200,d0
+    bhs.s .play
+    mvabs.w y_vel(a2),d0
+    cmpi.w #$200,d0
+    blo.s .no_sound
+.play:
+    jmp (loc_261E4).l
+.no_sound:
+    jmp (loc_261C2).l
+    even
+
+; 16UR: Obj24 2P-only visibility repair, independent from Obj0A.
+; Keep the original frame graphics (large 1P bubble frames F4/F5/F6).
+; Only make large breath bubbles and floor emitter high priority in ARZ 2P
+; so the sprite outlines cannot vanish behind high-priority foreground tiles.
+ARZ2P_Obj24_Priority16UR:
+    move.w #make_art_tile($380,0,1),art_tile(a0)
+    tst.w (Two_player_mode).w
+    beq.s .done
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .done
+    tst.b subtype(a0)
+    bmi.s .top
+    cmpi.b #2,subtype(a0)
+    bne.s .done
+.top:
+    ori.w #$8000,art_tile(a0)
+.done:
+    rts
+    even
+
+; Frame culling must not delete rising/expanding bubbles visible in the
+; other viewport. Stock on-screen flag is kept in 1P and other zones.
+ARZ2P_Obj24_VisibleEither16UR:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$280,d0
+    bls.s .visible
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse_P2).w,d0
+    cmpi.w #$280,d0
+    bls.s .visible
+    moveq #0,d0
+    rts
+.stock:
+    moveq #0,d0
+    btst #render_flags.on_screen,render_flags(a0)
+    beq.s .out
+.visible:
+    moveq #1,d0
+.out:
+    rts
+    even
+ARZ2P_Obj24_ChildVisible13_16UR:
+    jsr (ARZ2P_Obj24_VisibleEither16UR).l
+    tst.b d0
+    beq.s .delete
+    rts
+.delete:
+    addq.l #4,sp
+    jmp (JmpTo13_DeleteObject).l
+    even
+ARZ2P_Obj24_ChildVisible14_16UR:
+    jsr (ARZ2P_Obj24_VisibleEither16UR).l
+    tst.b d0
+    beq.s .delete
+    rts
+.delete:
+    addq.l #4,sp
+    jmp (JmpTo14_DeleteObject).l
+    even
+
+; ===========================================================================
+; 16US: Aquatic Ruin Act1/Act2 2P, fewer falling CHUNKS (OOZ 16QH technique).
+; Fixed-size six-byte hooks above preserve original offsets, DMA boundaries,
+; original group art, all platform trigger/collision code and all 1P routines.
+; ===========================================================================
+ARZ2P_Obj1F_DebrisDispatch16US:
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .other
+    tst.w (Two_player_mode).w
+    beq.s .other
+    ; The JSR is only a hook: discard its own return and tail-call the
+    ; complete four-group original Obj1F breakup (same as OOZ 16QH).
+    addq.l #4,sp
+    jmp (ARZ2P_Obj1F_CreateGroups16US).l
+.other:
+    ; Reproduce the exact CCR result the original 6-byte CMP would've left.
+    cmpi.b #oil_ocean_zone,(Current_Zone).w
+    rts
+    even
+
+; Four complete 32x16 pieces instead of eight 16x16 fragments. The original
+; Obj1F standing, delay, gravity, landing and Smash SFX routines remain active.
+ARZ2P_Obj1F_CreateGroups16US:
+    move.l d6,-(sp)  ; safeguard global object-loop register
+    lea (ARZ2P_Obj1F_GroupDelays16US).l,a4
+    moveq #3,d1     ; four objects including the original
+    moveq #0,d6     ; group frame index
+    move.b id(a0),d4
+    move.b render_flags(a0),d5
+    andi.b #~(1<<render_flags.static_mappings),d5
+    movea.l a0,a1
+    bra.s .init
+.next:
+    jsr (AllocateObject).l
+    bne.s .done
+    clr.b collapsing_platform_stood_on_flag(a1)
+.init:
+    move.b #4,routine(a1)
+    move.b d4,id(a1)
+    move.l #Map_ARZ2P_Obj1F_Groups16US,mappings(a1)
+    move.b d6,mapping_frame(a1)
+    move.b d5,render_flags(a1)
+    move.w x_pos(a0),x_pos(a1)
+    move.w y_pos(a0),y_pos(a1)
+    clr.w x_vel(a1)
+    clr.w y_vel(a1)
+    move.w art_tile(a0),art_tile(a1)
+    move.b priority(a0),priority(a1)
+    move.b width_pixels(a0),width_pixels(a1)
+    move.b y_radius(a0),y_radius(a1)
+    move.b (a4)+,collapsing_platform_delay_counter(a1)
+    cmpa.l a0,a1
+    bhs.s .skipDisplay
+    jsr (DisplaySprite2).l
+.skipDisplay:
+    addq.w #1,d6
+    dbf d1,.next
+.done:
+    move.l (sp)+,d6
+    jsr (DisplaySprite).l
+    move.w #SndID_Smash,d0
+    jmp (PlaySound).l
+ARZ2P_Obj1F_GroupDelays16US:
+    dc.b $0C,$12,$18,$0F ; 12,18,24,15 frames, staggered gentle collapse
+    even
+
+; Obj2B breakup call occurs after the original rising animation and contact
+; logic. The 2P handler groups the FULL mapping pieces (all pixels retained).
+ARZ2P_Obj2B_DebrisDispatch16US:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    cmpi.b #7,mapping_frame(a0)
+    blo.s .stock
+    cmpi.b #13,mapping_frame(a0)
+    bhi.s .stock
+    addq.l #4,sp  ; skip this hook's return, keep caller's BSR return
+    jmp (ARZ2P_Obj2B_CreateGroups16US).l
+.stock:
+    moveq #0,d0
+    move.b mapping_frame(a0),d0
+    rts
+    even
+
+; Soft outward momentum with stock gravity ($18/frame) and a few frames of
+; stagger. 3 chunks for shortest pillar; 4 for all taller pillars.
+ARZ2P_Obj2B_CreateGroups16US:
+    movem.l d4-d7/a2-a4,-(sp)
+    moveq #0,d7
+    move.b mapping_frame(a0),d7
+    subi.w #7,d7
+    moveq #3,d1       ; 4 groups: DBF count 3
+    tst.w d7
+    bne.s .countOK
+    moveq #2,d1       ; shortest pillar: 3 groups
+.countOK:
+    lsl.w #2,d7       ; 4 table entries per original frame (7..13)
+    moveq #0,d6       ; group counter
+    lea (ARZ2P_Obj2B_GroupVel16US).l,a4
+    lea (ARZ2P_Obj2B_GroupWait16US).l,a2
+    move.b id(a0),d4
+    move.b render_flags(a0),d5
+    andi.b #~(1<<render_flags.static_mappings),d5
+    movea.l a0,a1
+    bra.s .init
+.next:
+    jsr (AllocateObjectAfterCurrent).l
+    bne.s .done
+    clr.b objoff_3F(a1)
+.init:
+    move.b #4,routine(a1)
+    move.b d4,id(a1)
+    move.l #Map_ARZ2P_Obj2B_Groups16US,mappings(a1)
+    move.w d7,d0
+    add.w d6,d0
+    move.b d0,mapping_frame(a1)
+    move.b d5,render_flags(a1)
+    move.w x_pos(a0),x_pos(a1)
+    move.w y_pos(a0),y_pos(a1)
+    move.w art_tile(a0),art_tile(a1)
+    move.b priority(a0),priority(a1)
+    move.b width_pixels(a0),width_pixels(a1)
+    move.w (a4)+,x_vel(a1)
+    move.w (a4)+,y_vel(a1)
+    move.b (a2)+,objoff_3F(a1)
+    addq.w #1,d6
+    dbf d1,.next
+.done:
+    movem.l (sp)+,d4-d7/a2-a4
+    move.w #SndID_SlowSmash,d0
+    jmp (PlaySound).l
+ARZ2P_Obj2B_GroupVel16US:
+    dc.w -$C0,-$160, -$40,-$180, $40,-$170, $C0,-$150
+ARZ2P_Obj2B_GroupWait16US:
+    dc.b 0,3,6,9
+    even
+
+    include "mappings/sprite/ARZ_2P_DebrisGroups_16US.asm"
+    even
+
+; ===========================================================================
+; 16UT -- Only ARZ Act 1/Act 2 cooperative: keep original foliage SFX E5.
+; The original Obj2C_Main 1P path checks one collision bit per 16-frame
+; phase and clears both bits every update, so a Tails-only encounter can
+; be erased without ever reaching bit 1. 16UT consumes both bits (1 = Sonic,
+; 2 = Tails) each update.  No falling leaves are spawned.
+; The guard preserves all Obj2C_Main hook addresses (6-byte JSR).  It
+; preserves stock code in 1P and in all other zones by tail-jumping to
+; the existing 16UQ two-camera guard.
+ARZ2P_LeavesBothPlayers16UT:
+    tst.w (Two_player_mode).w
+    beq.w .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.w .stock
+    ; Same viewport condition as 16UQ, independently of either player.
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$280,d0
+    bls.s .active
+    move.w x_pos(a0),d0
+    andi.w #$FF80,d0
+    sub.w (Camera_X_pos_coarse_P2).w,d0
+    cmpi.w #$280,d0
+    bls.s .active
+    addq.l #4,sp                 ; pop ONLY hook return
+    jmp (JmpTo29_DeleteObject).l
+.active:
+    move.b collision_property(a0),d0
+    clr.b collision_property(a0)
+    andi.b #3,d0                ; original special-collision flags for players
+    beq.s .tick
+    tst.b objoff_2E(a0)         ; limit repeated SFX during continuous touch
+    bne.s .tick
+    move.b #12,objoff_2E(a0)    ; ~0.2 sec, works for either player
+    move.w #SndID_Leaves,d0     ; same original SFX, PSG3
+    jsr (PlaySound).l
+.tick:
+    tst.b objoff_2E(a0)
+    beq.s .done
+    subq.b #1,objoff_2E(a0)
+.done:
+    addq.l #4,sp                 ; Obj2C_Main was entered via JMP, not BSR
+    rts                         ; return to object manager (skip stock handler)
+.stock:
+    jmp (ARZ2P_LeavesCameras16UQ).l
+    even
+
+; 16UX - supplementary 8x16 terrain art for ARZ Act 1+2 coop only
+	even
+ARZ2P_Terrain16UX_Art:
+	BINCLUDE "art/uncompressed/ARZ_2P_Terrain16UX.bin"
+	even
+
+; 16VB - exclusive terrain graphic restoration, ARZ 2P Act 1 + Act 2.
+; Preserve the earlier terrain DMA and use only the two empty 8x16 pairs
+; at VRAM $7100-$717F. The object art begins at $7180.
+	even
+ARZ2P_TerrainGroundQueue16VB:
+	jsr (QueueDMATransfer).l       ; unchanged 16UX DMA at $6740-$6FFF
+	move.l #ARZ2P_TerrainGroundArt16VB,d1
+	move.w #$7100,d2
+	move.w #($80/2),d3
+	jsr (QueueDMATransfer).l
+	rts
+	even
+ARZ2P_TerrainGroundArt16VB:
+	BINCLUDE "art/uncompressed/ARZ_2P_TerrainGround16VB.bin"
+	even
+
+; 16VI - Grounder ($8E) in Aquatic Ruin 2P only.
+; Use the dynamic pool for mobile Grounders instead of binding them to their spawn chunk.
+; Keep the normal respawn entry, and fall back to the original chunk if no dynamic slot.
+ARZGrounderLoad16VI:
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.s .stock
+	cmpi.b #ObjID_GrounderInWall2,4(a0)
+	bne.s .stock
+	tst.b 2(a0)
+	bpl.s .stock                 ; only placements with a respawn entry
+	jsr (AllocateObject).l
+	beq.s .loaded
+	jsr (AllocateObject_2P).l
+	beq.s .loaded
+	bclr #7,2(a2,d2.w)            ; both pools full: do not mark a nonexistent object loaded
+	moveq #1,d0
+	rts
+.loaded:
+	jmp (ChkLoadObj_2P_LoadData).l
+.stock:
+	btst #4,2(a0)                ; exact original test for every other object
+	jmp (ARZGrounderLoadStockBranch16VI).l
+	even
+
+; Draw above high-priority waterfall tiles. Despawn dynamic Grounder only
+; outside the horizontal ranges of BOTH cameras, including all three loaded chunks and a one-chunk rear margin.
+; No changes to motion, collision, animation, 1P, the wall-hidden $8D or other zones.
+ARZGrounderDisplay16VI:
+	tst.w (Two_player_mode).w
+	beq.s .stock
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.s .stock
+	cmpi.b #ObjID_GrounderInWall2,id(a0)
+	bne.s .stock
+	ori.w #$8000,art_tile(a0)
+	cmpa.w #Dynamic_Object_RAM_2P_End,a0
+	bhs.s .stock                 ; fallback chunk slot: leave stock lifetime unchanged
+	move.w x_pos(a0),d0
+	move.w d0,d1
+	sub.w (Camera_X_pos_coarse).w,d0
+	addi.w #$100,d0
+	cmpi.w #$3FF,d0
+	bls.s .draw
+	sub.w (Camera_X_pos_coarse_P2).w,d1
+	addi.w #$100,d1
+	cmpi.w #$3FF,d1
+	bls.s .draw
+	lea (Object_Respawn_Table).w,a2
+	moveq #0,d0
+	move.b respawn_index(a0),d0
+	beq.s .delete
+	bclr #7,Obj_respawn_data-Object_Respawn_Table(a2,d0.w)
+.delete:
+	jmp (DeleteObject).l
+.draw:
+	jmp (DisplaySprite).l
+.stock:
+	jmp (JmpTo39_MarkObjGone).l
+	even
+
+; 16VJ: ARZ 2P Whisp ($8C) and Chop Chop ($91), without modifying 16VI Grounder.
+; Only respawn-tracked placements migrate. Reserve eight free slots for normal dynamic effects.
+ARZMobileLoad16VJ:
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.s .original
+	cmpi.b #ObjID_Whisp,4(a0)
+	beq.s .mobile
+	cmpi.b #ObjID_ChopChop,4(a0)
+	bne.s .original
+.mobile:
+	tst.b 2(a0)
+	bpl.s .original
+	lea (Dynamic_Object_RAM).w,a1
+	moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+	moveq #9,d1
+.scan:
+	tst.b id(a1)
+	bne.s .next
+	subq.w #1,d1
+	beq.s .room
+.next:
+	lea next_object(a1),a1
+	dbf d0,.scan
+	bra.s .fallback
+.room:
+	jsr (AllocateObject).l
+	beq.s .loaded
+.fallback:
+	jsr (AllocateObject_2P).l
+	beq.s .loaded
+	bclr #7,2(a2,d2.w)
+	moveq #1,d0
+	rts
+.loaded:
+	jmp (ChkLoadObj_2P_LoadData).l
+.original:
+	jmp (ARZGrounderLoad16VI).l
+	even
+
+; Dynamic mobile enemies survive outside their original chunk until outside both camera ranges.
+; The stock chunk slot fallback and 1P use original logic. No priority or graphics changes.
+ARZMobileDisplay16VJ:
+	tst.w (Two_player_mode).w
+	beq.s .stock
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.s .stock
+	cmpa.w #Dynamic_Object_RAM_2P_End,a0
+	bhs.s .stock
+	move.w x_pos(a0),d0
+	move.w d0,d1
+	sub.w (Camera_X_pos_coarse).w,d0
+	addi.w #$100,d0
+	cmpi.w #$3FF,d0
+	bls.s .draw
+	sub.w (Camera_X_pos_coarse_P2).w,d1
+	addi.w #$100,d1
+	cmpi.w #$3FF,d1
+	bls.s .draw
+	lea (Object_Respawn_Table).w,a2
+	moveq #0,d0
+	move.b respawn_index(a0),d0
+	beq.s .delete
+	bclr #7,Obj_respawn_data-Object_Respawn_Table(a2,d0.w)
+.delete:
+	jmp (DeleteObject).l
+.draw:
+	jmp (DisplaySprite).l
+.stock:
+	jmp (MarkObjGone).l
+	even
+
+; Same output registers and distances as Obj_GetOrientationToPlayer.
+; ARZ 2P only: valid player routine = control (2) or hurt (4).
+; Carry set when neither player is active. Otherwise carry clear.
+ARZMobileTarget16VJ:
+	tst.w (Two_player_mode).w
+	beq.w .stock
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.w .stock
+	moveq #0,d0
+	moveq #0,d1
+	lea (MainCharacter).w,a1
+	move.w x_pos(a0),d2
+	sub.w x_pos(a1),d2
+	mvabs.w d2,d4
+	cmpi.b #2,routine(a1)
+	beq.s .mainOK
+	cmpi.b #4,routine(a1)
+	beq.s .mainOK
+	move.w #$FFFF,d4
+.mainOK:
+	lea (Sidekick).w,a2
+	move.w x_pos(a0),d3
+	sub.w x_pos(a2),d3
+	mvabs.w d3,d5
+	cmpi.b #2,routine(a2)
+	beq.s .sideOK
+	cmpi.b #4,routine(a2)
+	beq.s .sideOK
+	move.w #$FFFF,d5
+.sideOK:
+	cmp.w d5,d4
+	bhi.s .side
+	cmpi.w #$FFFF,d4
+	beq.s .none
+	bra.s .orient
+.side:
+	movea.l a2,a1
+	move.w d3,d2
+.orient:
+	tst.w d2
+	bpl.s .y
+	addq.w #2,d0
+.y:
+	move.w y_pos(a0),d3
+	sub.w y_pos(a1),d3
+	bhs.s .valid
+	addq.w #2,d1
+.valid:
+	tst.w d0
+	rts
+.none:
+	ori #1,ccr
+	rts
+.stock:
+	jsr (Obj_GetOrientationToPlayer).l
+	tst.w d0
+	rts
+	even
+
+ARZWhispTarget16VJ:
+	bsr.w ARZMobileTarget16VJ
+	bcs.s .idle
+	bclr #status.npc.x_flip,status(a0) ; displaced instruction
+	rts
+.idle:
+	addq.l #4,sp ; discard wrapper return; timer still advances, no movement toward dead players
+	jmp (Obj8C_Animate).l
+	even
+
+ARZChopSense16VJ:
+	bsr.w ARZMobileTarget16VJ
+	bcc.s .valid
+	move.w #$7FFF,d2 ; force normal range test to fail
+	move.w #$7FFF,d3
+.valid:
+	move.w d2,d4 ; displaced instruction
+	rts
+	even
+
+ARZChopCharge16VJ:
+	bsr.w ARZMobileTarget16VJ
+	bcs.s .patrol
+	lsr.w #1,d0 ; displaced instruction
+	rts
+.patrol:
+	move.b #2,routine(a0) ; no live target: return to normal patrol
+	move.w #$200,Obj91_move_timer(a0)
+	clr.w y_vel(a0)
+	moveq #$40,d0
+	btst #status.npc.x_flip,status(a0)
+	bne.s .speed
+	neg.w d0
+.speed:
+	move.w d0,x_vel(a0)
+	addq.l #4,sp
+	jmp (Obj91_Animate).l
+	even
+
+; 16VK: ARZ 2P animal graphics after a Badnik is destroyed / capsule releases animals.
+; Original 1P and OOZ 16RQ dispatch preserved, with no change to Obj27, AI,
+; level art, sprite priority, object allocation, or the global PLC table.
+; Main bank B000-B47F ends immediately before the standard explosion at B480.
+; Two extra 8x16 Flicky patterns at BD00-BD7F reuse the stock small-bubble art
+; that has no active ARZ 2P references (Obj0A uses 7000, Obj24 uses 8B00).
+; StdWtr is queued before animal loading. Super Sonic stars at BE40 untouched.
+ARZ2P_AnimalLoad16VK:
+	tst.w (Two_player_mode).w
+	beq.s .stock
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.s .stock
+	; Copy exactly two PLC entries, same queue footprint as original ARZ PLC.
+	movem.l a1-a2,-(sp)
+	lea (ARZ2P_AnimalPLC16VK).l,a1
+	lea (Plc_Buffer).w,a2
+.find:
+	tst.l (a2)
+	beq.s .copy
+	addq.w #6,a2
+	bra.s .find
+.copy:
+	moveq #1,d0
+.loop:
+	move.l (a1)+,(a2)+
+	move.w (a1)+,(a2)+
+	dbf d0,.loop
+	movem.l (sp)+,a1-a2
+	rts
+.stock:
+	jmp (OOZ2P_LoadAnimalPLC16RQ).l
+	even
+ARZ2P_AnimalPLC16VK:
+	dc.l ArtNem_ARZ2P_Animals16VK_Main
+	dc.w $B000
+	dc.l ArtNem_ARZ2P_Flicky16VK_Extra
+	dc.w $BD00
+	even
+ARZ2P_AnimalMap16VK:
+	tst.w (Two_player_mode).w
+	beq.s .stock
+	cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+	bne.s .stock
+	cmpi.b #2,animal_ground_routine_base(a0)
+	bne.s .flicky
+	move.l #Map_Pecky_OOZ2P16RQ,mappings(a0)
+	move.w #make_art_tile(ArtTile_ArtNem_Animal_1,0,0),art_tile(a0)
+	bra.s .stock
+.flicky:
+	cmpi.b #5,animal_ground_routine_base(a0)
+	bne.s .stock
+	move.l #Map_ARZ2P_Flicky16VK,mappings(a0)
+	clr.w art_tile(a0) ; absolute 2P indices in Flicky mapping
+.stock:
+	jmp (OOZ2P_AnimalMapping16RQ).l ; original pointer conversion + radius
+	even
+	include "mappings/sprite/ARZ_2P_Flicky16VK.asm"
+ArtNem_ARZ2P_Animals16VK_Main:
+	BINCLUDE "art/nemesis/ARZ_2P_Animals16VK_Main.nem"
+	even
+ArtNem_ARZ2P_Flicky16VK_Extra:
+	BINCLUDE "art/nemesis/ARZ_2P_Flicky16VK_Extra.nem"
+	even
+
+; 16VL: ARZ 2P lag-frame vertical scroll coherence.
+; E7F0/E7F2 are the existing Plane B bank sector cache; E7F4..E7F8
+; are unused RAM in the same reserved E740-E7FF region.
+; Lag VINT must not mix the previous HScroll/banks with new VScroll.
+ARZ2P_LastVScroll16VL equ $FFFFE7F4
+ARZ2P_VScrollValid16VL equ $FFFFE7F8
+ARZ2P_CommitVScroll16VL:
+    move.l (Vscroll_Factor).w,(VDP_data_port).l
+    tst.w (Two_player_mode).w
+    beq.s .done
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .done
+    clr.b (ARZ2P_VScrollValid16VL).w
+    tst.b (Level_started_flag).w
+    beq.s .done
+    btst #GameModeFlag_TitleCard,(Game_Mode).w
+    bne.s .done
+    cmpi.b #VintID_Level,(Vint_routine).w
+    beq.s .commit
+    cmpi.b #VintID_Pause,(Vint_routine).w
+    bne.s .done
+.commit:
+    move.l (Vscroll_Factor).w,(ARZ2P_LastVScroll16VL).w
+    st.b (ARZ2P_VScrollValid16VL).w
+.done:
+    rts
+ARZ2P_LagVScroll16VL:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    tst.b (Level_started_flag).w
+    beq.s .stock
+    tst.b (ARZ2P_VScrollValid16VL).w
+    beq.s .stock
+    move.l (ARZ2P_LastVScroll16VL).w,(VDP_data_port).l
+    rts
+.stock:
+    move.l (Vscroll_Factor).w,(VDP_data_port).l
+    rts
+ARZ2P_LagP2VScroll16VL:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    tst.b (Level_started_flag).w
+    beq.s .stock
+    tst.b (ARZ2P_VScrollValid16VL).w
+    beq.s .stock
+    ; Vscroll_Factor_P2_HInt already holds the last completed VINT value.
+    rts
+.stock:
+    move.l (Vscroll_Factor_P2).w,(Vscroll_Factor_P2_HInt).w
+    rts
+ARZ2P_ResetVScroll16VL:
+    move.w #$FFFF,($FFFFE7F2).w
+    clr.b (ARZ2P_VScrollValid16VL).w
+    rts
     even
 
 ; end of 'ROM'
