@@ -827,7 +827,7 @@ Vint_Level:
 	bne.s	.arzVBlankDone16TF
 	btst	#GameModeFlag_TitleCard,(Game_Mode).w
 	bne.s	.arzVBlankDone16TF
-	jsr	(ARZ2P_StreamBanks_16SU).l
+	jsr	(ARZBossStreamBudget16VV).l
 .arzVBlankDone16TF:
 	dma68kToVDP Horiz_Scroll_Buf,VRAM_Horiz_Scroll_Table,VRAM_Horiz_Scroll_Table_Size,VRAM
 
@@ -893,8 +893,9 @@ Vint_Level:
 ; sub_7E6: Demo_Time:
 Do_Updates:
 	jsrto	JmpTo_LoadTilesAsYouMove
-	jsr	(HudUpdate).l
-	bsr.w	ProcessDPLC2
+	jsr	(ARZBossHudPLC16VV).l
+	nop
+	nop
 	tst.w	(Demo_Time_left).w	; is there time left on the demo?
 	beq.w	+			; if not, branch
 	subq.w	#1,(Demo_Time_left).w	; subtract 1 from time left in demo
@@ -4832,7 +4833,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(CoopTitleBossShortcuts16AI).l
+	jsr	(CoopTitleMCZShortcut16WP).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -6691,6 +6692,8 @@ SetLevelEndType:
 	beq.w	.normalEnding16AJ
 	; TESTE 16AJ: nao deixar a placa finalizar o atalho de boss
 	; antes da transicao de duas cameras para a arena cooperativa.
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	beq.w	.normalEnding16AJ
 	cmpi.b	#2,($FFFFFF61).w
 	beq.s	.normalEnding16AJ
 	cmpi.b	#3,($FFFFFF61).w
@@ -7130,7 +7133,7 @@ LoadZoneTiles:
 	move.l	#ARZ2P_ExtraTiles_16UD,d1
 	move.w	#$7180,d2
 	move.w	#($D40/2),d3
-	jsr	(ARZ2P_Obj1F_QueueBoth16UK).l
+	jsr	(ARZCanopyQueue16WI).l
 	move.b	#VintID_TitleCard,(Vint_routine).w
 	bsr.w	WaitForVint
 	bsr.w	RunPLC_RAM
@@ -16311,7 +16314,7 @@ DeformBgLayer:
 	jsr	(CoopBossArenaCenterVert16BE).l
 	bra.s	.coopVertDone16AU
 .coopNormalVert16AU:
-	bsr.w	ScrollVerti
+	jsr	(ARZBossScrollP1Y16VR).l
 .coopVertDone16AU:
 	lea	(Verti_block_crossed_flag).w,a2
 	bsr.w	SetVertiScrollFlags
@@ -16393,6 +16396,14 @@ DeformBgLayerAfterScrollVert:
 	move.b	(sp)+,(Camera_Max_Y_Pos_Changing).w
 	bra.s	.mczP2ScrollDone16EL
 .mczP2NormalScroll16EL:
+	; 16VW: independently latch P2 approach at its own camera X=$2810.
+	cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s .normalARZ16VP
+	jsr (ARZBossApproachP2_16VW).l
+	beq.s .normalARZ16VP
+	jsr (ARZBossScrollP2Y16VP).l
+	bra.s .mczP2ScrollDone16EL
+.normalARZ16VP:
 	bsr.w	ScrollVerti
 .mczP2ScrollDone16EL:
 	lea	(Verti_block_crossed_flag_P2).w,a2
@@ -19247,8 +19258,8 @@ SwScrl_ARZ_2P_16RW:
 	; 16SM: restore continuous 1:1 vertical world positioning.
 	; A background row streamer updates the Plane B ring as we cross
 	; 16px boundaries; no short 112px repeated plant texture.
-	move.w	(Camera_Y_pos).w,d0
-	subi.w	#$180,d0
+	jsr	(ARZBGAltitudeP116VY).l
+	nop
 	; ARZ shared 2P BG: avoid negative world Y wrapping into deep map rows.
 	bpl.s	.bgTopP1_16UA
 	moveq	#0,d0
@@ -19269,7 +19280,8 @@ SwScrl_ARZ_2P_16RW:
 	lea	(ARZ2P_RowHeights_16RW).l,a3
 	lea	(Horiz_Scroll_Buf).w,a1
 	move.w	(Camera_BG_Y_pos).w,d1
-	andi.w	#$1FF,d1
+	nop
+	nop
 	lsr.w	#1,d1
 	move.w	(Camera_X_pos).w,d0
 	neg.w	d0
@@ -19284,8 +19296,8 @@ SwScrl_ARZ_2P_16RW:
 	lsr.l	#8,d0
 	move.w	d0,(Camera_BG_X_pos_P2).w
 	; 16SM: Tails keeps an independent absolute BG Y coordinate.
-	move.w	(Camera_Y_pos_P2).w,d0
-	subi.w	#$180,d0
+	jsr	(ARZBGAltitudeP216VY).l
+	nop
 	; Same top clamp for Tails' independent camera and BG bank.
 	bpl.s	.bgTopP2_16UA
 	moveq	#0,d0
@@ -19295,8 +19307,8 @@ SwScrl_ARZ_2P_16RW:
 	; P2's VRAM region begins at Y=256, so the delta is $28.
 	; Its 16px sectors guarantee <=15px phase plus 232px viewport,
 	; keeping the entire P2 image inside VRAM $E800-$EFFF.
-	andi.w	#$F,d0
-	addi.w	#$28,d0
+	jsr	(ARZBossSelectP2Phase16VV).l
+	nop
 	move.w	d0,(Vscroll_Factor_P2_BG).w
 	move.w	(Camera_Y_pos_P2).w,(Vscroll_Factor_P2_FG).w
 	subi.w	#screen_height,(Vscroll_Factor_P2_FG).w
@@ -19312,15 +19324,16 @@ SwScrl_ARZ_2P_16RW:
 	; do not subtract 8px from the world BG band position.
 	lea	(Horiz_Scroll_Buf+(112-4)*4).w,a1
 	move.w	(Camera_BG_Y_pos_P2).w,d1
-	andi.w	#$1FF,d1
+	nop
+	nop
 	lsr.w	#1,d1
-	andi.w	#$FF,d1
+	nop
+	nop
 	move.w	(Camera_X_pos_P2).w,d0
 	neg.w	d0
 	swap	d0
 	move.w	#112+4-1,d2
-	bsr.w	ARZ2P_FillRows_16RW
-	rts
+	jmp	(ARZBossWaterAfterScroll16VT).l ; same six bytes as BSR.W + RTS
 
 ; ===========================================================================
 ; 16TF: Aquatic Ruin Act 1, independent name-table background banks.
@@ -19331,8 +19344,7 @@ SwScrl_ARZ_2P_16RW:
 ARZ2P_StreamBanks_16SU:
     movem.l d0-d7/a0-a6,-(sp)
     ; Tails first - 16px step sectors, P2 lower 256px bank.
-    move.w  (Camera_BG_Y_pos_P2).w,d0
-    asr.w   #4,d0
+    jsr     (ARZBossP2Sector16VV).l
     cmp.w   ($FFFFE7F2).w,d0
     beq.s   .p1_16TF
     move.w  d0,($FFFFE7F2).w
@@ -19534,8 +19546,8 @@ ARZ2P_BuildRates_16RW:
 	; row 2. The visible mountain band at row 3 retains 1/10 parallax;
 	; the green bands 4-15 are unchanged from 16SH (foreground 1:1).
 	; ARZ1/2P only, independent for P1 and P2; 1P untouched.
-	lea	(TempArray_LayerDef).w,a2
-	move.w	d0,(a2)+	; row 0: wrapped lower vegetation, foreground 1:1
+	jmp	(ARZRates16WC).l
+ARZRatesAct1Resume16WC:
 	move.w	d0,(a2)+	; row 1: wrapped leafy vegetation, foreground 1:1
 	move.w	d0,(a2)+	; row 2: leafy foliage, foreground 1:1
 	moveq	#0,d3
@@ -19575,9 +19587,7 @@ ARZ2P_BuildRates_16RW:
 ; Saves d0.hi; replaces only the background X half of each longword.
 ARZ2P_FillRows_16RW:
 .moveToRow16RW:
-	moveq	#0,d5
-	move.b	(a3)+,d5
-	sub.w	d5,d1
+	jmp	(ARZFill16WC).l
 	bcs.s	.foundRow16RW
 	addq.w	#2,a2
 	bra.s	.moveToRow16RW
@@ -20440,10 +20450,9 @@ Draw_All:
 ; ===========================================================================
 ; loc_DAF6:
 Draw_FG:
-	tst.b	(a2)		; is any scroll flag set?
-	beq.s	return_DB5A	; if not, branch
-
-	bclr	#scroll_flag_fg_up,(a2)	; has the level scrolled up?
+	jmp	(ARZBossFGEntryP116VS).l
+	nop
+ARZBossFGNativeP116VS:
 	beq.s	+			; if not, branch
 	moveq	#-block_height,d4
 	moveq	#-block_width,d5
@@ -20486,10 +20495,9 @@ return_DB5A:
 
 ;sub_DB5C:
 Draw_FG_P2:
-	tst.b	(a2)
-	beq.s	return_DBC0
-
-	bclr	#scroll_flag_fg_up,(a2)
+	jmp	(ARZBossFGEntryP216VS).l
+	nop
+ARZBossFGNativeP216VS:
 	beq.s	+
 	moveq	#-block_height,d4	; Y offset
 	moveq	#-block_width,d5	; X offset
@@ -21817,7 +21825,7 @@ DrawInitialBG:
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.arzInitialBGDone16SG
 	move.w	#$FFFF,($FFFFE7F0).w
-	jsr	(ARZ2P_ResetVScroll16VL).l
+	jsr	(ARZBossResetApproach16VW).l
 	bra.w	DrawInitialBG_LoadWholeBackground_512x512
 .arzInitialBGDone16SG:
 +
@@ -22067,12 +22075,12 @@ loadLevelLayout:
 	; ARZ 2P: same wrap rule for both Acts, separate source layouts.
 	cmpi.w	#aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
 	bne.s	.checkARZ2_16UA
-	lea	(Level_ARZ1_2P_16SI).l,a0
+	lea	(Level_ARZ1_2P_16WH).l,a0
 	bra.s	.normalLayout16FW
 .checkARZ2_16UA:
 	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalLayout16FW
-	lea	(Level_ARZ2_2P_16UA).l,a0
+	lea	(Level_ARZ2_2P_16WH).l,a0
 .normalLayout16FW:
 	lea	(Level_Layout).w,a1
 	jsrto	JmpTo_KosDec
@@ -22306,7 +22314,7 @@ RunDynamicLevelEvents:
 	jsr	(CoopSuper2PManager16EX).l
 	; TESTE 16EJ: suavizar o limite vertical de Tails em EHZ2
 	; usando a mesma logica de RunDynamicLevelEvents para Sonic.
-	jsr	(CoopEHZ2CamVerticalP2_16EJ).l
+	jsr	(CoopApproachWalls16WP).l
 	; TESTE 16EK: transicao individual de Tails no boss MCZ2.
 	jsr	(CoopMCZ2CamVerticalP2_16EK).l
 	jsr	(CoopHTZ2CamVerticalP2_16FF).l
@@ -22446,6 +22454,7 @@ CoopBossSetRespawnCenter16DH:
 	move.w	d1,(Saved_y_pos_2P).w
 	rts
 
+ARZBossCheckpointTest16VO equ 1 ; 16VP: C+START checkpoint in main build
 CoopBossShortcutStart:
 	; TESTE 16AJ: novos atalhos permanecem em split-screen ate os
 	; dois jogadores chegarem ao fim do mapa competitivo.
@@ -22453,6 +22462,10 @@ CoopBossShortcutStart:
 	beq.w	.done
 	tst.w	(Two_player_mode).w
 	beq.w	.clearFlag
+    if ARZBossCheckpointTest16VO
+	cmpi.b	#8,($FFFFFF61).w
+	beq.w	.arzCheckpoint16VO
+    endif
 	cmpi.b	#2,($FFFFFF61).w
 	beq.s	.cnzShortcut16AJ
 	cmpi.b	#3,($FFFFFF61).w
@@ -22480,7 +22493,11 @@ CoopBossShortcutStart:
 	move.w	#$2480,d1	; antes da arena
 	move.w	#$066D,d0	; altura de entrada no piso
 	move.w	#$23E0,d2	; limite esquerdo inicial do atalho
+    if ARZBossCheckpointTest16VO
+	bra.w	.setStartAndLock16AJ
+    else
 	bra.s	.setStartAndLock16AJ
+    endif
 .mczShortcut16AJ:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	bne.w	.clearFlag
@@ -22520,6 +22537,14 @@ CoopBossShortcutStart:
 	move.w	#$0698,d0	; Sonic Y above the marked three rings
 	move.w	#$1520,d2	; camera minimum X = player X - $A0
 	bra.w	.setStartAndLock16AJ
+    if ARZBossCheckpointTest16VO
+.arzCheckpoint16VO:
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.clearFlag
+	move.w	#$2800,d1
+	move.w	#$043D,d0
+	move.w	#$2760,d2
+    endif
 .setStartAndLock16AJ:
 	move.w	d2,(Camera_Min_X_pos).w
 	move.w	d2,(Camera_Min_X_pos_target).w
@@ -22562,6 +22587,14 @@ CoopBossShortcutGrant16FD:
 	bne.w	.done16FD
 	bra.s	.grant16FD
 .checkMCZ16FD:
+    if ARZBossCheckpointTest16VO
+	cmpi.b	#8,d0
+	bne.s	.notARZ16VO
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	.done16FD
+	bra.s	.grant16FD
+.notARZ16VO:
+    endif
 	cmpi.b	#3,d0
 	bne.w	.done16FD
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
@@ -22578,8 +22611,13 @@ CoopBossShortcutGrant16FD:
 	move.b	#ObjID_Shield,(Tails_Shield+id).w
 	move.w	#Sidekick,(Tails_Shield+parent).w
 	; O atalho EHZ nao precisa manter sua flag ao longo da fase.
+    if ARZBossCheckpointTest16VO
+	cmpi.b	#8,d0
+	beq.s	.clearGrant16VO
+    endif
 	cmpi.b	#1,d0
 	bne.w	.done16FD
+.clearGrant16VO:
 	clr.b	($FFFFFF61).w
 .done16FD:
 	rts
@@ -23152,7 +23190,7 @@ CoopOOZ2BossWalls16QR:
 
 CoopBossArenaClamp16AU:
 	; 16QR: Oil Ocean 2P walls for both players, independent of camera scroll.
-	jsr	(CoopOOZ2BossWalls16QR).l
+	jsr	(ARZBossWallsAndOOZ16VO).l
 	; 16RF: once Eggman is defeated, fence the capsule/pit individually.
 	jsr	(CoopOOZ2CapsuleFence16RF).l
 	; 16QN: no artificial X=$2810 waiting wall on OOZ2.
@@ -26387,6 +26425,11 @@ LevEvents_ARZ2_Index: offsetTable
 ; ===========================================================================
 ; loc_F4EE:
 LevEvents_ARZ2_Routine1:
+	tst.w	(Two_player_mode).w
+
+	beq.s	.skipFarARZ16VO_0
+	jmp	(ARZBossEvent116VO).l
+.skipFarARZ16VO_0:
 	; 16RR: ARZ boss may only start setup after BOTH players arrive.
 	tst.w	(Two_player_mode).w
 	beq.s	.arzRoutine1Legacy16RR
@@ -26409,6 +26452,11 @@ LevEvents_ARZ2_Routine1:
 ; ===========================================================================
 ; loc_F520:
 LevEvents_ARZ2_Routine2:
+	tst.w	(Two_player_mode).w
+
+	beq.s	.skipFarARZ16VO_1
+	jmp	(ARZBossEvent216VO).l
+.skipFarARZ16VO_1:
 	; 16RR: do not close the arena while the second player is outside.
 	tst.w	(Two_player_mode).w
 	beq.s	.arzRoutine2Legacy16RR
@@ -26434,6 +26482,11 @@ LevEvents_ARZ2_Routine2:
 ; ===========================================================================
 ; loc_F55C:
 LevEvents_ARZ2_Routine3:
+	tst.w	(Two_player_mode).w
+
+	beq.s	.skipFarARZ16VO_2
+	jmp	(ARZBossEvent316VO).l
+.skipFarARZ16VO_2:
 	cmpi.w	#$3F8,(Camera_Y_pos).w
 	blo.s	+
 	move.w	#$3F8,(Camera_Min_Y_pos).w
@@ -26450,6 +26503,11 @@ LevEvents_ARZ2_Routine3:
 ; ===========================================================================
 ; loc_F58A:
 LevEvents_ARZ2_Routine4:
+	tst.w	(Two_player_mode).w
+
+	beq.s	.skipFarARZ16VO_3
+	jmp	(ARZBossEvent416VO).l
+.skipFarARZ16VO_3:
 	; 16RR: independent post-boss left limits; original 1P untouched.
 	tst.w	(Two_player_mode).w
 	beq.s	.arzRoutine4Original16RR
@@ -32530,7 +32588,7 @@ Obj34_LoadStandardWaterAndAnimalArt:
 	jsrto	JmpTo3_LoadPLC
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
-	jsr	(ARZ2P_AnimalLoad16VK).l
+	jsr	(ARZCanopyAfterTitle16WI).l
 	nop	; keep same instruction budget as 16RP
 	; 16GV: CPZ Act 2 2P uses a completely isolated 8-tile bubble bank.
 	; The original 3rd surface frame is unused by 2P mappings.
@@ -36743,6 +36801,11 @@ ChkDrawSprite_2P:
 	bhs.s	.checkMCZBoss16PO ; lasers and floor fire unchanged
 	bra.w	DrawSprite_2P
 .checkMCZBoss16PO:
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkOtherBoss16VO
+	cmpi.b	#ObjID_ARZBoss,id(a0)
+	beq.w	DrawSprite_2P
+.checkOtherBoss16VO:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkMCZ16FH
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
@@ -47590,6 +47653,12 @@ CoopEHZBossRespawnGrace16CD:
 	beq.s	.checkGrace16CG
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkGrace16CG
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.notARZGrace16VO
+	cmpi.b	#4,(Dynamic_Resize_Routine).w
+	blo.s	.done16CD
+	bra.s	.grantGrace16QR
+.notARZGrace16VO:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.done16CD
 .checkGrace16CG:
@@ -68579,51 +68648,57 @@ Obj58_Init:
 	; Converter o indice para sprites 2P (cada tile = 8x16), como
 	; para o Eggman. A conversao tinha sido pulada na 16BY.
 	tst.w	(Two_player_mode).w
-	beq.w	.normalExplosion16BZ
+	beq.w	ARZObj58Init_normalExplosion16BZ
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	beq.w	.ehzExplosion16CG
+	beq.w	ARZObj58Init_ehzExplosion16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.mczUseFiery16DY
+	beq.s	ARZObj58Init_mczUseFiery16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.mczExplArt16FK
+	beq.s	ARZObj58Init_mczExplArt16FK
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.htzExplArt16JA
+	beq.s	ARZObj58Init_htzExplArt16JA
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
-	beq.w	.oozExplArt16QW
+	beq.w	ARZObj58Init_oozExplArt16QW
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+
+	bne.s	.skipFarARZ16VO_4
+	jmp	(ARZBossExplosionInitArt16VO).l
+.skipFarARZ16VO_4:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.normalExplosion16BZ
+	bne.s	ARZObj58Init_normalExplosion16BZ
 	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
 	move.w	#make_art_tile($3F0,0,1),art_tile(a0)
-	bra.s	.normalExplosion16BZ
-.htzExplArt16JA:
+	bra.s	ARZObj58Init_normalExplosion16BZ
+ARZObj58Init_htzExplArt16JA:
 	; 16FL: HTZ explosions at $BC00..$BDFF, after the boss atlas,
 	; safely away from capsule PLC at $D000..$D61F.
 	; Adjust2PArtPointer halves $5E0 to $2F0 (2P interlace tile index).
 	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
 	move.w	#make_art_tile($5E0,0,1),art_tile(a0)
-	bra.s	.normalExplosion16BZ
-.mczExplArt16FK:
+	bra.s	ARZObj58Init_normalExplosion16BZ
+ARZObj58Init_mczExplArt16FK:
 	; TESTE 16EB: area de DMA $35C sobrescreve tiles MCZ do fundo.
 	; Buffer alternativo exclusivo $3A8..$3B7 acima dos 936 tiles de MCZ.
 	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
 	move.w	#make_art_tile($3A8,0,1),art_tile(a0)
-	bra.s	.normalExplosion16BZ
-.mczUseFiery16DY:
+	bra.s	ARZObj58Init_normalExplosion16BZ
+ARZObj58Init_mczUseFiery16DY:
 	; TESTE 16CP: Casino 2P usa buffer dinamico exclusivo em $35C-$36B.
 	; Preserva anel $6BC e HUD $6CA-$6FF sem diminuir a explosao.
 	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
 	move.w	#make_art_tile($35C,0,1),art_tile(a0)
-	bra.s	.normalExplosion16BZ
-.ehzExplosion16CG:
+	bra.s	ARZObj58Init_normalExplosion16BZ
+ARZObj58Init_ehzExplosion16CG:
 	move.w	#make_art_tile($494,0,1),art_tile(a0)
-	bra.s	.normalExplosion16BZ
-.oozExplArt16QW:
+	bra.s	ARZObj58Init_normalExplosion16BZ
+ARZObj58Init_oozExplArt16QW:
 	; 16QW: $BD00-$BEFF, 16 real 8x8 tiles (8 interlace 8x16 tiles).
 	; $5E8-$5F7 is above the small explosion's last tile ($5E7),
 	; below Plane A P1 ($600), and independent from the Obj55 boss atlas.
 	move.l	#Obj58_MapUnc_Ooz2P_16QW,mappings(a0)
 	move.w	#make_art_tile($5E8,0,1),art_tile(a0)
-.normalExplosion16BZ:
+ARZBossExplosionInitReturn16VO:
+ARZObj58Init_normalExplosion16BZ:
 	jsrto	JmpTo59_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#0,priority(a0)
@@ -68633,32 +68708,38 @@ Obj58_Init:
 	move.b	#0,mapping_frame(a0)
 	; Iniciar duracao de 56 quadros e preparar o quadro compartilhado.
 	tst.w	(Two_player_mode).w
-	beq.s	.noCnzInit16CP
+	beq.s	ARZObj58Init_noCnzInit16CP
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.mczExplInit16DY
+	beq.s	ARZObj58Init_mczExplInit16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.mczExplInit16DY
+	beq.s	ARZObj58Init_mczExplInit16DY
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
-	beq.s	.htzInit16JA
+	beq.s	ARZObj58Init_htzInit16JA
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
-	beq.w	.oozExplInit16QW
+	beq.w	ARZObj58Init_oozExplInit16QW
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+
+	bne.s	.skipFarARZ16VO_5
+	jmp	(ARZBossExplosionInitAnim16VO).l
+.skipFarARZ16VO_5:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.noCnzInit16CP
+	bne.s	ARZObj58Init_noCnzInit16CP
 	move.w	#56,objoff_2A(a0)
 	bsr.w	CPZ2P_FieryUpdate16JA
-	bra.s	.noCnzInit16CP
-.htzInit16JA:
+	bra.s	ARZObj58Init_noCnzInit16CP
+ARZObj58Init_htzInit16JA:
 	move.w	#56,objoff_2A(a0)
 	bsr.w	HTZ2P_FieryUpdate16FK
-	bra.s	.noCnzInit16CP
-.mczExplInit16DY:
+	bra.s	ARZObj58Init_noCnzInit16CP
+ARZObj58Init_mczExplInit16DY:
 	move.w	#56,objoff_2A(a0)
 	bsr.w	CNZ2P_FieryUpdate16CP
-	bra.s	.noCnzInit16CP
-.oozExplInit16QW:
+	bra.s	ARZObj58Init_noCnzInit16CP
+ARZObj58Init_oozExplInit16QW:
 	move.w	#56,objoff_2A(a0)
 	bsr.w	OOZ2P_FieryUpdate16QW
-.noCnzInit16CP:
+ARZBossExplosionSound16VO:
+ARZObj58Init_noCnzInit16CP:
 	move.w	#SndID_BossExplosion,d0
 	jmp	(PlaySound).l
 ; ===========================================================================
@@ -68678,6 +68759,11 @@ Obj58_Main:
 	beq.s	.htzMain16JA
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	beq.w	.oozExplMain16QW
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+
+	bne.s	.skipFarARZ16VO_6
+	jmp	(ARZBossExplosionMain16VO).l
+.skipFarARZ16VO_6:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.normalMain16CP
 	subq.w	#1,objoff_2A(a0)
@@ -72618,6 +72704,16 @@ Obj89_Init:
 	rts
 ; ---------------------------------------------------------------------------
 +
+	tst.w	(Two_player_mode).w
+	beq.s	.stockInit16VO
+	jsr	(ARZBossInitReady16VO).l
+	tst.b	d0
+
+	bne.s	.skipFarARZ16VO_7
+	jmp	(ARZBossReturn16VO).l
+.skipFarARZ16VO_7:
+	bra.w	Obj89_Init_RaisePillars
+.stockInit16VO:
 	tst.w	(Player_mode).w			; is player mode anything other than Sonic & Tails?
 	bne.s	Obj89_Init_RaisePillars		; if yes, branch
 	move.w	(MainCharacter+x_pos).w,d0
@@ -72637,7 +72733,8 @@ Obj89_Init:
 Obj89_Init_RaisePillars:
 	move.b	#1,(Screen_Shaking_Flag).w	; make screen shake
 	move.w	#make_art_tile(ArtTile_ArtNem_ARZBoss,0,0),art_tile(a0)
-	move.l	#Obj89_MapUnc_30E04,mappings(a0)
+	jsr	(ARZBossMapMain16VO).l
+	nop
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$20,mainspr_width(a0)
     if ~~fixBugs
@@ -72674,7 +72771,8 @@ Obj89_Init_RaisePillars:
 	move.b	#ObjID_ARZBoss,id(a1) ; load obj89
 	move.l	#Obj89_MapUnc_30D68,mappings(a1)
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
-	move.w	#make_art_tile(ArtTile_ArtNem_ARZBoss,0,0),art_tile(a1)
+	jsr	(ARZBossMapPillar16VO).l
+	nop
 	move.b	#$10,width_pixels(a1)
 	move.b	#4,priority(a1)
 	move.w	#$2A50,x_pos(a1)
@@ -72685,7 +72783,7 @@ Obj89_Init_RaisePillars:
 	move.b	#2,priority(a1)
 	move.b	#$20,y_radius(a1)
 	movea.l	a1,a2				; save first pillar's address
-	jsrto	JmpTo22_AllocateObjectAfterCurrent
+	jsr	(ARZBossAllocateSecond16VO).l
 	bne.s	Obj89_Init_Standard
 	moveq	#0,d0
 
@@ -72763,7 +72861,7 @@ Obj89_Main_Sub0_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 ; loc_3067A:
@@ -72799,7 +72897,7 @@ Obj89_Main_Sub2_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 ; loc_306B8:
@@ -72831,7 +72929,7 @@ Obj89_Main_Sub4_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 ; loc_30706:
@@ -72869,7 +72967,7 @@ Obj89_Main_Sub6_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 ; loc_3075C:
@@ -72959,7 +73057,7 @@ Obj89_Main_KillBoss:
 	move.b	#5,1*2(a1)			; use defeated animation
 	move.b	#0,1*2+1(a1)			; reset animation
 	moveq	#PLCID_Capsule,d0
-	jsrto	JmpTo8_LoadPLC
+	jsr	(ARZBossDefeat16VO).l
 	move.b	#5,sub2_mapframe(a0)
 	rts
 ; ===========================================================================
@@ -73043,7 +73141,7 @@ Obj89_Main_Sub8_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 ; loc_308F4:
@@ -73097,13 +73195,16 @@ Obj89_Main_SubA_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 ; loc_3095C:
 Obj89_Main_SubC:
 	move.w	#$400,(Boss_X_vel).w
 	move.w	#-$40,(Boss_Y_vel).w
+	; 16VP: 2P escape does not open the camera boundary. Exit event owns it.
+	tst.w (Two_player_mode).w
+	bne.s Obj89_Main_SubC_ChkDelete
 	cmpi.w	#$2C00,(Camera_Max_X_pos).w	; has camera reached its target position?
 	bhs.s	Obj89_Main_SubC_ChkDelete	; if yes, branch
 	addq.w	#2,(Camera_Max_X_pos).w		; else, move camera
@@ -73111,6 +73212,12 @@ Obj89_Main_SubC:
 ; ===========================================================================
 ; loc_30976:
 Obj89_Main_SubC_ChkDelete:
+	tst.w	(Two_player_mode).w
+	beq.s	.stockEscape16VO
+	cmpi.w	#$2D60,x_pos(a0)
+	blo.s	Obj89_Main_SubC_Standard
+	bra.w	JmpTo54_DeleteObject
+.stockEscape16VO:
 	_btst	#render_flags.on_screen,render_flags(a0)		; is boss still visible?
 	_beq.s	JmpTo54_DeleteObject		; if not, branch
 
@@ -73131,7 +73238,7 @@ Obj89_Main_SubC_Standard:
 	move.w	#object_display_list_size*2,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo37_DisplaySprite
+	jmp	(ARZBossDisplayMain16VO).l
     endif
 ; ===========================================================================
 
@@ -73140,6 +73247,13 @@ JmpTo54_DeleteObject ; JmpTo
 ; ===========================================================================
 ; loc_309A8:
 Obj89_Pillar:
+	tst.w	(Two_player_mode).w
+	beq.s	.stockPillar16VO
+	cmpi.b	#6,routine_secondary(a0)
+	beq.w	Obj89_Arrow
+	cmpi.b	#8,routine_secondary(a0)
+	beq.w	Obj89_Pillar_BulgingEyes
+.stockPillar16VO:
 	moveq	#0,d0
 	movea.l	obj89_pillar_parent(a0),a1 ; a1=object
 	cmpi.b	#8,boss_routine(a1)		; has boss been defeated?
@@ -73272,7 +73386,8 @@ Obj89_Pillar_Shoot:
 	move.b	#8,routine_secondary(a1)	; => Obj89_Pillar_BulgingEyes
     endif
 	move.l	#Obj89_MapUnc_30D68,mappings(a1)
-	move.w	#make_art_tile(ArtTile_ArtNem_ARZBoss,0,0),art_tile(a1)
+	jsr	(ARZBossMapPillar16VO).l
+	nop
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	moveq	#0,d6
 	move.b	#2,mapping_frame(a1)
@@ -73315,6 +73430,10 @@ Obj89_Arrow_Offsets:
 ; ===========================================================================
 ; loc_30B4A:
 Obj89_Pillar_Sub4:
+	tst.w	(Two_player_mode).w
+	beq.s	.stockLower16VO
+	bsr.w	Obj89_Pillar_SolidObject
+.stockLower16VO:
     if fixBugs
 	; This code is flawed in that it does not reset the character's standing
 	; flags for the pillar, leading to a case where one player can walk on air
@@ -73351,6 +73470,7 @@ Obj89_Pillar_Sub4:
 
 Obj89_Pillar_Lower:
     endif
+	jsr	(ARZBossReleasePillar16VO).l
 	move.b	#0,(Screen_Shaking_Flag).w	; else, stop shaking the screen
 	jmpto	JmpTo55_DeleteObject
 ; ===========================================================================
@@ -73378,6 +73498,15 @@ Obj89_Pillar_SolidObject:
 ; ===========================================================================
 ;loc_30B9E:
 Obj89_Arrow:
+	tst.w	(Two_player_mode).w
+	beq.s	.stockArrowParent16VO
+	jsr	(ARZBossArrowParent16VO).l
+	tst.b	d0
+
+	bne.s	.skipFarARZ16VO_8
+	jmp	(ARZBossArrowOrphan16VO).l
+.skipFarARZ16VO_8:
+.stockArrowParent16VO:
 	moveq	#0,d0
 	movea.l	obj89_arrow_parent(a0),a1 ; a1=object
 	cmpi.b	#8,boss_routine(a1)		; has boss been defeated?
@@ -73401,7 +73530,8 @@ Obj89_Arrow_Index:	offsetTable
 ; loc_30BC8:
 Obj89_Arrow_Init:
 	move.l	#Obj89_MapUnc_30D68,mappings(a0)
-	move.w	#make_art_tile(ArtTile_ArtNem_ARZBoss,0,0),art_tile(a0)
+	jsr	(ARZBossMapArrow16VO).l
+	nop
 	ori.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#-$70,mainspr_width(a0)
 	move.b	#4,priority(a0)
@@ -73475,6 +73605,10 @@ Obj89_Arrow_Sub4:
 ; ===========================================================================
 ; loc_30CAC:
 Obj89_Arrow_Sub6:
+	tst.w	(Two_player_mode).w
+	beq.s	.stockDrop16VO
+	clr.b	collision_flags(a0)
+.stockDrop16VO:
 	bsr.w	Obj89_Arrow_ChkDropPlayers
 	move.w	y_pos(a0),d0			; load y position...
 	add.w	y_vel(a0),d0			; ...and add y velocity
@@ -73493,6 +73627,11 @@ BranchTo_JmpTo55_DeleteObject ; BranchTo
 ; ===========================================================================
 ; loc_30CCC:
 Obj89_Arrow_Platform:
+	tst.w	(Two_player_mode).w
+
+	beq.s	.skipFarARZ16VO_9
+	jmp	(ARZBossArrowPlatform16VO).l
+.skipFarARZ16VO_9:
     if fixBugs
 	; PlatformObject originally only ran while the decay timer was zero, so once
 	; Sonic/Tails stepped on the arrow (and timer gets set) it stopped running
@@ -74515,6 +74654,11 @@ CoopHTZBossDeathEligible16FF:
 	moveq	#0,d0
 	tst.w	(Two_player_mode).w
 	beq.s	.done
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+
+	bne.s	.skipFarARZ16VO_10
+	jmp	(ARZBossDeathEligible16VO).l
+.skipFarARZ16VO_10:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.cpzCheck16JA
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
@@ -93480,6 +93624,8 @@ loc_3F212:
 	beq.s	.requireMarker16CG
 	; 16RF: OOZ2 must also suppress the original layout capsule.
 	; Event4 creates subtype=1 after Eggman is gone and VRAM is ready.
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.requireMarker16CG
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.startCapsule16CB
 .requireMarker16CG:
@@ -93487,6 +93633,15 @@ loc_3F212:
 	beq.s	.startCapsule16CB
 	jmp	(DeleteObject).l
 .startCapsule16CB:
+	tst.w	(Two_player_mode).w
+	beq.s	.capsuleReady16VO
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.capsuleReady16VO
+	jsr	(ARZBossCountFree16VO).l
+	cmpi.w	#3,d0
+	bhs.s	.capsuleReady16VO
+	rts
+.capsuleReady16VO:
 	movea.l	a0,a1
 	lea	objoff_38(a0),a3
 	lea	Obj3E_ObjLoadData(pc),a2
@@ -93513,7 +93668,7 @@ loc_3F228:
 	; grafico 8x16, como as pecas do chefe. Sem ajustar o art pointer,
 	; os sprites apontam para graficos de outro trecho da VRAM.
 	; A funcao e neutra no modo 1P e ajusta cada peca uma unica vez.
-	jsr	(Adjust2PArtPointer2).l
+	jsr	(ARZBossCapsuleMap16VO).l
 	move.b	#1<<render_flags.on_screen|1<<render_flags.level_fg,render_flags(a1)
 	moveq	#0,d0
 	move.b	(a2)+,d0
@@ -93861,6 +94016,8 @@ loc_3F406:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopFinish16BV
 	; 16RF: Oil Ocean Act 2 capsule uses the same cooperative Results.
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.coopFinish16BV
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.singleFinish15E
 .coopFinish16BV:
@@ -94685,6 +94842,13 @@ BossCollision_ARZ:
 	addi.w	#$A0,d0
 +
 	move.l	#$140010,d1
+	tst.w	(Two_player_mode).w
+	beq.s	.stockHammer16VO
+	move.l	a1,-(sp)
+	bsr.w	Boss_DoCollision
+	movea.l	(sp)+,a1
+	bra.s	+
+.stockHammer16VO:
 	bsr.w	Boss_DoCollision
 +
 	move.w	(sp)+,d7
@@ -95703,12 +95867,13 @@ LoadAnimatedBlocks:
 	; 12 blocks $2F4-$2FF, while their patterns are reused by 2P sprites.
 	; Also, fixBugs=0 uses a broken d1 counter in LoadLevelBlocks_2P.
 	; Use OOZ-only static 8x16 patterns in FREE VRAM $7E40-$7FFF.
-	tst.w	(Two_player_mode).w
-	beq.s	.normalOOZAPM16PD
+	jmp	(ARZSkipAnimated16WL).l
+LoadAnimatedBlocks2P16WL:
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w
 	bne.s	.normalOOZAPM16PD
 	jmp	(OOZ2P_LoadStaticAnimatedBlocks16PD).l
 .normalOOZAPM16PD:
+LoadAnimatedBlocksStock16WL:
 	; 16GB: Do not overwrite the animated placeholder block $2FF in CPZ 2P.
 	; Chunk entries now point to new static block $2BB instead.
 	tst.w	(Two_player_mode).w
@@ -101525,15 +101690,15 @@ ARZ2P_ExtraTiles_16UD: BINCLUDE "art/uncompressed/ARZ_2P_ExtraTiles_16UD.bin"
 	even
     even
 ARZ_2P_ArtPtrs_Act1_16RR:
-    dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Act1_16RR
-    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Act1_16RR
-    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Act1_16RY
+    dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Tunnel16WN
+    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Tunnel16WN
+    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Priority16WK
 ARZ_2P_ArtPtrs_Act2_16RR:
     ; Act 2 uses the same approved interlaced atlas, sprite PLC and blocks
     ; as Act 1, but its OWN adapted level layout and BG tile streams.
-    dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Act1_16RR
-    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Act1_16RR
-    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Act1_16RY
+    dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Tunnel16WN
+    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Tunnel16WN
+    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Priority16WK
 
 ; 16PK: independent Oil Ocean 2P interlace art for Act 1 and Act 2.
 ; The scene tile budget stays exactly 248 8x16 tile pairs ($0000-$3DFF).
@@ -102669,7 +102834,11 @@ CoopTitleBossShortcuts16AI:
 	beq.s	.normalAtalhos16FW
 	move.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
+    if ARZBossCheckpointTest16VO
+	jsr	(ARZ2Shortcut16VY).l
+    else
 	clr.b	($FFFFFF61).w
+    endif
 	rts
 .normalAtalhos16FW:
 	; 16QM: A+C+START starts OOZ2 at its final original 1P starpost.
@@ -102803,8 +102972,8 @@ CoopBossArenaCenterVert16BE:
 ; ---------------------------------------------------------------------------
 
 CoopProgression16AH:
-	; 16RP: campanha exclusiva 2P, com Results e Special Stage preservados:
-	; EHZ1 > EHZ2 > CPZ1 > CPZ2 > CNZ1 > CNZ2 > HTZ1 > HTZ2
+	; 16WQ: campanha exclusiva 2P, com Results e Special Stage preservados:
+	; EHZ1 > EHZ2 > CPZ1 > CPZ2 > ARZ1 > ARZ2 > CNZ1 > CNZ2 > HTZ1 > HTZ2
 	; > MCZ1 > MCZ2 > OOZ1 > OOZ2 > Sky Chase > Title Screen.
 	; O Special Stage retorna a esta rotina antes do proximo ato.
 	; Esta rotina so e chamada no resultado do ato cooperativo ou
@@ -102836,9 +103005,9 @@ CoopProgression16AH:
 	beq.w	.nextHTZ2_16EZ
 	cmpi.w	#hill_top_zone_act_2,d0
 	beq.w	.nextMCZ1_16AH	; 16FO: HTZ2 -> MCZ1 after Results / Special Stage
-	; 16JE: CPZ Act 2 -> Casino Night Act 1 via Results / Special Stage.
+	; 16WQ: CPZ Act 2 -> Aquatic Ruin Act 1 via Results / Special Stage.
 	cmpi.w	#chemical_plant_zone_act_2,d0
-	beq.w	.nextCNZ1_16AH
+	beq.w	.arzEntry16WQ
 	; 16GP: CPZ Act 1 -> CPZ Act 2, apos resultados e Special Stage.
 	cmpi.w	#chemical_plant_zone_act_1,d0
 	beq.w	.nextCPZ2_16GP
@@ -102847,12 +103016,12 @@ CoopProgression16AH:
 	beq.w	.oozNextAct2
 	cmpi.w	#oil_ocean_zone_act_2,d0
 	beq.w	.nextSCZ16AM
-	; 16RR experimental ARZ access is shortcut-only, NOT inserted into campaign.
-	; Results / Special Stage would use these exits when the objects work.
+	; 16WQ: ARZ is now part of the cooperative campaign.
+	; Normal Results / Special Stage return uses these exits.
 	cmpi.w	#aquatic_ruin_zone_act_1,d0
 	beq.w	.arzNextAct2_16RR
 	cmpi.w	#aquatic_ruin_zone_act_2,d0
-	beq.w	.arzTestExit16RR
+	beq.w	.nextCNZ1_16AH
 	; Unknown zone: original 2P level select fallback (not part of coop sequence).
 	; Nao reiniciar Score nem Score_2P ao mudar de zona.
 	move.b	#2,(Current_Act_2P).w
@@ -102862,10 +103031,10 @@ CoopProgression16AH:
 	move.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
 	bra.w	.startNext16AH
-.arzTestExit16RR:
-	; Return to the level select after finishing ARZ2 test (do not change 2P campaign).
-	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
-	rts
+.arzEntry16WQ:
+	; Replace obsolete test exit with a same-size trampoline.
+	jmp	(CoopNextARZ1_16WQ).l
+	nop
 .oozNextAct2:
 	move.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
@@ -103151,13 +103320,13 @@ CPZ16HD_Precalculate:
 	; the water surface moves further up; CPZ2 unchanged.
 	move.w	(Water_Level_1).w,d0
 	sub.w	(Camera_Y_pos_P2).w,d0
-	move.w	#216,d2
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.bottomGeometry16TF
 	addi.w	#8,d0
 .bottomGeometry16TF:
+	tst.w	d0	; 16VN: test water minus camera, not the zone comparison CCR
 	ble.s	.bottomFull
-	cmp.w	d2,d0
+	cmpi.w	#216,d0
 	bhs.s	.bottomDone
 	lsr.w	#1,d0
 	; Reserve >=8 scanlines after the P2 split to change CRAM safely.
@@ -103193,7 +103362,7 @@ CPZ16HD_Precalculate:
 	beq.s	.tailsReady16HF
 	btst	#status.player.underwater,(Sidekick+status).w
 	bne.s	.tailsReady16HF
-	bclr	#2,(CPZ16HD_NextFlags).w
+	bclr	#2,(CPZ16HD_NextFlags).w	; original CPZ full-water dry-player protection
 .tailsReady16HF:
 	movem.l	(sp)+,d0-d2
 	rts
@@ -104619,7 +104788,1170 @@ ARZ2P_ResetVScroll16VL:
     rts
     even
 
-; end of 'ROM'
+
+; 16VM temporary test: RIGHT+C+START on 2P title option.
+; CPZ2 normal start, no checkpoint or camera override.
+CoopTitleCPZ2Start16VM:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_C_mask,d0
+    bne.s .stock
+    move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    move.b #1,(Current_Act_2P).w
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.stock:
+    jmp (CoopTitleBossShortcuts16AI).l
+    even
+
+; 16VO: ARZ Act 2 boss, native split screen. Do not change stage layouts,
+; 1P boss, global PLC tables or campaign order. All borrowed graphics are
+; former enemy/spring slots after both cameras are in the final arena.
+ARZBossCapsuleState16VO equ $FFFFE7FA
+ARZBossEvent1_16VO equ ARZBossEvent116VO
+ARZBossEvent116VO:
+    ; Limit the leading player before the other arrives, without changing the starting camera.
+    move.w #$2A40,(Camera_Max_X_pos).w
+    move.w #$2A40,(Tails_Max_X_pos).w
+    cmpi.w #$2810,(Camera_X_pos).w
+    blo.w ARZBossReturn16VO
+    cmpi.w #$2810,(Camera_X_pos_P2).w
+    blo.w ARZBossReturn16VO
+    ; 16VW: vertical framing is handled independently by the scroll hooks.
+    ; Both cameras still must arrive before advancing the shared boss event.
+    addq.b #2,(Dynamic_Resize_Routine).w
+    rts
+ARZBossEvent216VO:
+    jsr (ARZCanopyBossReady16WI).l
+    blo.w ARZBossReturn16VO
+    cmpi.w #$2A40,(Camera_X_pos_P2).w
+    blo.w ARZBossReturn16VO
+    cmpi.b #2,(MainCharacter+routine).w
+    bne.w ARZBossReturn16VO
+    cmpi.b #2,(Sidekick+routine).w
+    bne.w ARZBossReturn16VO
+    cmpi.w #$2A60,(MainCharacter+x_pos).w
+    blo.w ARZBossReturn16VO
+    cmpi.w #$2A60,(Sidekick+x_pos).w
+    blo.w ARZBossReturn16VO
+    ; Only load when PLC idle. Reserve main vehicle + two pillars.
+    tst.l (Plc_Buffer).w
+    bne.w ARZBossReturn16VO
+    tst.w (Plc_PatternsLeft).w
+    bne.w ARZBossReturn16VO
+    bsr.w ARZBossCountFree16VO
+    cmpi.w #3,d0
+    blo.w ARZBossReturn16VO
+    jsr (AllocateObject).l
+    bne.w ARZBossReturn16VO
+    move.b #ObjID_ARZBoss,id(a1)
+    ; 16VW: both vertical triggers already ran independently at $2810.
+    dc.w $4E71,$4E71,$4E71 ; preserve original code footprint
+    move.w #$2A40,(Camera_Min_X_pos).w
+    move.w #$2A40,(Camera_Max_X_pos).w
+    move.w #$2A40,(Tails_Min_X_pos).w
+    move.w #$2A40,(Tails_Max_X_pos).w
+    move.w #$2AE0,d0
+    move.w #$04BD,d1 ; arena floor $4D0 minus Sonic radius $13
+    jsr (CoopBossSetRespawnCenter16DH).l
+    bsr.w ARZBossFGReset16VS
+    clr.b (Boss_defeated_flag).w
+    clr.b (Boss_spawn_delay).w
+    clr.b (Boss_CollisionRoutine).w
+    move.b #4,(Current_Boss_ID).w
+    addq.b #2,(Dynamic_Resize_Routine).w
+    move.w #MusID_FadeOut,d0
+    jsr (PlayMusic).l
+    ; direct bounded PLC list (buffer known empty), no changes to PLC IDs.
+    lea (Plc_Buffer).w,a1
+    move.l #ARZBossArtA16VO,(a1)+
+    move.w #$4040,(a1)+
+    move.l #ARZBossArtB16VO,(a1)+
+    move.w #$5B40,(a1)+
+    clr.l (a1)
+    move.b #$FF,(CNZ_FieryDMALastFrame16CP).w
+    rts
+ARZBossEvent316VO:
+    ; Independent vertical camera limits. Do not snap either viewport.
+    cmpi.w #$3F8,(Camera_Y_pos).w
+    blo.s .p2
+    move.w #$3F8,(Camera_Min_Y_pos).w
+.p2:
+    cmpi.w #$3F8,(Camera_Y_pos_P2).w
+    blo.s .timer
+    move.w #$3F8,(Tails_Min_Y_pos).w
+.timer:
+    addq.b #1,(Boss_spawn_delay).w
+    cmpi.b #$5A,(Boss_spawn_delay).w
+    blo.w ARZBossReturn16VO
+    ; Don't start music until graphics have finished.
+    tst.l (Plc_Buffer).w
+    bne.s .hold
+    tst.w (Plc_PatternsLeft).w
+    bne.s .hold
+    addq.b #2,(Dynamic_Resize_Routine).w
+    move.w #MusID_Boss,d0
+    jmp (PlayMusic).l
+.hold:
+    move.b #$59,(Boss_spawn_delay).w
+    rts
+ARZBossEvent416VO:
+    tst.b (Boss_defeated_flag).w
+    beq.w ARZBossReturn16VO
+    ; 16VQ: native post-boss ratchet, independently for each viewport.
+    ; Both cameras have already scrolled this frame. Never reset or lower
+    ; either left boundary; do not change camera positions or scroll deltas.
+    move.w (Camera_X_pos).w,d0
+    cmp.w (Camera_Min_X_pos).w,d0
+    bls.s .keepSonicMin16VQ
+    move.w d0,(Camera_Min_X_pos).w
+.keepSonicMin16VQ:
+    move.w (Camera_X_pos_P2).w,d0
+    cmp.w (Tails_Min_X_pos).w,d0
+    bls.s .keepTailsMin16VQ
+    move.w d0,(Tails_Min_X_pos).w
+.keepTailsMin16VQ:
+    ; 16VP: keep BOTH camera bounds closed until capsule is fully initialized.
+    cmpi.b #4,(ARZBossCapsuleState16VO).w
+    bhs.w .openExit16VP
+    move.w #$2A40,(Camera_Max_X_pos).w
+    move.w #$2A40,(Tails_Max_X_pos).w
+    ; Wait for boss to escape and capsule art to load before instantiation.
+    tst.b (ARZBossCapsuleState16VO).w
+    beq.w ARZBossReturn16VO
+    cmpi.b #3,(ARZBossCapsuleState16VO).w
+    beq.w .waitInit16VP
+    tst.l (Plc_Buffer).w
+    bne.w ARZBossReturn16VO
+    tst.w (Plc_PatternsLeft).w
+    bne.w ARZBossReturn16VO
+    cmpi.b #1,(ARZBossCapsuleState16VO).w
+    bne.s .readyCapsule
+    lea (Plc_Buffer).w,a1
+    move.l #ARZBossCapsuleArt16VO,(a1)+
+    move.w #$D000,(a1)+
+    clr.l (a1)
+    move.b #2,(ARZBossCapsuleState16VO).w
+    rts
+.readyCapsule:
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d1
+.scan:
+    cmpi.b #ObjID_ARZBoss,id(a1)
+    bne.s .next
+    cmpi.b #2,boss_subtype(a1)
+    beq.w ARZBossReturn16VO
+.next:
+    lea next_object(a1),a1
+    dbf d1,.scan
+    bsr.w ARZBossCountFree16VO
+    cmpi.w #4,d0
+    blo.w ARZBossReturn16VO
+    jsr (AllocateObject).l
+    bne.w ARZBossReturn16VO
+    move.b #ObjID_EggPrison,id(a1)
+    move.b #1,subtype(a1)
+    move.w #$2C9C,x_pos(a1)
+    move.w #$04B1,y_pos(a1)
+    move.b #3,(ARZBossCapsuleState16VO).w
+    rts
+.waitInit16VP:
+    ; State 3 means allocated, not yet initialized. Obj3E initializes
+    ; main capsule + three children together, after checking free slots.
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d1
+.checkCapsule16VP:
+    cmpi.b #ObjID_EggPrison,id(a1)
+    bne.s .nextCapsule16VP
+    cmpi.b #1,subtype(a1)
+    bne.s .nextCapsule16VP
+    cmpi.b #2,routine(a1)
+    bne.s .nextCapsule16VP
+    cmpi.w #$2C9C,x_pos(a1)
+    bne.s .nextCapsule16VP
+    move.b #4,(ARZBossCapsuleState16VO).w
+    ; State 4: graphics loaded and capsule object has executed its init.
+.openExit16VP:
+    move.w #$2C00,(Camera_Max_X_pos).w
+    move.w #$2C00,(Tails_Max_X_pos).w
+    rts
+.nextCapsule16VP:
+    lea next_object(a1),a1
+    dbf d1,.checkCapsule16VP
+ARZBossReturn16VO:
+    rts
+ ; 16VW: P1 uses its own approach latch, then native scroll.
+ARZBossScrollP1Y16VR:
+    jmp (ARZBossApproachP1_16VW).l
+    dc.w $4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71 ; preserve 60-byte footprint
+
+; 16VP: same native vertical-bound easing as Sonic, but P2 only.
+; Called just before ScrollVerti, with its usual registers intact.
+ARZBossScrollP2Y16VP:
+    move.b (Camera_Max_Y_Pos_Changing).w,-(sp)
+    moveq #2,d1
+    move.w #$400,d0
+    sub.w (Tails_Max_Y_pos).w,d0
+    beq.s .forceCheck
+    bcc.s .increase
+    neg.w d1
+    move.w (Camera_Y_pos_P2).w,d0
+    cmpi.w #$400,d0
+    bls.s .decreaseStep
+    move.w d0,(Tails_Max_Y_pos).w
+    andi.w #$FFFE,(Tails_Max_Y_pos).w
+.decreaseStep:
+    add.w d1,(Tails_Max_Y_pos).w
+    cmpi.w #$400,(Tails_Max_Y_pos).w
+    bhs.s .forceScroll
+    move.w #$400,(Tails_Max_Y_pos).w
+    bra.s .forceScroll
+.increase:
+    move.w (Camera_Y_pos_P2).w,d0
+    addi.w #8,d0
+    cmp.w (Tails_Max_Y_pos).w,d0
+    blo.s .increaseStep
+    btst #status.player.in_air,(Sidekick+status).w
+    beq.s .increaseStep
+    moveq #8,d1
+.increaseStep:
+    add.w d1,(Tails_Max_Y_pos).w
+    cmpi.w #$400,(Tails_Max_Y_pos).w
+    bls.s .forceScroll
+    move.w #$400,(Tails_Max_Y_pos).w
+.forceScroll:
+    move.b #1,(Camera_Max_Y_Pos_Changing).w
+    bra.s .scroll
+.forceCheck:
+    move.w (Camera_Y_pos_P2).w,d0
+    cmp.w (Tails_Max_Y_pos).w,d0
+    bhi.s .forceScroll
+    clr.b (Camera_Max_Y_Pos_Changing).w
+.scroll:
+    jsr (ScrollVerti).l
+    move.b (sp)+,(Camera_Max_Y_Pos_Changing).w
+    rts
+ARZBossCountFree16VO:
+    moveq #0,d0
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d1
+.loop:
+    tst.b id(a1)
+    bne.s .next
+    addq.w #1,d0
+.next:
+    lea next_object(a1),a1
+    dbf d1,.loop
+    rts
+ARZBossInitReady16VO:
+    tst.w (Plc_PatternsLeft).w
+    bne.s .notReady
+    bsr.w ARZBossCountFree16VO
+    cmpi.w #2,d0
+    blo.s .notReady
+    moveq #1,d0
+    rts
+.notReady:
+    moveq #0,d0
+    rts
+ARZBossAllocateSecond16VO:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    jmp (AllocateObject).l
+.stock:
+    jmp (AllocateObjectAfterCurrent).l
+ARZBossMapMain16VO:
+    move.l #Obj89_MapUnc_30E04,mappings(a0)
+    tst.w (Two_player_mode).w
+    beq.s .done
+    move.l #Map_ARZBoss16VO_b,mappings(a0)
+    andi.w #$E000,art_tile(a0)
+.done:
+    rts
+ARZBossMapPillar16VO:
+    move.w #make_art_tile(ArtTile_ArtNem_ARZBoss,0,0),art_tile(a1)
+    tst.w (Two_player_mode).w
+    beq.s .done
+    move.l #Map_ARZBoss16VO_a,mappings(a1)
+    andi.w #$E000,art_tile(a1)
+.done:
+    rts
+ARZBossMapArrow16VO:
+    move.w #make_art_tile(ArtTile_ArtNem_ARZBoss,0,0),art_tile(a0)
+    tst.w (Two_player_mode).w
+    beq.s .done
+    move.l #Map_ARZBoss16VO_a,mappings(a0)
+    andi.w #$E000,art_tile(a0)
+.done:
+    rts
+ARZBossDisplayMain16VO:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    move.w #object_display_list_size*2,d0
+    jmp (DisplaySprite3).l
+.stock:
+    jmp (DisplaySprite).l
+ARZBossDefeat16VO:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    jsr (ARZBossAwardTails16VX).l
+    clr.b (Boss_CollisionRoutine).w
+    clr.b collision_flags(a0)
+    ; Capsule PLC deferred if queue still busy; retry in event4.
+    move.b #1,(ARZBossCapsuleState16VO).w
+    rts
+.stock:
+    jmp (LoadPLC).l
+ARZBossWallsAndOOZ16VO:
+    jsr (CoopOOZ2BossWalls16QR).l
+    tst.w (Two_player_mode).w
+    beq.w ARZBossReturn16VO
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.w ARZBossReturn16VO
+    lea (MainCharacter).w,a0
+    bsr.s .one
+    lea (Sidekick).w,a0
+.one:
+    cmpi.b #2,routine(a0)
+    beq.s .active
+    cmpi.b #4,routine(a0)
+    bne.s .done
+.active:
+    move.w #$2B60,d0
+    tst.b (Boss_defeated_flag).w
+    beq.s .before
+    cmpi.b #4,(ARZBossCapsuleState16VO).w
+    blo.s .before
+    ; 16VR: full native right edge ($2C00 + 320 - 24).
+    ; Only open this far after the capsule is initialized.
+    move.w #$2D28,d0
+    bra.s .right
+.before:
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .right
+    cmpi.w #$2A60,x_pos(a0)
+    bhs.s .right
+    move.w #$2A60,x_pos(a0)
+    bra.s .stop
+.right:
+    cmp.w x_pos(a0),d0
+    bhs.s .done
+    move.w d0,x_pos(a0)
+.stop:
+    clr.w x_vel(a0)
+    clr.w inertia(a0)
+.done:
+    rts
+ARZBossDeathEligible16VO:
+    moveq #0,d0
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .done
+    cmpi.b #4,(Current_Boss_ID).w
+    bne.s .done
+    moveq #1,d0
+.done:
+    rts
+ARZBossArrowParent16VO:
+    moveq #0,d0
+    movea.l obj89_arrow_parent(a0),a1
+    cmpa.l #Dynamic_Object_RAM,a1
+    blo.s .done
+    cmpa.l #Dynamic_Object_RAM_2P_End,a1
+    bhs.s .done
+    cmpi.b #ObjID_ARZBoss,id(a1)
+    bne.s .done
+    cmpi.b #2,boss_subtype(a1)
+    bne.s .done
+    tst.b obj89_arrow_routine(a0)
+    bne.s .valid
+    cmpi.b #8,boss_routine(a1)
+    bhs.s .done
+    movea.l obj89_arrow_parent2(a0),a1
+    cmpa.l #Dynamic_Object_RAM,a1
+    blo.s .done
+    cmpa.l #Dynamic_Object_RAM_2P_End,a1
+    bhs.s .done
+    cmpi.b #ObjID_ARZBoss,id(a1)
+    bne.s .done
+    cmpi.b #8,routine_secondary(a1)
+    bne.s .done
+.valid:
+    moveq #1,d0
+.done:
+    rts
+ARZBossArrowOrphan16VO:
+    tst.b obj89_arrow_routine(a0)
+    beq.s .delete
+    move.b #6,obj89_arrow_routine(a0)
+    jmp (Obj89_Arrow_Sub6).l
+.delete:
+    jmp (DeleteObject).l
+ARZBossArrowPlatform16VO:
+    move.w #$1B,d1
+    move.w #1,d2
+    move.w #2,d3
+    move.w x_pos(a0),d4
+    jsr (PlatformObject).l
+    tst.w obj89_arrow_timer(a0)
+    bne.s .tick
+    move.b status(a0),d0
+    andi.b #standing_mask,d0
+    beq.s .done
+    move.w #$1F,obj89_arrow_timer(a0)
+.tick:
+    subq.w #1,obj89_arrow_timer(a0)
+    bne.s .done
+    move.b #6,obj89_arrow_routine(a0)
+.done:
+    rts
+ARZBossReleasePillar16VO:
+    tst.w (Two_player_mode).w
+    beq.s .done
+    move.b status(a0),d0
+    move.b d0,d1
+    andi.b #p1_standing|p1_pushing,d1
+    beq.s .p2
+    andi.b #~(1<<status.player.on_object|1<<status.player.pushing),(MainCharacter+status).w
+    ori.b #1<<status.player.in_air,(MainCharacter+status).w
+.p2:
+    andi.b #p2_standing|p2_pushing,d0
+    beq.s .done
+    andi.b #~(1<<status.player.on_object|1<<status.player.pushing),(Sidekick+status).w
+    ori.b #1<<status.player.in_air,(Sidekick+status).w
+.done:
+    rts
+ARZBossExplosionInitArt16VO:
+    move.l #Obj58_MapUnc_Ooz2P_16QW,mappings(a0)
+    move.w #make_art_tile($328,0,1),art_tile(a0) ; 6500 / 32
+    jmp (ARZBossExplosionInitReturn16VO).l
+ARZBossExplosionInitAnim16VO:
+    move.w #56,objoff_2A(a0)
+    bsr.w ARZBossExplosionUpdate16VO
+    jmp (ARZBossExplosionSound16VO).l
+ARZBossExplosionMain16VO:
+    subq.w #1,objoff_2A(a0)
+    ble.s .delete
+    bsr.w ARZBossExplosionUpdate16VO
+    jmp (DisplaySprite).l
+.delete:
+    jmp (DeleteObject).l
+ARZBossExplosionUpdate16VO:
+    movem.l d0-d3/a1,-(sp)
+    moveq #0,d0
+    move.w (Level_frame_counter).w,d0
+    lsr.w #3,d0
+    divu #7,d0
+    swap d0
+    move.b d0,mapping_frame(a0)
+    cmp.b (CNZ_FieryDMALastFrame16CP).w,d0
+    beq.s .done
+    move.b d0,(CNZ_FieryDMALastFrame16CP).w
+    lsl.w #8,d0
+    add.w d0,d0
+    lea (ARZBossFiery16VO).l,a1
+    adda.w d0,a1
+    move.l a1,d1
+    move.w #$6500,d2
+    move.w #$100,d3
+    jsr (QueueDMATransfer).l
+.done:
+    movem.l (sp)+,d0-d3/a1
+    rts
+ARZBossCapsuleMap16VO:
+    jsr (Adjust2PArtPointer2).l
+    tst.w (Two_player_mode).w
+    beq.s .done
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .done
+    move.l #Map_ARZCapsule16VO,mappings(a1)
+    andi.w #$E000,art_tile(a1)
+.done:
+    rts
+    even
+    include "mappings/sprite/ARZ_Boss_2P_16VO_a.asm"
+    include "mappings/sprite/ARZ_Boss_2P_16VO_b.asm"
+    include "mappings/sprite/ARZ_Capsule_2P_16VO.asm"
+    even
+ARZBossArtA16VO: BINCLUDE "art/nemesis/ARZ_Boss_2P_16VO_A.nem"
+    even
+ARZBossArtB16VO: BINCLUDE "art/nemesis/ARZ_Boss_2P_16VO_B.nem"
+    even
+ARZBossCapsuleArt16VO: BINCLUDE "art/nemesis/ARZ_Capsule_2P_16VO.nem"
+    even
+; Own aligned copy, so no 512-byte DMA frame crosses a 128 KiB ROM bank.
+    cnop 0,$200
+ARZBossFiery16VO: BINCLUDE "art/uncompressed/ARZ_Boss_Fiery_16VO.bin"
+    even
+
+; 16VS: authoritative foreground streaming for BOTH ARZ2 boss viewports.
+; The GST at X=$2AD4 has a stale column at world X=$2B80, containing
+; X=$2980 (one 512px circular name-table wrap behind). The map itself is OK.
+; Do not infer the last rendered position from a parity bit or a lag frame.
+; Track the last completed *draw* per viewport. Keep native FG drawing for
+; every other zone and for ARZ before the boss. Use existing block renderer.
+; E7E0..E7EB: two records [last aligned X, last aligned Y, sweep offset].
+ARZBossFGState16VS equ $FFFFE7E0
+ARZBossFGReset16VS:
+    clr.b (ARZBossCapsuleState16VO).w
+    move.w #$FFFF,(ARZBossFGState16VS).w
+    move.w #$FFFF,(ARZBossFGState16VS+6).w
+    rts
+ARZBossFGEntryP1_16VS equ ARZBossFGEntryP116VS
+ARZBossFGEntryP116VS:
+    bsr.s ARZBossFGGuard16VS
+    bne.w ARZBossFGDraw16VS
+    tst.b (a2)
+    beq.s .done
+    bclr #scroll_flag_fg_up,(a2)
+    jmp (ARZBossFGNativeP116VS).l
+.done:
+    rts
+ARZBossFGEntryP216VS:
+    bsr.s ARZBossFGGuard16VS
+    bne.w ARZBossFGDraw16VS
+    tst.b (a2)
+    beq.s .done
+    bclr #scroll_flag_fg_up,(a2)
+    jmp (ARZBossFGNativeP216VS).l
+.done:
+    rts
+ARZBossFGGuard16VS:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .no
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .no
+    ; Return NZ for the custom path, Z for the original path.
+    cmpi.b #$FF,(Dynamic_Resize_Routine).w
+    rts
+.no:
+    cmp.w d0,d0
+    rts
+
+ARZBossFGDraw16VS:
+    ; Same call contract as Draw_FG/Draw_FG_P2; d2 = PNT command high word.
+    movem.l d0-d7/a0-a6,-(sp)
+    clr.b (a2) ; consume native FG flags only for this viewport
+    lea (ARZBossFGState16VS).w,a2
+    cmpi.w #vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+    bne.s .selected
+    addq.w #6,a2
+.selected:
+    ; If entering the boss, seed the completed block coordinates and sweep
+    ; the visible columns progressively while the arena is still closed.
+    cmpi.w #$2A40,(a2)
+    blo.s .seed
+    cmpi.w #$2C00,(a2)
+    bhi.s .seed
+    ; A stale/uninitialized record may also have an impossible Y.
+    cmpi.w #$800,2(a2)
+    blo.s .vertical
+.seed:
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    move.w d0,(a2)
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    move.w d0,2(a2)
+    move.w #-16,4(a2)
+.vertical:
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    cmp.w 2(a2),d0
+    beq.s .horizontal
+    blo.s .up
+    ; Every crossed 16px row is drawn, using actual last committed Y.
+.downLoop:
+    addi.w #16,2(a2)
+    move.w 2(a2),d4
+    addi.w #screen_height,d4
+    bsr.w .row
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    cmp.w 2(a2),d0
+    bhi.s .downLoop
+    bra.s .horizontal
+.up:
+.upLoop:
+    subi.w #16,2(a2)
+    move.w 2(a2),d4
+    subi.w #16,d4
+    bsr.w .row
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    cmp.w 2(a2),d0
+    blo.s .upLoop
+.horizontal:
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    cmp.w (a2),d0
+    beq.s .sweep
+    blo.s .left
+    ; At first advance from $2A40, explicitly rewrite $2B80, then
+    ; every newly exposed/preloaded right column. No skipped boundaries.
+    move.w (a2),d5
+    addi.w #screen_width,d5
+    bsr.w .column
+.rightLoop:
+    addi.w #16,(a2)
+    move.w (a2),d5
+    addi.w #screen_width,d5
+    bsr.w .column
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    cmp.w (a2),d0
+    bhi.s .rightLoop
+    bra.s .sweep
+.left:
+    move.w (a2),d5
+    subi.w #16,d5
+    bsr.w .column
+.leftLoop:
+    subi.w #16,(a2)
+    move.w (a2),d5
+    subi.w #16,d5
+    bsr.w .column
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    cmp.w (a2),d0
+    blo.s .leftLoop
+.sweep:
+    ; Only one additional column per frame, only during initial sweep.
+    ; 22 columns cover the viewport plus the left/right prefetch edges.
+    cmpi.w #screen_width,4(a2)
+    bgt.s .done
+    ; 16VT: defer OPTIONAL repair sweep while P1 is lifting to the arena.
+    ; Mandatory row/column streaming above remains active for BOTH screens.
+    ; After capsule release, never defer the sweep even if framing is unsettled.
+    cmpi.b #4,(ARZBossCapsuleState16VO).w
+    bhs.s .sweepReady16VT
+    cmpi.w #$400,(Camera_Y_pos_copy).w
+    bne.s .done
+.sweepReady16VT:
+    move.w (a2),d5
+    add.w 4(a2),d5
+    bsr.w .column
+    addi.w #16,4(a2)
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
+.row:
+    ; d4 absolute world Y; native routines take camera-relative offsets.
+    sub.w 4(a3),d4
+    moveq #-16,d5
+    movem.l d4-d5/a2,-(sp)
+    bsr.s .address
+    movem.l (sp)+,d4-d5/a2
+    move.l a2,-(sp)
+    jsr (DrawBlockRow).l
+    movea.l (sp)+,a2
+    rts
+.column:
+    ; d5 absolute world X, use standard camera-relative column height.
+    sub.w (a3),d5
+    moveq #-16,d4
+    movem.l d4-d5/a2,-(sp)
+    bsr.s .address
+    movem.l (sp)+,d4-d5/a2
+    move.l a2,-(sp)
+    jsr (DrawBlockColumn).l
+    movea.l (sp)+,a2
+    rts
+.address:
+    cmpi.w #vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+    beq.s .p2
+    jmp (CalculateVRAMAddressOfBlockForPlayer1).l
+.p2:
+    jmp (CalculateVRAMAddressOfBlockForPlayer2).l
+    even
+
+ ; 16VT: after BOTH camera and parallax calculations, refresh the pending
+; water IRQ schedule for ARZ2 boss only. WaterEffects runs before scrolling;
+; its pre-scroll waterline can disagree with the VSRAM of the next frame.
+; No writes to water level, live camera positions, active IRQ schedule or CRAM.
+ARZBossWaterAfterScroll16VT:
+    jsr (ARZ2P_FillRows_16RW).l
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .done
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .done
+    tst.b (Water_flag).w
+    beq.s .done
+    jsr (CPZ16HD_Precalculate).l
+.done:
+    rts
+    even
+
+ ; 16VV: stagger Plane B bank changes in ARZ2 2P boss only.
+; P2 uses 232 world pixels in a 256-pixel bank. A phase 0..24 is safe,
+; so adjacent 16-pixel sectors have a shared 9-pixel camera interval.
+; Never change world Y, parallax rates, FG scroll, or water geometry.
+; E7F9 is the number of bank transfers for the current Level VINT.
+ARZBossBGTransferCount16VV equ $FFFFE7F9
+ARZBossSelectP2Phase16VV:
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .default
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .default
+    movem.l d1-d3,-(sp)
+    move.w ($FFFFE7F2).w,d1 ; last DMA-confirmed P2 sector
+    bmi.s .useDefault
+    lsl.w #4,d1
+    move.w d0,d2
+    sub.w d1,d2 ; phase relative to currently loaded sector
+    bmi.s .useDefault
+    cmpi.w #24,d2
+    bhi.s .useDefault
+    move.w (Camera_BG_Y_pos).w,d3
+    asr.w #5,d3
+    cmp.w ($FFFFE7F0).w,d3
+    bne.s .hold ; P1 must transfer now; avoid optional P2 transfer
+    tst.w (Camera_Y_pos_diff_P2).w
+    beq.s .hold
+    bpl.s .down
+    ; Moving up: prefetch previous bank while both are valid.
+    cmpi.w #8,d2
+    bhi.s .hold
+    tst.w d1
+    beq.s .hold
+    addi.w #16,d2
+    bra.s .hold
+.down:
+    ; Moving down: if the current bank is old, switch on a free frame.
+    cmpi.w #16,d2
+    blo.s .hold
+    subi.w #16,d2
+.hold:
+    move.w d2,d0
+    movem.l (sp)+,d1-d3
+    addi.w #$28,d0
+    rts
+.useDefault:
+    movem.l (sp)+,d1-d3
+.default:
+    andi.w #$F,d0
+    addi.w #$28,d0
+    rts
+
+ARZBossP2Sector16VV:
+    move.w (Camera_BG_Y_pos_P2).w,d0
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .native
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .native
+    ; VSRAM phase has been rounded down to an even value by SwScrl.
+    ; Subtract it: the leftover 0/1 pixel does not change the sector.
+    sub.w (Vscroll_Factor_P2_BG).w,d0
+    addi.w #$28,d0
+.native:
+    asr.w #4,d0
+    rts
+
+ARZBossStreamBudget16VV:
+    clr.b (ARZBossBGTransferCount16VV).w
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stream
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .stream
+    move.l d0,-(sp)
+    bsr.s ARZBossP2Sector16VV
+    cmp.w ($FFFFE7F2).w,d0
+    beq.s .p1
+    addq.b #1,(ARZBossBGTransferCount16VV).w
+.p1:
+    move.w (Camera_BG_Y_pos).w,d0
+    asr.w #5,d0
+    cmp.w ($FFFFE7F0).w,d0
+    beq.s .restore
+    addq.b #1,(ARZBossBGTransferCount16VV).w
+.restore:
+    move.l (sp)+,d0
+.stream:
+    jmp (ARZ2P_StreamBanks_16SU).l
+
+ARZBossHudPLC16VV:
+    jsr (HudUpdate).l
+    tst.w (Two_player_mode).w
+    beq.s .native
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .native
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .native
+    ; If both background banks were transferred, leave PLC state intact.
+    ; The queue resumes on the next lighter frame, boss readiness checks
+    ; already wait for Plc_PatternsLeft and Plc_Buffer to become empty.
+    cmpi.b #2,(ARZBossBGTransferCount16VV).w
+    bhs.s .done
+.native:
+    jmp (ProcessDPLC2).l
+.done:
+    rts
+    even
+
+ ; 16VW: per-viewport approach latch. E7FB is unused by the preceding
+; FG/BG caches and capsule state. Reset at initial ARZ 2P draw.
+ARZBossApproachFlags16VW equ $FFFFE7FB
+ARZBossResetApproach16VW:
+    clr.b (ARZBossApproachFlags16VW).w
+    jmp (ARZ2P_ResetVScroll16VL).l
+
+ARZBossApproachP1_16VW:
+    tst.w (Two_player_mode).w
+    beq.s .native
+    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .native
+    btst #0,(ARZBossApproachFlags16VW).w
+    bne.s .active
+    cmpi.w #$2810,(Camera_X_pos).w
+    blo.s .native
+    jsr (ARZApproachWallP1_16WO).l
+.active:
+    move.w #$400,(Camera_Max_Y_pos_target).w
+    move.w (a1),d4 ; previous Y for native no-move path
+.native:
+    jmp (ScrollVerti).l
+
+; Z=0 when P2 should ease; Z=1 when it must follow normal scroll.
+ARZBossApproachP2_16VW:
+    btst #1,(ARZBossApproachFlags16VW).w
+    bne.s .active
+    cmpi.w #$2810,(Camera_X_pos_P2).w
+    blo.s .inactive
+    jsr (ARZApproachWallP2_16WO).l
+.active:
+    move.w (a1),d4
+    ; Explicit condition result, preserve d3 bias and all address registers.
+    moveq #1,d0
+    rts
+.inactive:
+    moveq #0,d0
+    rts
+    even
+
+; 16VX: called only by the cooperative Obj89 defeat path, after
+; boss_routine has advanced to 8. Award the same 100 internal units
+; as Sonic (1000 displayed points in a cooperative act). Do not
+; touch the act bonus/continue calculation or the campaign.
+ARZBossAwardTails16VX:
+    movem.l d0-d2/a0-a3,-(sp)
+    moveq #100,d0
+    lea (Sidekick).w,a3
+    jsr (AddPoints2).l
+    movem.l (sp)+,d0-d2/a0-a3
+    move.b #1,(Boss_defeated_flag).w
+    rts
+    even
+
+; 16VY: independent original Act 2 vertical background relation.
+; Act 1 keeps the exact previous formula and clamp. No FG camera changes.
+ARZBGAltitudeP116VY:
+    move.w (Camera_Y_pos).w,d0
+    bra.s ARZBGAltitude16VY
+ARZBGAltitudeP216VY:
+    move.w (Camera_Y_pos_P2).w,d0
+ARZBGAltitude16VY:
+    tst.b (Current_Act).w
+    beq.s .act1
+    subi.w #$200,d0
+    ; Signed negative Y addresses the blank sky bank above the map.
+    tst.b (Current_Act).w ; bypass legacy Act1 top clamp; preserve d0
+    nop
+    rts
+.act1:
+    subi.w #$180,d0
+    rts
+
+; 16VZ: C+START remains boss checkpoint; LEFT+C+START uses original startpos.
+ARZ2Shortcut16VY:
+    btst #button_left,(Ctrl_1_Held).w
+    bne.s .normalStart
+    move.b #8,($FFFFFF61).w
+    rts
+.normalStart:
+    clr.b ($FFFFFF61).w
+    rts
+    even
+
+; 16VY layout: only the upper two BG chunk rows are restored from stock 1P.
+; Leave original compressed data at its prior location for stable ROM offsets.
+Level_ARZ2_2P_16VY: BINCLUDE "level/layout/ARZ_2_2P_16VY.kos"
+    even
+
+; 16WC: Act 2 uses stock 1P horizontal rates with absolute world Y.
+; Original Act 1 rates, wrapped row heights and drawing remain unchanged.
+ARZRates16WC:
+    lea (TempArray_LayerDef).w,a2
+    tst.b (Current_Act).w
+    bne.s .act2
+    move.w d0,(a2)+
+    jmp (ARZRatesAct1Resume16WC).l
+.act2:
+    ; 16WD: vegetation is anchored to the level, like ARZ1 2P.
+    ; The original mountain strip ($150-$1AF) alone has 1/10 parallax.
+    moveq #15,d2
+.anchorLoop16WD:
+    move.w d0,(a2)+
+    dbf d2,.anchorLoop16WD
+    moveq #0,d3
+    move.w d0,d3
+    divu.w #10,d3
+    move.w d3,-26(a2)
+    rts
+    ; Keep every following ROM label at its 16WC address (114 bytes).
+    rept 46
+    nop
+    endm
+    even
+
+; d1 = full BG world Y in physical scanline pairs. VSRAM only holds
+; phase within a bank; do not use its wrap to choose the parallax band.
+ARZFill16WC:
+    tst.b (Current_Act).w
+    bne.s .act2
+    andi.w #$FF,d1
+    bra.s .find
+.act2:
+    lea (ARZRowsAct2_16WC).l,a3
+    ; Safety cap: guarantee a full 116-entry viewport and the filler
+    ; lookahead are within the 16-row stock table. Never reached in ARZ2.
+    cmpi.w #747,d1
+    bls.s .find
+    move.w #747,d1
+.find:
+    moveq #0,d5
+    move.b (a3)+,d5
+    sub.w d5,d1
+    bcs.s .found
+    addq.w #2,a2
+    bra.s .find
+.found:
+    jmp (ARZ2P_FillRows_16RW+12).l
+    even
+; ceil of cumulative stock 1P heights / 2, then successive differences.
+ARZRowsAct2_16WC:
+    dc.b 88,56,24,48,11,6,7,3,6,15,24,96,120,120,120,120
+    even
+
+; 16WD: extend only deep BG with the existing vegetation strip.
+Level_ARZ2_2P_16WD: BINCLUDE "level/layout/ARZ_2_2P_16WD.kos"
+    even
+
+BM16_ARZ_2P_Act2_16WG: BINCLUDE "mappings/16x16/ARZ_2P_Act2_16WG.kos"
+    even
+BM128_ARZ_2P_Act2_16WG: BINCLUDE "mappings/128x128/ARZ_2P_Act2_16WG.kos"
+    even
+
+BM16_ARZ_2P_Topo16WH: BINCLUDE "mappings/16x16/ARZ_2P_Topo16WH.kos"
+    even
+BM128_ARZ_2P_Topo16WH: BINCLUDE "mappings/128x128/ARZ_2P_Topo16WH.kos"
+    even
+Level_ARZ1_2P_16WH: BINCLUDE "level/layout/ARZ_1_2P_16WH.kos"
+    even
+Level_ARZ2_2P_16WH: BINCLUDE "level/layout/ARZ_2_2P_16WH.kos"
+    even
+
+
+; 16WI: original 1P canopy pixels, converted to interlace 8x16.
+; Load the extra 21 patterns after the existing ARZ-specific level art DMA.
+ARZCanopyQueue16WI:
+    jsr (ARZ2P_Obj1F_QueueBoth16UK).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    move.l #ARZCanopyArt16WI+$0,d1
+    move.w #$1CC0,d2
+    move.w #$20,d3
+    jsr (QueueDMATransfer).l
+    move.l #ARZCanopyArt16WI+$40,d1
+    move.w #$5200,d2
+    move.w #$E0,d3
+    jsr (QueueDMATransfer).l
+    move.l #ARZCanopyArt16WI+$200,d1
+    move.w #$7E40,d2
+    move.w #$60,d3
+    jsr (QueueDMATransfer).l
+    move.l #ARZCanopyArt16WI+$2C0,d1
+    move.w #$8000,d2
+    move.w #$100,d3
+    jsr (QueueDMATransfer).l
+    ; 16WJ: $8F80-$8FFF belongs to the checkpoint (ArtTile_ArtNem_Checkpoint).
+    ; Visible canopy patterns moved to $5280/$52C0, already in the leaf-art DMA.
+    rept 10
+        nop
+    endm
+    rts
+    even
+; The boss can overwrite former leaf-particle tiles only after the canopy is offscreen.
+; Return CCR identical to the displaced unsigned camera-X compare when ready.
+ARZCanopyBossReady16WI:
+    cmpi.w #$300,(Camera_Y_pos).w
+    blo.s .wait
+    cmpi.w #$300,(Camera_Y_pos_P2).w
+    blo.s .wait
+    cmpi.w #$2A40,(Camera_X_pos).w
+.wait:
+    rts
+    even
+; StdWtr old small-bubble art BD00-BE3F is unused in ARZ 2P. Substitute only
+; the queued entry after the title name has left, preserving explosion/stars and Flicky.
+ARZCanopyAfterTitle16WI:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .stock
+    movem.l d0/a1,-(sp)
+    lea (Plc_Buffer).w,a1
+    moveq #15,d0
+.find:
+    tst.l (a1)
+    beq.s .done
+    cmpi.l #ArtNem_Bubbles,(a1)
+    beq.s .replace
+    addq.w #6,a1
+    dbf d0,.find
+    bra.s .done
+.replace:
+    move.l #ARZCanopyLate16WI,(a1)
+    move.w #$BD80,4(a1)
+.done:
+    movem.l (sp)+,d0/a1
+.stock:
+    jmp (ARZ2P_AnimalLoad16VK).l
+    even
+BM16_ARZ_2P_Topo16WI: BINCLUDE "mappings/16x16/ARZ_2P_Topo16WI.kos"
+    even
+BM128_ARZ_2P_Topo16WI: BINCLUDE "mappings/128x128/ARZ_2P_Topo16WI.kos"
+    even
+    cnop 0,$800
+ARZCanopyArt16WI: BINCLUDE "art/uncompressed/ARZ_2P_Canopy16WI.bin"
+    even
+ARZCanopyLate16WI: BINCLUDE "art/nemesis/ARZ_2P_CanopyLate16WI.nem"
+    even
+
+; 16WK: lower ARZ 2P vegetation priority only; shared original blocks retained.
+BM16_ARZ_2P_Priority16WK: BINCLUDE "mappings/16x16/ARZ_2P_Priority16WK.kos"
+    even
+BM128_ARZ_2P_Priority16WK: BINCLUDE "mappings/128x128/ARZ_2P_Priority16WK.kos"
+    even
+
+; 16WL: ARZ 2P already has converted waterfall tiles in its static block maps.
+; APM_ARZ is 1P-only: it overwrites the intentionally transparent blocks $2F8-$2FF.
+; Preserve the original dispatch and CCR for every other mode/zone.
+ARZSkipAnimated16WL:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    beq.s .done
+    jmp (LoadAnimatedBlocks2P16WL).l
+.stock:
+    jmp (LoadAnimatedBlocksStock16WL).l
+.done:
+    rts
+    even
+
+; 16WM: ARZ 2P tunnel masonry; original VRAM footprint.
+ArtKos_ARZ_2P_Tunnel16WM: BINCLUDE "art/kosinski/ARZ_2P_Tunnel16WM.kos"
+    even
+BM16_ARZ_2P_Tunnel16WM: BINCLUDE "mappings/16x16/ARZ_2P_Tunnel16WM.kos"
+    even
+
+; 16WN: ARZ 2P tunnel slope transitions, reuse existing masonry slots.
+ArtKos_ARZ_2P_Tunnel16WN: BINCLUDE "art/kosinski/ARZ_2P_Tunnel16WN.kos"
+    even
+BM16_ARZ_2P_Tunnel16WN: BINCLUDE "mappings/16x16/ARZ_2P_Tunnel16WN.kos"
+    even
+
+ ; 16WO: latch each player's native invisible left boundary at the existing
+; ARZ2 2P vertical approach trigger. No changes to camera Y or level data.
+; Keep any stronger boss/post-boss limit. No register clobbers.
+ARZApproachWallP1_16WO:
+    bset #0,(ARZBossApproachFlags16VW).w
+    cmpi.w #$2810,(Camera_Min_X_pos).w
+    bhs.s .done
+    move.w #$2810,(Camera_Min_X_pos).w
+.done:
+    rts
+ARZApproachWallP2_16WO:
+    bset #1,(ARZBossApproachFlags16VW).w
+    cmpi.w #$2810,(Tails_Min_X_pos).w
+    bhs.s .done
+    move.w #$2810,(Tails_Min_X_pos).w
+.done:
+    rts
+    even
+
+; 16WP: Independent left approach boundaries for EHZ2, MCZ2, HTZ2.
+; Same native player boundary as ARZ16WO; only raise minima, never lower.
+; Run after the zone event, before the existing P2 vertical adjustment.
+CoopApproachWalls16WP:
+    tst.w (Two_player_mode).w
+    beq.s .resume
+    tst.b (Boss_defeated_flag).w
+    bne.s .resume
+    cmpi.w #emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .ehz
+    cmpi.w #mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .mcz
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .resume
+    move.w #$2C50,d0
+    bra.s .check
+.ehz:
+    move.w #$2780,d0
+    bra.s .check
+.mcz:
+    move.w #$2060,d0
+.check:
+    cmp.w (Camera_X_pos).w,d0
+    bhi.s .p2
+    cmp.w (Camera_Min_X_pos).w,d0
+    bls.s .p2
+    move.w d0,(Camera_Min_X_pos).w
+.p2:
+    cmp.w (Camera_X_pos_P2).w,d0
+    bhi.s .resume
+    cmp.w (Tails_Min_X_pos).w,d0
+    bls.s .resume
+    move.w d0,(Tails_Min_X_pos).w
+.resume:
+    jmp (CoopEHZ2CamVerticalP2_16EJ).l
+
+; 16WP: LEFT+A+START restores MCZ2's existing checkpoint test.
+; All other combinations use the unchanged title dispatcher. B+C+START
+; already enters HTZ2 earlier in TitleScreen_CheckIfChose2P.
+CoopTitleMCZShortcut16WP:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_left_mask|button_A_mask,d0
+    bne.s .stock
+    move.w #mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+    move.b #1,(Current_Zone_2P).w
+    move.b #1,(Current_Act_2P).w
+    move.b #3,($FFFFFF61).w
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.stock:
+    jmp (CoopTitleCPZ2Start16VM).l
+    even
+
+ ; 16WQ: CPZ2 -> ARZ1 (normal start, no debug rings or checkpoint).
+; Append before ROM padding to preserve all previous code and art offsets.
+CoopNextARZ1_16WQ:
+    move.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    move.b #GameModeID_Level,(Game_Mode).w
+    rts
+    even
+
+; end of 'ROM' 
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
 		cnop	-1,2<<lastbit(*-StartOfRom-1)
 		dc.b	$00
