@@ -25325,7 +25325,12 @@ LevEvents_MCZ2_Routine2:
 	tst.w	(Two_player_mode).w
 	beq.s	.mczEntranceResetDone16EC
 	clr.b	(MCZ_BossExitState16EC).w
-	move.b	#1,(Screen_redraw_flag).w
+	; 16WR: no full two-plane redraw at MCZ2 boss entry. No layout
+	; changes here; keep normal incremental FG updates for both cameras.
+	; Preserve the 6-byte footprint and all existing ROM addresses.
+	nop
+	nop
+	nop
 .mczEntranceResetDone16EC:
 	moveq	#PLCID_MczBoss,d0
 	tst.w	(Two_player_mode).w
