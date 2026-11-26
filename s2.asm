@@ -462,11 +462,24 @@ GameMode_Demo:		bra.w	Level			; Demo mode
 GameMode_Level:		bra.w	Level			; Zone play mode
 GameMode_SpecialStage:	bra.w	SpecialStage		; Special stage play mode
 GameMode_ContinueScreen:bra.w	ContinueScreen		; Continue mode
-GameMode_2PResults:	jmp	(TwoPlayerResults).l	; 2P results mode
+GameMode_2PResults:	bra.w	JmpTo_TwoPlayerResults16YP	; fixed 4-byte dispatcher entry
 GameMode_2PLevelSelect:	bra.w	LevelSelectMenu2P	; 2P level select mode
 GameMode_EndingSequence:bra.w	JmpTo_EndingSequence	; End sequence mode
 GameMode_OptionsMenu:	bra.w	OptionsMenu		; Options mode
 GameMode_LevelSelect:	bra.w	LevelSelectMenu		; Level select mode
+GameModesArray_End16YP:
+    if (GameModesArray_End16YP-GameModesArray)<>$2C
+        fatal "GameModesArray entries must be 4 bytes"
+    endif
+    if (GameMode_EndingSequence-GameModesArray)<>$20
+        fatal "EndingSequence dispatch must be $20"
+    endif
+    if (GameMode_2PLevelSelect-GameModesArray)<>$1C
+        fatal "2P menu dispatch must be $1C"
+    endif
+; 16YP: absolute JMP belongs outside the indexed four-byte table.
+JmpTo_TwoPlayerResults16YP:
+    jmp (TwoPlayerResults).l
 ; ===========================================================================
     if skipChecksumCheck=0	; checksum error code
 ; loc_3CE:
@@ -1733,7 +1746,7 @@ PauseGame:
 	tst.w	(Game_paused).w	; is game already paused?
 	bne.s	+		; if yes, branch
 	move.b	(Ctrl_1_Press).w,d0 ; is Start button pressed?
-	or.b	(Ctrl_2_Press).w,d0 ; (either player)
+	jsr (WFZBossPauseInput16YK).l
 	andi.b	#button_start_mask,d0
 	beq.s	Pause_DoNothing	; if not, branch
 +
@@ -4424,6 +4437,7 @@ PlaneMapToVRAM_H80_Sega:
 ; ===========================================================================
 ; loc_3998:
 TitleScreen:
+	clr.b (DEZCoopState16YO).w ; discard previous campaign on title
 	; Stop music.
 	move.b	#MusID_Stop,d0
 	bsr.w	PlayMusic
@@ -4800,6 +4814,11 @@ TitleScreen_CheckIfChose2P:
 	clr.b	($FFFFFF94).w	; TESTE 16ER: limpa sinalizador exclusivo do atalho
 	clr.b	($FFFFFF95).w	; 16EZ: nao transmitir bonus do HTZ para outros jogos
 
+	; 16YK: exact WFZ test combination must precede the legacy B+C mask.
+	move.b (Ctrl_1_Held).w,d0
+	andi.b #$7F,d0
+	cmpi.b #button_left_mask|button_B_mask|button_C_mask,d0
+	beq.s .normalCoopTitle16EQ
 	; HTZ RESET: B+C+START (sem A) inicia Hill Top Act 2, somente 2P.
 	btst	#button_A,(Ctrl_1_Held).w
 	bne.s	.normalCoopTitle16EQ
@@ -5035,6 +5054,8 @@ Level:
 	beq.s	.coop_done
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coop_done
+	cmpi.b #wing_fortress_zone,(Current_Zone).w
+	beq.s .coop_done
 	clr.b	($FFFFFF60).w
 	move.w	#1,(Two_player_mode).w
 .coop_done:
@@ -5361,7 +5382,9 @@ Level_SkipTtlCard:
 
 	bsr.w	LoadZoneTiles					; load main level graphics
 	jsrto	JmpTo_loadZoneBlockMaps				; load block mappings and palettes
+    jsr (WFZBossPreload16YK).l
 	jsr	(LoadAnimatedBlocks).l				; load animated block mappings
+    jsr (WFZBossOpenLayout16YJ).l
 	jsrto	JmpTo_DrawInitialBG				; fully draw the foreground and background once before the level starts
 	jsr	(ConvertCollisionArray).l			; call a routine that immediately returns (this is a disabled development function)
 	bsr.w	LoadCollisionIndexes				; set collision index for current zone
@@ -5441,6 +5464,7 @@ Level_FromCheckpoint:
 	move.b	#1,(Update_HUD_rings).w				; update rings counter
 	move.b	#1,(Update_HUD_timer).w				; update player 1 time counter
 	move.b	#1,(Update_HUD_timer_2P).w			; update player 2 time counter
+    jsr (WFZBossSpectator16YK).l
 
 	jsr	(ObjectsManager).l				; initialize object positions
 	jsr	(RingsManager).l				; initialize ring positions
@@ -5450,6 +5474,7 @@ Level_FromCheckpoint:
 	jsr	(CoopBossShortcutGrant16FD).l
 	jsr	(CoopCPZShortcutGrant16IZ).l
 	jsr	(CoopHTZShortcutGrant16EZ).l	; aneis HTZ1 apos reset do HUD
+    jsr (WFZBossShortcutGrant16YJ).l
 	; 16FT: atalho HTZ2 concede os itens no primeiro quadro, nao aqui.
 	jsr	(BuildSprites).l				; build sprites to show level objects
 	jsrto	JmpTo_AniArt_Load				; load animated stage artwork
@@ -5524,7 +5549,7 @@ Level_Demo:
 	move.b	#$16,TitleCard_ActNumber-TitleCard+routine(a1)	; set "ACT X" element routine to leave
 	move.w	#$2D,TitleCard_ActNumber-TitleCard+anim_frame_duration(a1)	; ...after 45 frames
 +	move.b	#0,(Control_Locked).w				; unlock player 1's controls
-	move.b	#0,(Control_Locked_P2).w			; unlock player 2's controls
+    jsr (WFZ2P_LevelStart16XU).l ; original P2 unlock, except WFZ
 	move.b	#1,(Level_started_flag).w			; mark level as having started
 
 ; Level_StartGame: loc_435A:
@@ -5565,7 +5590,8 @@ Level_MainLoop:
 
 	bsr.w	MoveSonicInDemo					; simulate controls in demos (immediately returns outside demos)
 	bsr.w	WaterEffects					; apply water features
-	jsr	(RunObjects).l					; execute all objects in object RAM
+	jsr	(WFZ2P_RunObjects16YI).l	; validate P1 platform link before player physics
+    jsr (WFZBossGate16YJ).l
 
 	tst.w	(Level_Inactive_flag).w				; is the level set to restart?
 	bne.w	Level						; if yes, branch
@@ -5650,6 +5676,11 @@ Level_SetPlayerMode:
 	tst.b	($FFFFFF7E).w
 	beq.s	.normal
 .forceSonicAndTails16AM:
+    jsr (WFZBossActive16YJ).l
+    bne.s .both16YK
+    move.w #1,(Player_mode).w
+    rts
+.both16YK:
 	clr.w	(Player_mode).w
 	rts
 .normal:
@@ -5676,7 +5707,10 @@ InitPlayers:
 	move.b	#ObjID_SpindashDust,(Sonic_Dust+id).w ; load Obj08 Sonic's spindash dust/splash object at $FFFFD100
 
 	cmpi.b	#wing_fortress_zone,(Current_Zone).w
-	beq.s	+ ; skip loading Tails if this is WFZ
+	bne.s .notWFZ16YJ
+	tst.b ($FFFFFF60).w
+	beq.s +
+.notWFZ16YJ:
 	cmpi.b	#death_egg_zone,(Current_Zone).w
 	beq.s	+ ; skip loading Tails if this is DEZ
 	cmpi.b	#sky_chase_zone,(Current_Zone).w
@@ -6446,12 +6480,12 @@ LoadCollisionIndexes:
 	move.l	#Primary_Collision,(Collision_addr).w
 	move.w	d0,-(sp)
 	movea.l	Off_ColP(pc,d0.w),a0
-	jsr	(MTZ2P_SelectCollision16WU).l
+	jsr	(WFZ2P_SelectCollisionPrimary16XX).l
 	lea	(Primary_Collision).w,a1
 	bsr.w	KosDec
 	move.w	(sp)+,d0
 	movea.l	Off_ColS(pc,d0.w),a0
-	jsr	(MTZ2P_SelectCollision16WU).l
+	jsr	(WFZ2P_SelectCollisionSecondary16XX).l
 	lea	(Secondary_Collision).w,a1
 	bra.w	KosDec
 ; End of function LoadCollisionIndexes
@@ -7097,6 +7131,8 @@ LoadZoneTiles:
 +
 	cmpi.b	#wing_fortress_zone,(Current_Zone).w
 	bne.s	+
+	tst.w	(Two_player_mode).w
+	bne.s	+
 	lea	(ArtKos_WFZ).l,a0
 	lea	(Chunk_Table+tiles_to_bytes(ArtTile_ArtKos_NumTiles_WFZ_Main)).l,a1
 	bsr.w	KosDec	; patch for WFZ
@@ -7146,6 +7182,7 @@ LoadZoneTiles:
 	movem.l	(sp)+,d0-d3
 .arzUD_End:
 	jsr (MTZ2P_LoadDetails16XK).l
+	jsr (WFZ2P_LoadExtra16YB).l
 	rts
 ; End of function LoadZoneTiles
 
@@ -11575,6 +11612,14 @@ TwoPlayerResults_Original:
 ; FF6F = 1 indica que o Special Stage deve voltar para a campanha coop.
 ; ---------------------------------------------------------------------------
 CoopCheckSpecialAfterResults15Y:
+	cmpi.b #2,(DEZCoopState16YO).w
+	bne.s .normal16YO
+	jmp (DEZCoopReturnTitle16YO).l
+.normal16YO:
+    cmpi.w #death_egg_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .notFinalDEZ16YP
+    jmp (DEZCoopReturnTitle16YO).l
+.notFinalDEZ16YP:
 	moveq	#0,d0
 	moveq	#0,d1
 	move.w	(Ring_count).w,d0
@@ -12171,7 +12216,9 @@ Setup2PResults_Act:
 	moveq	#0,d1
 	moveq	#0,d0
 	move.w	(Ring_count).w,d1
-	; Em Sky Chase os aneis pertencem a ambos: TOTAL RINGS nao duplica.
+	; Em Sky Chase e Death Egg final, TOTAL RINGS nao duplica.
+	cmpi.b #2,(DEZCoopState16YO).w
+	beq.s .sharedRings16AO
 	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
 	beq.s	.sharedRings16AO
 	move.w	(Ring_count_2P).w,d0
@@ -12566,6 +12613,11 @@ sub_8652:
 
 
 sub_8672:
+	cmpi.b #2,(DEZCoopState16YO).w
+	bne.s .notDeathEgg16YO
+	lea (Text2P_DeathEgg16YO).l,a1
+	bra.s loc_8698
+.notDeathEgg16YO:
 	; TESTE 16AO: nome correto para o resultado de Sky Chase 2P.
 	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
 	bne.s	.otherZones16AO
@@ -12700,6 +12752,7 @@ Text2P_EmeraldHill:	menutxt	"EMERALD HILL"	; byte_874A:
 Text2P_MysticCave:	menutxt	" MYSTIC CAVE"	; byte_8757:
 Text2P_CasinoNight:	menutxt	"CASINO NIGHT"	; byte_8764:
 Text2P_SkyChase16AO:	menutxt	"SKY CHASE"
+Text2P_DeathEgg16YO:	menutxt	"DEATH EGG"
 Text2P_SpecialStage:	menutxt	"SPECIAL STAGE"	; byte_8771:
 Text2P_Special:		menutxt	"   SPECIAL  "	; byte_877F:
 Text2P_Zone:		menutxt	"ZONE "		; byte_878C:
@@ -14064,6 +14117,7 @@ MapEng_LevSelIcon:	BINCLUDE "mappings/misc/Level Select Icons.eni"
 ; ===========================================================================
 ; loc_9C7C:
 EndingSequence:
+	jsr (DEZCoopSaveResults16YO).l
 	clearRAM Object_RAM,Object_RAM_End
 	clearRAM Misc_Variables,Misc_Variables_End
 	clearRAM Camera_RAM,Camera_RAM_End
@@ -14328,7 +14382,7 @@ EndgameCredits:
 	dbf	d6,-
 +
 	st.b	(Level_Inactive_flag).w
-	move.b	#GameModeID_SegaScreen,(Game_Mode).w ; => SegaScreen
+	jsr (DEZCoopAfterCredits16YO).l
 
 .return:
 	rts
@@ -16224,6 +16278,8 @@ DeformBgLayer:
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
 +
+    jsr (WFZBossActive16YJ).l
+    beq.s .normalCamera15E
 	; TESTE 16BH: a camera de CNZ comeca a buscar o piso APOS ambos
 	; chegarem ao gatilho, antes do carregamento do chefe.
 	tst.b	($FFFFFF60).w
@@ -16890,6 +16946,10 @@ SwScrl_MTZ:
 ; ===========================================================================
 ; loc_C82A:
 SwScrl_WFZ:
+    tst.w (Two_player_mode).w
+    beq.s .stock16XU
+    jmp (MTZ2P_Scroll16WU).l
+.stock16XU:
 	; Set the flags to dynamically load the background as it moves.
 	move.w	(Camera_BG_X_pos_diff).w,d4
 	ext.l	d4
@@ -21836,6 +21896,8 @@ DrawInitialBG:
     endif
 	tst.w	(Two_player_mode).w
 	beq.w	+
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    beq.w DrawInitialBG_LoadWholeBackground_512x512
 	cmpi.b	#metropolis_zone,(Current_Zone).w
 	beq.w	DrawInitialBG_LoadWholeBackground_512x512
 	cmpi.b	#metropolis_zone_2,(Current_Zone).w
@@ -22794,6 +22856,8 @@ CoopArenaEnterFullScreen:
 	rts
 
 CoopArenaRestoreCamera:
+    jsr (WFZBossCamera16YJ).l
+    beq.w .done
 	tst.b	($FFFFFF60).w
 	beq.s	.done
 	; Camera alinhada com o ponto medio horizontal dos dois jogadores.
@@ -22880,6 +22944,13 @@ CoopArenaRestorePlayers:
 	move.b	#ObjID_Shield,(Sonic_Shield+id).w
 	move.w	#MainCharacter,(Sonic_Shield+parent).w
 .noSonicShield16BC:
+    jsr (WFZBossActive16YJ).l
+    bne.s .restoreTails16YK
+    clr.l (Sidekick+x_pos).w
+    clr.l (Sidekick+y_pos).w
+    st.b (Sidekick+obj_control).w
+    bra.s .done
+.restoreTails16YK:
 	btst	#1,($FFFFFF7F).w
 	beq.s	.noTailsShield16BC
 	bset	#status_secondary.shield,(Sidekick+status_secondary).w
@@ -22904,6 +22975,7 @@ CoopArenaScrollHoriz:
 	moveq	#0,d1
 	move.w	(MainCharacter+x_pos).w,d0
 	move.w	(Sidekick+x_pos).w,d1
+    jsr (WFZBossCameraTargets16YJ).l
 	; TESTE 15Q: seguir somente o sobrevivente quando o parceiro morrer.
 	btst	#0,($FFFFFF6E).w
 	beq.s	.sonicAlive15Q
@@ -23510,6 +23582,7 @@ CoopArenaRestoreTimeRings:
 	move.w	($FFFFFF6C).w,(Ring_count_2P).w
 	move.l	($FFFFFF76).w,(Timer).w
 	move.l	($FFFFFF7A).w,(Timer_2P).w
+    jsr (WFZBossRestoreRingFlags16YJ).l
 .done:
 	moveq	#0,d0
 	rts
@@ -23811,6 +23884,12 @@ LevEvents_MTZ3_Routine5:
 ; ===========================================================================
 ; loc_E842:
 LevEvents_WFZ:
+    tst.w (Two_player_mode).w
+    beq.s .stock16XU
+    move.w #$2800,(Camera_Max_X_pos).w
+    move.w #$2800,(Camera_Max_X_pos_target).w
+    rts
+.stock16XU:
 	moveq	#0,d0
 	move.b	(Dynamic_Resize_Routine).w,d0
 	move.w	LevEvents_WFZ_Index(pc,d0.w),d0
@@ -23910,6 +23989,10 @@ LevEvents_WFZ_Routine4:
 ; ===========================================================================
 ; loc_E94A:
 LevEvents_WFZ_Routine5:
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock16YK
+    jmp (WFZBossPostTitle16YL).l
+.stock16YK:
 	cmpi.w	#$2880,(Camera_X_pos).w
 	blo.s	+	; rts
 	cmpi.w	#$400,(Camera_Y_pos).w
@@ -23923,6 +24006,13 @@ LevEvents_WFZ_Routine5:
 ; ===========================================================================
 ; loc_E96C:
 LevEvents_WFZ_Routine6:
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock16YK
+    tst.b (Boss_defeated_flag).w
+    beq.s .done16YK
+    tst.l (Plc_Buffer).w
+    bne.s .done16YK
+.stock16YK:
 	cmpi.w	#$500,(Camera_Y_pos).w
 	blo.s	+	; rts
 	addq.w	#2,(WFZ_LevEvent_Subrout).w ; => LevEvents_WFZ_RoutineNull
@@ -23930,6 +24020,7 @@ LevEvents_WFZ_Routine6:
 	moveq	#PLCID_Tornado,d0
 	jsrto	JmpTo2_LoadPLC
 +
+.done16YK:
 	rts
 ; ===========================================================================
 ; return_E984:
@@ -32436,7 +32527,12 @@ Obj34_ActNumber:	; the act number, coming in
 	cmpi.b	#sky_chase_zone,d0	; is it Sky Chase?
 	beq.s	BranchTo9_DeleteObject	; if yes, branch
 	cmpi.b	#wing_fortress_zone,d0	; is it Wing Fortress?
-	beq.s	BranchTo9_DeleteObject	; if yes, branch
+	bne.s	.notWFZ16XV
+	tst.w	(Two_player_mode).w
+	beq.s	BranchTo9_DeleteObject
+	moveq	#$13,d1	; ACT 2 only on P2
+	bra.s	.actReady16XV
+.notWFZ16XV:
 	cmpi.b	#death_egg_zone,d0	; is it Death Egg Zone?
 	beq.s	BranchTo9_DeleteObject	; if yes, branch
 	move.b	(Current_Act).w,d1	; get the current act
@@ -32445,6 +32541,7 @@ Obj34_ActNumber:	; the act number, coming in
 	bne.s	+			; if not, branch
 	moveq	#$14,d1			; use the "3" frame instead
 +
+.actReady16XV:
 	move.b	d1,mapping_frame(a0)	; set the mapping frame
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
@@ -32771,6 +32868,7 @@ Obj39_TimeOver:
 	clr.b	($FFFFFF60).w
 	clr.b	($FFFFFF61).w
 	clr.b	($FFFFFF6E).w
+    clr.b ($FFFFFF7F).w
 .normalRestart16GP:
 	move.w	#1,(Level_Inactive_flag).w
 ; loc_1403E:
@@ -33911,6 +34009,18 @@ TC_WFZ:		spriteHeader	; WING FORTRESS
 	spritePiece	$6F, 0, 2, 2, $5F6, 0, 0, 0, 1	; S
 TC_WFZ_End
 
+; 16XV: SKY CHASE - reuse S/E from WFZ, extra letters in unused ACT 1/3 tiles.
+TC_WFZ_P2_16XV: spriteHeader
+	spritePiece	-$10,0,2,2,$5F6,0,0,0,1 ; S
+	spritePiece	0,0,2,2,$590,0,0,0,1 ; K
+	spritePiece	$10,0,2,2,$594,0,0,0,1 ; Y
+	spritePiece	$30,0,2,2,$5A4,0,0,0,1 ; C
+	spritePiece	$40,0,2,2,$5A8,0,0,0,1 ; H
+	spritePiece	$50,0,2,2,$5AC,0,0,0,1 ; A
+	spritePiece	$60,0,2,2,$5F6,0,0,0,1 ; S
+	spritePiece	$70,0,2,2,$580,0,0,0,1 ; E
+TC_WFZ_P2_16XV_End
+
 ; word_14B86:
 TC_DEZ:		spriteHeader	; DEATH EGG
 	spritePiece	-$E, 0, 2, 2, $5DE, 0, 0, 0, 1	; D
@@ -34377,6 +34487,7 @@ LoadTitleCard0:
 ; loc_157D2:
 LoadTitleCard:
 	bsr.s	LoadTitleCard0
+	jsr	(WFZ2P_LoadTitleExtras16XV).l
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
 	move.b	Off_TitleCardLetters(pc,d0.w),d0
@@ -36201,6 +36312,8 @@ CellOffsets_XFlip2:
 
 ; loc_1694E:
 BuildSprites_2P:
+	jsr	(WFZ2P_IsZone16XU).l
+	beq.s	.mtz16WU
 	cmpi.b	#metropolis_zone,(Current_Zone).w
 	beq.s	.mtz16WU
 	cmpi.b	#metropolis_zone_2,(Current_Zone).w
@@ -36244,6 +36357,14 @@ BuildSprites_P1_LevelLoop:
 ; loc_1698C:
 BuildSprites_P1_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
+	; 16XV: the extra act number belongs only to Tails.
+	cmpa.w	#TitleCard_ActNumber,a0
+	bne.s	.wfzActDone16XV
+	cmpi.b	#wing_fortress_zone,(Current_Zone).w
+	bne.s	.wfzActDone16XV
+	cmpi.b	#ObjID_TitleCard,id(a0)
+	beq.w	BuildSprites_P1_NextObj
+.wfzActDone16XV:
 	; 16KP: bubbles from both characters are world-space objects.
 	; Each camera performs its own visibility checks below.
 	; 16GS: don't render the Tails surface objects on the Sonic view.
@@ -36544,6 +36665,14 @@ BuildSprites_P2_DrawSprite:
 .oneup_done:
 	add.w	d1,d1
 	adda.w	(a1,d1.w),a1
+	cmpa.w	#TitleCard_ZoneName,a0
+	bne.s	.wfzNameDone16XV
+	cmpi.b	#wing_fortress_zone,(Current_Zone).w
+	bne.s	.wfzNameDone16XV
+	cmpi.b	#ObjID_TitleCard,id(a0)
+	bne.s	.wfzNameDone16XV
+	lea	(TC_WFZ_P2_16XV).l,a1
+.wfzNameDone16XV:
 	move.w	(a1)+,d1
 	subq.w	#1,d1
 	bmi.s	++
@@ -37585,6 +37714,11 @@ SpriteSizes_2P_3:
 ; Seletor de aneis 2P (a1 = lista base 1P).
 ; Sky Chase cooperativo identificado por FF7E.
 SelectRings2P_SonLVL:
+    jsr (DEZCoopIsLevel16YP).l
+    bne.s .notDEZ16YP
+    lea (DEZCoopRings16YP).l,a1
+    rts
+.notDEZ16YP:
 	tst.b	($FFFFFF7E).w
 	beq.s	.checkSplit
 	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
@@ -38379,6 +38513,11 @@ ObjectsManager_States: offsetTable
 ; Seletor de objetos 2P (a0 = mapa base 1P).
 ; Nao altera o 1P. SCZ coop: FF7E, tela unica.
 SelectObjects2P_SonLVL:
+    jsr (DEZCoopIsLevel16YP).l
+    bne.s .notDEZ16YP
+    lea (DEZCoopObjects16YP).l,a0
+    rts
+.notDEZ16YP:
 	tst.b	($FFFFFF7E).w
 	beq.s	.checkSplit
 	cmpi.w	#sky_chase_zone_act_1,(Current_ZoneAndAct).w
@@ -43290,6 +43429,8 @@ Sonic_CheckGoSuper:
 	; conta-se a soma dos dois jogadores. No 1P continua 50 de Sonic.
 	tst.w	(Two_player_mode).w
 	beq.s	.soloRings16EW
+	cmpi.b #wing_fortress_zone,(Current_Zone).w
+	beq.s .soloRings16EW ; 16YF: 50 rings of Sonic only in WFZ
 	; 16FA: depois de Tails terminar, os aneis dele estao congelados.
 	; Sonic so pode iniciar outro Super com >= 50 aneis PROPRIOS.
 	tst.b	(Update_HUD_timer_2P).w
@@ -43309,11 +43450,14 @@ Sonic_CheckGoSuper:
 	; Preservar a logica original de 1 Player.
 	tst.w	(Two_player_mode_copy).w
 	beq.s	.coopSuperAllowed16ET
+    jsr (WFZBossActive16YJ).l
+    beq.s .wfzCheckEnd16YJ
 	; TESTE 16EV: bloqueio ativo desde o gatilho de qualquer boss
 	; ate terminar o ato, mesmo apos a morte do chefe. O jogo
 	; original limpa Current_Boss_ID ao iniciar o proximo ato.
 	tst.b	(Current_Boss_ID).w
 	bne.w	return_1ABA4
+.wfzCheckEnd16YJ:
 	tst.b	(Boss_defeated_flag).w
 	bne.w	return_1ABA4
 	tst.b	(Update_HUD_timer).w
@@ -43350,8 +43494,11 @@ Sonic_CheckGoSuper:
 	tst.w	(Two_player_mode).w
 	beq.s	.noCoopTails16EW
 	move.w	#60,(Super_Sonic_frame_count).w
+	cmpi.b #wing_fortress_zone,(Current_Zone).w
+	beq.s .noCoopTails16EW ; 16YF: do not power up the parked pilot
 	jsr	(CoopSuperTailsActivate16EW).l
 .noCoopTails16EW:
+    jsr (WFZBossSuperTimer16YK).l
 	move.w	#SndID_SuperTransform,d0
 	jsr	(PlaySound).l	; Play transformation sound effect.
 	move.w	#MusID_SuperSonic,d0
@@ -43638,6 +43785,10 @@ CoopSuper2PManager16EX:
 	lea	(MainCharacter).w,a0
 	jsr	(Sonic_RevertToNormal).l
 	movea.l	(sp)+,a0
+	cmpi.b #wing_fortress_zone,(Current_Zone).w
+	bne.s .checkTailsRevert16EY
+	move.w (Level_Music).w,d0 ; 16YF: restore stage music after solo Super runs out
+	jsr (PlayMusic).l
 .checkTailsRevert16EY:
 	; TESTE 16FF: apenas a saida de Super Tails precisa
 	; restaurar a musica quando nenhum dos dois permanece Super.
@@ -44431,6 +44582,10 @@ CheckGameOver:
 	beq.w	.coopGameOverSonic15Q
 	; 16FH: na HTZ2 cada morte tem respawn individual, como nos outros bosses;
 	; nao reiniciar Obj52, camera, musica nem golpes recebidos.
+    jsr (WFZBossActive16YJ).l
+    bne.s .notWFZDeath16YL
+    jmp (WFZBossRestart16YL).l
+.notWFZDeath16YL:
 	jsr	(CoopHTZBossDeathEligible16FF).l
 	tst.b	d0
 	bne.w	.htzWaitSonic16FF
@@ -44506,6 +44661,7 @@ Obj01_ResetLevel_Part2:
 	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
 	jsr	(CoopOOZ2WaitBossRespawn16QM).l
 	jsr (MTZBossRespawn16XR).l
+    jsr (WFZ2P_Respawn16XU).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile).w,art_tile(a0)
@@ -44550,6 +44706,7 @@ Obj01_Respawning:
 	bne.s	+
 	tst.w	(Camera_Y_pos_diff).w
 	bne.s	+
+.ready16YJ:
 	; TESTE 16CD: conceder 3s piscando quando Sonic retoma o controle
 	; no boss EHZ2 em duas cameras, nao no comeco do respawn.
 	jsr	(CoopEHZBossRespawnGrace16CD).l
@@ -46582,6 +46739,9 @@ Tails_LevelBound:
 	beq.s	.normalBoundary
 	move.w	(Camera_Min_X_pos).w,(Tails_Min_X_pos).w
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
+    jsr (WFZBossActive16YJ).l
+    bne.s .normalBoundary
+    move.w (Camera_Max_Y_pos).w,(Tails_Max_Y_pos).w
 .normalBoundary:
 	move.l	x_pos(a0),d1
 	move.w	x_vel(a0),d0
@@ -47519,6 +47679,8 @@ Obj02_CheckGameOver_2Pmode:
 	addq.b	#1,(Update_HUD_lives_2P).w
 	subq.b	#1,(Life_count_2P).w
 	beq.s	.coopGameOverTails15Q
+    jsr (WFZBossActive16YJ).l
+    beq.w .htzWaitTails16FF
 	jsr	(CoopHTZBossDeathEligible16FF).l
 	tst.b	d0
 	bne.w	.htzWaitTails16FF
@@ -47648,10 +47810,13 @@ Obj02_Gone:
 ; ---------------------------------------------------------------------------
 ; loc_1CDA4:
 Obj02_Respawning:
+    jsr (WFZBossActive16YJ).l
+    beq.s .ready16YJ
 	tst.w	(Camera_X_pos_diff_P2).w
 	bne.s	+
 	tst.w	(Camera_Y_pos_diff_P2).w
 	bne.s	+
+.ready16YJ:
 	; TESTE 16CD: Tails recebe a mesma protecao ao voltar ao jogo.
 	jsr	(CoopEHZBossRespawnGrace16CD).l
 	; 16GK: Tails tambem sai do respawn invencivel enquanto Super.
@@ -47678,6 +47843,8 @@ Obj02_Respawning:
 ; Nao altera o modo 1P, os outros chefes nem o respawn de outras fases.
 ; ---------------------------------------------------------------------------
 CoopEHZBossRespawnGrace16CD:
+    jsr (WFZBossActive16YJ).l
+    beq.w .grantGraceOOZ16RD
 	tst.w	(Two_player_mode).w
 	beq.w	.done16CD
 	; 16QR: same individual 3 rings + 3 seconds grace as other 2P bosses.
@@ -49136,6 +49303,8 @@ JmpTo7_DeleteObject ; JmpTo
 ; sem alterar a musica ou enviar comandos para o sistema de audio.
 ; ---------------------------------------------------------------------------
 CoopBossCancelEntryPowerups16DQ:
+    jsr (WFZBossActive16YJ).l
+    beq.w .done16DQ
 	tst.w	(Two_player_mode).w
 	bne.s	.checkBoss16DQ
 	tst.b	($FFFFFF60).w
@@ -82609,7 +82778,7 @@ loc_36F48:
 loc_36F5A:
 	addq.b	#2,routine(a0)
 	move.b	#$10,objoff_2A(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(JmpTo39_MarkObjGone).l
 ; ===========================================================================
 
 loc_36F68:
@@ -82618,7 +82787,7 @@ loc_36F68:
 	subq.b	#1,objoff_2A(a0)
 	bmi.s	loc_36F78
 +
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(MarkObjGone).l
 ; ===========================================================================
 
 loc_36F78:
@@ -82626,7 +82795,7 @@ loc_36F78:
 	move.b	#$40,objoff_2A(a0)
 	neg.w	x_vel(a0)
 	bchg	#status.npc.x_flip,status(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp (MarkObjGone).l
 ; ===========================================================================
 
 loc_36F90:
@@ -82635,11 +82804,11 @@ loc_36F90:
 	beq.s	loc_36FA4
 	subq.b	#1,d0
 	move.b	d0,objoff_2E(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp (MarkObjGone).l
 ; ===========================================================================
 
 loc_36FA4:
-	jsrto	JmpTo25_AllocateObjectAfterCurrent
+	jsr (AllocateObjectAfterCurrent).l
 	bne.s	loc_36FDC
 	st.b	objoff_2B(a0)
 	_move.b	#ObjID_SpikerDrill,id(a1) ; load obj93
@@ -86282,6 +86451,7 @@ loc_39526:
 	add.w	d1,x_pos(a1)
 	lea_	Obj98_CluckerShotMove,a2
 	move.l	a2,objoff_2A(a1)
+	jsr (WFZ2P_ShotSound16YF).l
 +
 	rts
 ; ===========================================================================
@@ -86922,8 +87092,7 @@ return_39CEE:
 ; ===========================================================================
 
 loc_39CF0:
-	moveq	#100,d0
-	bsr.w	AddPoints
+	jsr (DEZCoopBossAward16YO).l
 	move.w	#$FF,objoff_32(a0)
 	move.b	#$C,routine(a0)
 	clr.b	collision_flags(a0)
@@ -87749,7 +87918,7 @@ ObjB2_Main_WFZ_Start:
 	jsr	off_3A8BA(pc,d1.w)
 	lea	(Ani_objB2_a).l,a1
 	jsrto	JmpTo25_AnimateSprite
-	bra.w	Obj_DeleteOffScreen
+    jmp (WFZ2P_PlaneAfter16XU).l
 ; ===========================================================================
 off_3A8BA:	offsetTable
 		offsetTableEntry.w ObjB2_Main_WFZ_Start_init	; 0
@@ -87759,10 +87928,7 @@ off_3A8BA:	offsetTable
 ; ===========================================================================
 ; loc_3A8C2:
 ObjB2_Main_WFZ_Start_init:
-	addq.b	#2,routine_secondary(a0)
-	move.w	#$C0,objoff_32(a0)
-	move.w	#$100,x_vel(a0)
-	rts
+    jmp (WFZ2P_PlaneInit16XX).l
 ; ===========================================================================
 ; loc_3A8D4:
 ObjB2_Main_WFZ_Start_main:
@@ -87809,6 +87975,15 @@ ObjB2_Main_WFZ_Start_shot_down:
 ; ===========================================================================
 ; loc_3A94E:
 ObjB2_Main_WFZ_Start_fall_down:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .stock16XU
+    cmpi.w #$640,y_pos(a0)
+    blo.s .stock16XU
+    move.w #$640,y_pos(a0)
+    clr.w x_vel(a0)
+    clr.w y_vel(a0)
+    rts
+.stock16XU:
 	jsrto	JmpTo26_ObjectMove
 	bra.s	-
 ; ===========================================================================
@@ -87836,6 +88011,13 @@ ObjB2_Main_WFZ_states:	offsetTable
 ; ===========================================================================
 ; loc_3A982:
 ObjB2_Wait_Leader_position:
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock16YJ
+    tst.b (Boss_defeated_flag).w
+    bne.s .stock16YJ
+    rts
+.stock16YJ:
+    jsr (WFZBossFlight16YJ).l
 	lea	(MainCharacter).w,a1 ; a1=character
 	cmpi.w	#$5EC,y_pos(a1)
 	blo.s	+	; rts
@@ -88060,6 +88242,10 @@ byte_3AC2A:
 ; ===========================================================================
 ; loc_3AC40:
 ObjB2_Start_DEZ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock16YJ
+    jmp (WFZBossResults16YJ).l
+.stock16YJ:
 	move.w	#death_egg_zone_act_1,(Current_ZoneAndAct).w
 ; loc_3AC46:
 ObjB2_Deactivate_level:
@@ -89145,6 +89331,7 @@ loc_3B9D8:
 	add.w	d0,y_pos(a1)
 	move.b	(a2)+,x_vel(a1)
 	move.b	(a2)+,y_vel(a1)
+	jsr (WFZ2P_ShotSound16YF).l
 +
 	rts
 ; ===========================================================================
@@ -89641,8 +89828,8 @@ ObjC0_Init:
 	move.w	d0,objoff_32(a0)
 ; loc_3BF3E:
 ObjC0_Main:
-	moveq	#0,d0
-	move.b	routine_secondary(a0),d0
+	jmp (WFZ2P_LauncherCheck16YH).l
+WFZ2P_LauncherResume16YH:
 	move.w	off_3BF60(pc,d0.w),d1
 	jsr	off_3BF60(pc,d1.w)
 	move.w	#$10,d1
@@ -89730,8 +89917,8 @@ return_3C01E:
 loc_3C020:
 	move.w	x_vel(a0),x_vel(a1)
 	move.w	#-$400,y_vel(a1)
-	bset	#status.player.in_air,status(a1)
-	rts
+	jmp (WFZ2P_LauncherRelease16YH).l
+	nop
 ; ===========================================================================
 
 loc_3C034:
@@ -90003,6 +90190,10 @@ ObjC2_Index:	offsetTable
 ; ===========================================================================
 ; BranchTo10_LoadSubObject
 ObjC2_Init:
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock16YJ
+    jmp (DeleteObject).l
+.stock16YJ:
 	bra.w	LoadSubObject
 ; ===========================================================================
 ; loc_3C33E:
@@ -90924,8 +91115,8 @@ return_3CC3A:
 ; ===========================================================================
 
 ObjC5_NoHitPointsLeft:	; when the boss is defeated this tells it what to do
-	moveq	#100,d0
-	bsr.w	AddPoints
+    jsr (WFZBossAward16YJ).l
+    nop
 	clr.b	collision_flags(a0)
 	move.w	#$EF,objoff_30(a0)
 	move.b	#$1E,routine_secondary(a0)
@@ -92651,8 +92842,7 @@ ObjC7_Flashing:
 ; ===========================================================================
 ;loc_3E05A
 ObjC7_Beaten:
-	moveq	#100,d0
-	bsr.w	AddPoints
+	jsr (DEZCoopBossAward16YO).l
 	clr.b	anim_frame_duration(a0)
 	move.b	#$E,routine_secondary(a0)
 	bset	#status.npc.no_balancing,status(a0)
@@ -94776,7 +94966,7 @@ KillCharacter:
 	bne.s	++
 	; 16RD: remember arena deaths from ALL causes at the instant they happen.
 	; Never classify a death by the player's position after the fall animation.
-	jsr	(CoopOOZ2MarkArenaDeath16RD).l
+	jsr	(CoopDryDeathMonitorPowers16XT).l
 	clr.b	status_secondary(a0)
 	move.b	#6,routine(a0)
 	jsrto	JmpTo_Sonic_ResetOnFloor_Part2
@@ -95226,6 +95416,10 @@ loc_3FCA4:
 ; ===========================================================================
 ;loc_3FCC4:
 AniArt_Load:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XU
+    jmp (WFZ2P_UpdateTerrain16YE).l
+.notWFZ16XU:
 	; 16GB: CPZ 2P heat tiles are statically part of CPZ2P art.
 	; Keep all other level animations including original CPZ 1P.
 	tst.w	(Two_player_mode).w
@@ -96023,6 +96217,10 @@ LoadAnimatedBlocks:
 	; Use OOZ-only static 8x16 patterns in FREE VRAM $7E40-$7FFF.
 	jmp	(ARZSkipAnimated16WL).l
 LoadAnimatedBlocks2P16WL:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XU
+    rts
+.notWFZ16XU:
 	cmpi.b	#metropolis_zone,(Current_Zone).w
 	beq.s	.mtzDone16WU
 	cmpi.b	#metropolis_zone_2,(Current_Zone).w
@@ -97670,6 +97868,8 @@ AddPoints:
 
 ; sub_40D42:
 AddPoints2:
+	cmpi.b #2,(DEZCoopState16YO).w
+	beq.s .coop
 	; TESTE 16AP: em Sky Chase 2P, qualquer premio da fase passa pela
 	; rotina compartilhada, independentemente de quem e o atacante.
 	; Fora do ato, AddPoints2 conserva seu fluxo de resultados normal.
@@ -98060,6 +98260,11 @@ loc_40F50:
 	move.b	#9,(a1)
 
 loc_40F90:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .independent16YL
+    move.l (Timer).w,(Timer_2P).w
+    bra.s loc_40FC8
+.independent16YL:
 	tst.b	(Update_HUD_timer_2P).w
 	beq.s	loc_40FC8
 	lea	(Timer_2P).w,a1
@@ -98166,6 +98371,7 @@ TimeOver2:
 ; Flag TIME_OVER 1 = recomecar, 2 = GAME OVER de um dos jogadores.
 ; ---------------------------------------------------------------------------
 CoopTimeOver16GP:
+    jsr (WFZTimeOverSync16YL).l
 	tst.w	(Two_player_mode_copy).w
 	beq.w	.done16GP
 	move.b	(Time_Over_flag).w,d0
@@ -98205,6 +98411,8 @@ CoopTimeOver16GP:
 	move.b	#1,(Time_Over_flag_2P).w
 	tst.b	($FFFFFF7E).w
 	bne.s	.stopTimers16GP
+    jsr (WFZ2P_IsZone16XU).l
+    beq.s .stopTimers16GP
 	lea	(Sidekick).w,a0
 	movea.l	a0,a2
 	jsr	(KillCharacter).l
@@ -100873,8 +101081,8 @@ ArtUnc_Waterfall3:	BINCLUDE	"art/uncompressed/ARZ waterfall patterns - 3.bin"
 ; Player Assets
 ;---------------------------------------------------------------------------------------
 	align tiles_to_bytes(1)
-; 16XR: keep every existing Sonic/Tails DPLC transfer within its original safe ROM DMA bank.
-	ds.b $160
+; 16XR/16YP: preserve 16YO Sonic/Tails art ROM addresses and DMA bank safety.
+	ds.b $140
 ArtUnc_Sonic:			BINCLUDE	"art/uncompressed/Sonic's art.bin"
 	align tiles_to_bytes(1)
 ArtUnc_Tails:			BINCLUDE	"art/uncompressed/Tails's art.bin"
@@ -103150,6 +103358,10 @@ CoopProgression16AH:
 	move.w	#1,(Two_player_mode).w
 	move.w	#1,(Two_player_mode_copy).w
 	move.w	(Current_ZoneAndAct).w,d0
+    cmpi.w #wing_fortress_zone_act_1,d0
+    bne.s .notWFZ16YJ
+    jmp (WFZBossNextDEZ16YJ).l
+.notWFZ16YJ:
 	cmpi.w	#metropolis_zone_act_1,d0
 	bne.s	.mtzNot1_16WU
 	jmp	(MTZ2P_Next2_16WU).l
@@ -106235,6 +106447,23 @@ CoopTitleAirShortcut16WS:
 ; floor $0780, water $0710; Sonic X=$1720, Tails X=$1700 (native -$20).
 ; No changes to camera limits, checkpoint state, or level files.
 CoopAirShortcutStart16WS:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XU
+    cmpi.b #11,($FFFFFF61).w
+    bne.s .normalWFZ16YJ
+    move.w #$2900,d1
+    move.w #$42D,d0
+    move.w d1,(MainCharacter+x_pos).w
+    move.w d0,(MainCharacter+y_pos).w
+    move.w #$1A0,(Sidekick+x_pos).w
+    move.w #$640,(Sidekick+y_pos).w
+    move.b #4,(Dynamic_Resize_Routine).w
+    rts
+.normalWFZ16YJ:
+    move.w d1,(Sidekick+x_pos).w
+    move.w d0,(Sidekick+y_pos).w
+    rts
+.notWFZ16XU:
     cmpi.b #10,($FFFFFF61).w
     bne.s .air16XR
     tst.w (Two_player_mode).w
@@ -106296,7 +106525,17 @@ MTZ2P_IsZone16WU:
     cmpi.w #1,(Two_player_mode).w
     rts
 MTZ2P_SelectAssets16WU:
-    bsr.s MTZ2P_IsZone16WU
+    jsr (DEZCoopIsLevel16YP).l
+    bne.s .notDEZ16YP
+    lea (DEZCoopArtPtrs16YP).l,a2
+    rts
+.notDEZ16YP:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XU
+    lea (WFZ2P_ArtPtrs16XU).l,a2
+    rts
+.notWFZ16XU:
+    bsr.w MTZ2P_IsZone16WU
     bne.s .done
     lea (MTZ2P_ArtPtrs16XG_Act1).l,a2
     cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
@@ -106308,12 +106547,22 @@ MTZ2P_SelectAssets16WU:
 .done:
     rts
 MTZ2P_SelectCollision16WU:
-    bsr.s MTZ2P_IsZone16WU
+    bsr.w MTZ2P_IsZone16WU
     bne.s .done
     lea (MTZ2P_Collision16WU).l,a0
 .done:
     rts
 MTZ2P_SelectLayout16WU:
+    jsr (DEZCoopIsLevel16YP).l
+    bne.s .notDEZ16YP
+    lea (DEZCoopLayout16YP).l,a0
+    rts
+.notDEZ16YP:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XU
+    lea (WFZ2P_Layout16XU).l,a0
+    rts
+.notWFZ16XU:
     bsr.w MTZ2P_IsZone16WU
     bne.s .done
     lea (MTZ2P_Layout1).l,a0
@@ -106326,6 +106575,11 @@ MTZ2P_SelectLayout16WU:
 .done:
     rts
 MTZ2P_SelectObjects16WU:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XU
+    lea (WFZ2P_Objects16XU).l,a0
+    rts
+.notWFZ16XU:
     bsr.w MTZ2P_IsZone16WU
     bne.s .done
     lea (MTZ2P_Objects1).l,a0
@@ -106338,6 +106592,11 @@ MTZ2P_SelectObjects16WU:
 .done:
     rts
 MTZ2P_SelectRings16WU:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .notWFZ16XX
+    lea (WFZ2P_Rings16XX).l,a1
+    rts
+.notWFZ16XX:
     bsr.w MTZ2P_IsZone16WU
     bne.s .done
     lea (MTZ2P_Rings1).l,a1
@@ -106351,6 +106610,46 @@ MTZ2P_SelectRings16WU:
     rts
 
 MTZ2P_Title16WU:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_left_mask|button_B_mask|button_C_mask,d0
+    beq.s .noGems16YJ
+    cmpi.b #button_left_mask|button_B_mask,d0
+    bne.s .normal16YJ
+    move.w #wing_fortress_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    move.b #11,($FFFFFF61).w
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.noGems16YJ:
+    move.w #wing_fortress_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    move.b #11,($FFFFFF61).w
+    clr.b (Emerald_count).w
+    clr.b (Got_Emerald).w
+    clr.l (Got_Emeralds_array).w
+    clr.l (Got_Emeralds_array+4).w
+    rts
+.normal16YJ:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_left_mask|button_A_mask|button_C_mask,d0
+    bne.s .notWFZ16XU
+    move.w #wing_fortress_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    ; 16YF: give all seven emeralds ONLY on this test shortcut.
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.notWFZ16XU:
     move.b (Ctrl_1_Held).w,d0
     andi.b #$7F,d0
     cmpi.b #button_right_mask|button_A_mask|button_C_mask,d0
@@ -106399,6 +106698,10 @@ MTZ2P_NextCommon16WU:
 ; word is an absolute pair number. Retain the object's palette/priority.
 MTZ2P_SelectMap16WU:
     movea.l mappings(a0),a1
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    bne.s .notWFZ16XU
+    jmp (WFZ2P_SelectMap16XU).l
+.notWFZ16XU:
     cmpi.b #metropolis_zone,(Current_Zone).w
     beq.s .mtz
     cmpi.b #metropolis_zone_2,(Current_Zone).w
@@ -106431,6 +106734,11 @@ MTZ2P_SelectMap16WU:
     rts
 MTZ2P_DrawBase16WU:
     movea.w art_tile(a0),a3
+    cmpa.l #WFZ2P_MapStart16XU,a1
+    blo.s .notWFZ16XU
+    cmpa.l #WFZ2P_MapEnd16XU,a1
+    blo.s .absolute16XU
+.notWFZ16XU:
     cmpa.l #MTZXRMapsStart,a1
     blo.s .stock16XR
     cmpa.l #MTZXRMapsEnd,a1
@@ -106442,6 +106750,7 @@ MTZ2P_DrawBase16WU:
     blo.s .done
     cmpa.l #MTZ2P_MappingsEnd16WU,a1
     bhs.s .done
+ .absolute16XU:
     move.l d0,-(sp)
     move.w a3,d0
     andi.w #$F800,d0
@@ -106641,6 +106950,16 @@ MTZ16WU_BuildSprites_P1_LevelLoop:
 ; loc_1698C:
 MTZ16WU_BuildSprites_P1_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
+    ; 16YA: the Tornado is a persistent world object. Both cameras may
+    ; render it normally, including during descent. No forced P1 hide.
+    ; Retain the independent 16XV title cards in the converted renderer.
+    cmpa.w #TitleCard_ActNumber,a0
+    bne.s .wfzActDone16XX
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    bne.s .wfzActDone16XX
+    cmpi.b #ObjID_TitleCard,id(a0)
+    beq.w MTZ16WU_BuildSprites_P1_NextObj
+.wfzActDone16XX:
 	; 16KP: bubbles from both characters are world-space objects.
 	; Each camera performs its own visibility checks below.
 	; 16GS: don't render the Tails surface objects on the Sonic view.
@@ -106953,6 +107272,14 @@ MTZ16WU_BuildSprites_P2_DrawSprite:
 .oneup_done:
 	add.w	d1,d1
 	adda.w	(a1,d1.w),a1
+    cmpa.w #TitleCard_ZoneName,a0
+    bne.s .wfzNameDone16XX
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    bne.s .wfzNameDone16XX
+    cmpi.b #ObjID_TitleCard,id(a0)
+    bne.s .wfzNameDone16XX
+    lea (TC_WFZ_P2_16XV).l,a1
+.wfzNameDone16XX:
 	move.w	(a1)+,d1
 	subq.w	#1,d1
 	bmi.s	++
@@ -107201,6 +107528,11 @@ MTZ16WU_BuildSprites_P2_MultiDraw_NextObj:
 	; See the bugfix under 'DrawSprite_Loop'.
 ; sub_16DA6:
 MTZ16WU_ChkDrawSprite_2P:
+    cmpa.l #WFZ2P_MapStart16XU,a1
+    blo.s .notWFZ16XU
+    cmpa.l #WFZ2P_MapEnd16XU,a1
+    blo.w MTZ16WU_DrawSprite_2P
+.notWFZ16XU:
 	cmpa.l #MTZXRMapsStart,a1
 	blo.s .stock16XR
 	cmpa.l #MTZXRMapsEnd,a1
@@ -107638,6 +107970,19 @@ MTZ2P_Blocks16WY_Act23: BINCLUDE "mappings/16x16/MTZ_2P_Act23_16WY.kos"
 ; Keep them in the general 2P pool, not a 12-slot horizontal chunk that can
 ; be cleared while the platform and a rider have moved away from its origin.
 MTZ2P_LoadLongPlatform16WZ:
+    ; 16YA: the WFZ intro plane travels away from its original layout sector.
+    ; Reserve a normal dynamic slot, outside the six camera-owned blocks.
+    ; Its layout entry is respawn-tracked: keep bit 7 set to prevent duplicates.
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .checkMTZ16YA
+    cmpi.b #ObjID_SpeedLauncher,4(a0) ; 16YI: moving C0 must survive origin sector unload
+    beq.s .tracked
+    cmpi.b #ObjID_Tornado,4(a0)
+    bne.s .stock
+    cmpi.b #$52,5(a0)
+    bne.s .stock
+    bra.s .tracked
+.checkMTZ16YA:
     jsr (MTZ2P_IsZone16WU).l
     bne.s .stock
     cmpi.b #ObjID_MTZSpinTube,4(a0)
@@ -108343,7 +108688,1026 @@ MTZBossRespawnCenter16XS:
     rts
     even
 
-; end of 'ROM' 
+; 16XT: shared dry-death hook, no extra RAM, no changes to player respawn.
+; Keep the original OOZ arena death marker and the KillCharacter ABI.
+; Only a genuine cooperative death outside water clears monitor timers.
+; Existing Super flags, water routines, checkpoint and boss logic stay intact.
+CoopDryDeathMonitorPowers16XT:
+    jsr (CoopOOZ2MarkArenaDeath16RD).l
+    tst.w (Two_player_mode).w
+    bne.s .coop
+    tst.w (Two_player_mode_copy).w
+    beq.w .done
+    tst.b ($FFFFFF60).w ; legacy single-screen cooperative arena only
+    beq.w .done
+.coop:
+    btst #status.player.underwater,status(a0)
+    bne.w .done
+    cmpi.b #6,routine(a0)
+    bhs.w .done
+    tst.b (Time_Over_flag).w
+    bne.w .done
+    tst.b (Time_Over_flag_2P).w
+    bne.w .done
+    cmpa.w #MainCharacter,a0
+    beq.s .playerOK
+    cmpa.w #Sidekick,a0
+    bne.w .done
+.playerOK:
+    movem.l d0-d4/a1,-(sp)
+    moveq #0,d2
+    move.b status_secondary(a0),d2 ; snapshot before original clear
+    move.w invincibility_time(a0),d3
+    clr.w invincibility_time(a0)
+    clr.w speedshoes_time(a0)
+    cmpa.w #MainCharacter,a0
+    beq.s .sonic
+    cmpa.w #Sidekick,a0
+    bne.w .exit
+    lea (MainCharacter).w,a1
+    move.b (Update_HUD_timer).w,d4
+    btst #status_secondary.speed_shoes,d2
+    beq.s .audio
+    move.w #$600,(Tails_top_speed).w
+    move.w #$C,(Tails_acceleration).w
+    move.w #$80,(Tails_deceleration).w
+    tst.b (CoopSuperTails_flag).w
+    beq.s .audio
+    move.w #$A00,(Tails_top_speed).w
+    move.w #$30,(Tails_acceleration).w
+    move.w #$100,(Tails_deceleration).w
+    bra.s .audio
+.sonic:
+    lea (Sidekick).w,a1
+    move.b (Update_HUD_timer_2P).w,d4
+    btst #status_secondary.speed_shoes,d2
+    beq.s .audio
+    move.w #$600,(Sonic_top_speed).w
+    move.w #$C,(Sonic_acceleration).w
+    move.w #$80,(Sonic_deceleration).w
+    tst.b (Super_Sonic_flag).w
+    beq.s .audio
+    move.w #$A00,(Sonic_top_speed).w
+    move.w #$30,(Sonic_acceleration).w
+    move.w #$100,(Sonic_deceleration).w
+.audio:
+    ; Only consider a live partner who has not finished the act.
+    tst.b d4
+    beq.s .noPartner
+    cmpi.b #6,routine(a1)
+    bhs.s .noPartner
+    moveq #0,d4
+    move.b status_secondary(a1),d4
+    tst.w invincibility_time(a1)
+    bne.s .music
+    bclr #status_secondary.invincible,d4
+    bra.s .music
+.noPartner:
+    moveq #0,d4
+.music:
+    move.b (Update_HUD_timer).w,d0
+    or.b (Update_HUD_timer_2P).w,d0
+    beq.w .exit ; do not interfere with Results/Game Over
+    ; The monitor's temporary track, unlike Super, has a finite timer.
+    btst #status_secondary.invincible,d2
+    beq.s .tempo
+    tst.w d3
+    beq.s .tempo
+    tst.b (Current_Boss_ID).w
+    bne.s .tempo ; never replace boss music
+    tst.b ($FFFFFF60).w
+    bne.s .tempo
+    tst.b (Boss_defeated_flag).w
+    bne.s .tempo
+    ; Do not replace the shared drowning countdown in CPZ2/ARZ.
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .countdown
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .selectTrack
+.countdown:
+    tst.b (CPZ2P_MusicFlag16GV).w
+    bne.s .tempo
+.selectTrack:
+    ; Super remains independent and uses the existing persistent flags.
+    move.b (Super_Sonic_flag).w,d0
+    or.b (CoopSuperTails_flag).w,d0
+    beq.s .checkInvPartner
+    move.w #MusID_SuperSonic,d0
+    bra.s .playTrack
+.checkInvPartner:
+    btst #status_secondary.invincible,d4
+    bne.s .tempo ; partner already owns the invincibility track, no restart
+    move.w (Level_Music).w,d0
+.playTrack:
+    jsr (PlayMusic).l
+.tempo:
+    btst #status_secondary.speed_shoes,d2
+    beq.s .exit
+    btst #status_secondary.speed_shoes,d4
+    bne.s .exit ; partner still owns the accelerated tempo
+    move.w #MusID_SlowDown,d0
+    jsr (PlayMusic).l
+.exit:
+    movem.l (sp)+,d0-d4/a1
+.done:
+    rts
+    even
+
+
+; 16XU - Wing Fortress split-screen prototype. All hooks are zone/mode guarded.
+WFZ2P_IsZone16XU:
+    tst.w (Two_player_mode).w
+    beq.s .not2P
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    rts
+.not2P:
+    cmpi.w #1,(Two_player_mode).w
+    rts
+WFZ2P_SelectMap16XU:
+    movem.l d0/a3,-(sp)
+    move.l a1,d0
+    andi.l #$FFFFFF,d0
+    movea.l d0,a1
+    lea (WFZ2P_MapTable16XU).l,a3
+.loop:
+    move.l (a3)+,d0
+    beq.s .done
+    cmpa.l d0,a1
+    beq.s .found
+    addq.l #4,a3
+    bra.s .loop
+.found:
+    movea.l (a3),a1
+.done:
+    movem.l (sp)+,d0/a3
+    rts
+WFZ2P_Respawn16XU:
+    bsr.w WFZ2P_IsZone16XU
+    bne.s .done
+    tst.b (Last_star_pole_hit).w
+    bne.s .done
+    ; 16XW: use the exact landing position saved by the intro, not an estimate.
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    bhs.s .savedLanding
+    ; Emergency fallback only if Sonic dies BEFORE the first landing.
+    move.w #$22B,(Saved_x_pos).w
+    move.w #$4CF,(Saved_y_pos).w
+.savedLanding:
+    move.w (Saved_x_pos).w,d0
+    move.w (Saved_y_pos).w,d1
+    clr.w x_pos+2(a0)
+    clr.w y_pos+2(a0)
+    move.b #4,(Dynamic_Resize_Routine).w
+    clr.b (Control_Locked).w
+    clr.w (Ctrl_1_Logical).w
+.done:
+    rts
+WFZ2P_LevelStart16XU:
+    clr.b (Control_Locked_P2).w
+    jsr (WFZBossSpectator16YK).l
+    jsr (WFZBossGrace16YL).l
+    bsr.w WFZ2P_IsZone16XU
+    bne.s .done
+    st (Control_Locked_P2).w
+    clr.w (Ctrl_2_Logical).w
+    ; Only the intro plane owns the P2 camera. Do not start a Tails object.
+.done:
+    rts
+WFZ2P_PlaneInit16XX:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .stock16XX
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .stock16XX
+    move.b #6,routine_secondary(a0)
+    move.w (Sidekick+x_pos).w,x_pos(a0)
+    move.w #$640,y_pos(a0)
+    clr.w x_pos+2(a0)
+    clr.w y_pos+2(a0)
+    clr.w x_vel(a0)
+    clr.w y_vel(a0)
+    rts
+.stock16XX:
+	addq.b	#2,routine_secondary(a0)
+	move.w	#$C0,objoff_32(a0)
+	move.w	#$100,x_vel(a0)
+	rts
+    even
+WFZ2P_PlaneAfter16XU:
+    bsr.w WFZ2P_IsZone16XU
+    bne.w .stock
+    move.w x_pos(a0),(Sidekick+x_pos).w
+    move.w y_pos(a0),(Sidekick+y_pos).w
+    st (Control_Locked_P2).w
+    clr.w (Ctrl_2_Logical).w
+    tst.b (Level_started_flag).w
+    beq.w .stock
+    ; Keep the original laser and flight sequence; inject one jump on approach.
+    tst.b (Dynamic_Resize_Routine).w
+    bne.s .inFlight
+    cmpi.b #4,routine_secondary(a0)
+    bhs.s .canJump
+    st (Control_Locked).w
+    clr.w (Ctrl_1_Logical).w
+    bra.w .stock
+.canJump:
+    cmpi.w #$140,x_pos(a0)
+    blo.w .stock
+    btst #status.player.on_object,(MainCharacter+status).w
+    bne.s .jump16XW
+    btst #status.player.in_air,(MainCharacter+status).w
+    bne.w .stock
+    bra.s .release
+.jump16XW:
+    move.b #2,(Dynamic_Resize_Routine).w
+    st (Control_Locked).w
+    move.w #$400,(MainCharacter+x_vel).w
+    move.w #$400,(MainCharacter+inertia).w
+    move.b #button_right_mask|button_A_mask,(Ctrl_1_Held_Logical).w
+    move.b #button_A_mask,(Ctrl_1_Press_Logical).w
+    bra.w .stock
+.inFlight:
+    cmpi.b #2,(Dynamic_Resize_Routine).w
+    bne.w .stock
+    clr.b (Ctrl_1_Press_Logical).w
+    move.b #button_right_mask,(Ctrl_1_Held_Logical).w
+    btst #status.player.in_air,(MainCharacter+status).w
+    bne.w .stock
+.release:
+    ; 16XV: cancel momentum once grounded, before handing control back.
+    clr.w (MainCharacter+x_vel).w
+    clr.w (MainCharacter+inertia).w
+    ; 16XW: Save the initial landing; actual star poles retain priority.
+    tst.b (Last_star_pole_hit).w
+    bne.s .landingSaved16XW
+    clr.w (MainCharacter+x_pos+2).w
+    clr.w (MainCharacter+y_pos+2).w
+    move.w (MainCharacter+x_pos).w,(Saved_x_pos).w
+    move.w (MainCharacter+y_pos).w,(Saved_y_pos).w
+.landingSaved16XW:
+    move.b #4,(Dynamic_Resize_Routine).w
+    clr.b (Control_Locked).w
+    clr.w (Ctrl_1_Logical).w
+.stock:
+    ; 16XZ: keep the normal 2P draw path for the intro Tornado.
+    ; In split-screen, Obj_DeleteOffScreen does NOT delete the object;
+    ; it just forwards to DisplaySprite, so the plane remains renderable.
+    jmp (Obj_DeleteOffScreen).l
+    even
+; The original font is already decompressed into Level_Layout by LoadTitleCard0.
+; K,Y occupy $590-$597; C,H,A occupy $5A4-$5AF. ACT 2 ($598-$5A3) stays intact.
+WFZ2P_LoadTitleExtras16XV:
+    bsr.w WFZ2P_IsZone16XU
+    bne.s .done
+    lea (WFZ2P_TitleKY16XV).l,a0
+    move.l #vdpComm(tiles_to_bytes($590),VRAM,WRITE),d0
+    jsr (loc_157EC).l
+    lea (WFZ2P_TitleCHA16XV).l,a0
+    move.l #vdpComm(tiles_to_bytes($5A4),VRAM,WRITE),d0
+    jsr (loc_157EC).l
+.done:
+    rts
+WFZ2P_TitleKY16XV:
+    dc.b $22,4,$56,4,$FF,$FF
+WFZ2P_TitleCHA16XV:
+    dc.b $08,4,$18,4,0,4,$FF,$FF
+    even
+; Separate editable SonLVL data (2P only); identical collision as 16XW.
+WFZ2P_SelectCollisionPrimary16XX:
+    jsr (DEZCoopIsLevel16YP).l
+    bne.s .notDEZ16YP
+    lea (DEZCoopColPrimary16YP).l,a0
+    rts
+.notDEZ16YP:
+    bsr.w WFZ2P_IsZone16XU
+    bne.s .stock
+    lea (WFZ2P_ColPrimary16XX).l,a0
+    rts
+.stock:
+    jmp (MTZ2P_SelectCollision16WU).l
+WFZ2P_SelectCollisionSecondary16XX:
+    jsr (DEZCoopIsLevel16YP).l
+    bne.s .notDEZ16YP
+    lea (DEZCoopColSecondary16YP).l,a0
+    rts
+.notDEZ16YP:
+    bsr.w WFZ2P_IsZone16XU
+    bne.s .stock
+    lea (WFZ2P_ColSecondary16XX).l,a0
+    rts
+.stock:
+    jmp (MTZ2P_SelectCollision16WU).l
+WFZ2P_ColPrimary16XX: BINCLUDE "collision/WFZ_2P_primary.kos"
+    even
+WFZ2P_ColSecondary16XX: BINCLUDE "collision/WFZ_2P_secondary.kos"
+    even
+WFZ2P_Rings16XX: BINCLUDE "level/rings/WFZ_1_2P_16XX.bin"
+    even
+WFZ2P_Chunks16XX: BINCLUDE "mappings/128x128/WFZ_2P_16XX.kos"
+    even
+WFZ2P_ArtPtrs16XU:
+    ; High bytes 0 = no legacy zone PLC. Converted sprite bank is in the level art.
+    dc.l WFZ2P_Art16XU,WFZ2P_Blocks16XU,(PalID_WFZ<<24)|WFZ2P_Chunks16XX
+WFZ2P_Art16XU: BINCLUDE "art/kosinski/WFZ_2P_16YH.kos"
+    even
+WFZ2P_Blocks16XU: BINCLUDE "mappings/16x16/WFZ_2P_16YH.kos"
+    even
+WFZ2P_Layout16XU: BINCLUDE "level/layout/WFZ_2P_16XU.kos"
+    even
+WFZ2P_Objects16XU: BINCLUDE "level/objects/WFZ_1_2P_16XU.bin"
+    ObjectLayoutBoundary
+    even
+    include "mappings/sprite/WFZ_2P_16YB.asm"
+    even
+
+; 16YB: extra terrain pairs in verified free VRAM. PNT B is at $E000,
+; PNT A/P2 at $C000/$A000. Stop before checkpoint art at $8F80.
+; Keep the 16YA persistent Tornado, player art, HUD, and PLCs unchanged.
+WFZ2P_LoadExtra16YB:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+    movem.l d0-d7/a0-a6,-(sp)
+    move.l #WFZ2P_ExtraArt16YB,d1
+    move.w #$8000,d2
+    move.w #$3E0,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    move.l #WFZ2P_ExtraArt16YB+$7C0,d1
+    move.w #$87C0,d2
+    move.w #$3E0,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    ; 16YE: base graphics contain sector 0. Select actual initial camera
+    ; before DrawInitialBG, including a full reload from a checkpoint.
+    clr.w (WFZ2P_TerrainPage16YE).w
+    jsr (WFZ2P_UpdateTerrain16YE).l
+    tst.w (WFZ2P_TerrainPage16YE).w
+    beq.s .initialReady16YE
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+.initialReady16YE:
+    movem.l (sp)+,d0-d7/a0-a6
+.done:
+    rts
+    even
+    cnop 0,$2000
+WFZ2P_ExtraArt16YB:
+    BINCLUDE "art/uncompressed/WFZ_2P_16YH_Extra.bin"
+    even
+
+; 16YF: 126 terrain pairs, in $8000-$8F7F and $2440-$343F.
+; 16 DMA groups, explicit destinations, 512-byte-aligned source segments.
+; Max adjacent transition: 2560 bytes / 5 commands. Large jumps may cost more.
+; Keep sprite atlas at $3440-$7D3F byte-for-byte unchanged.
+; $FFFFEEE0-1 is the unused word following Dynamic_Resize_Routine.
+WFZ2P_TerrainPage16YE = $FFFFEEE0
+WFZ2P_UpdateTerrain16YE:
+    movem.l d0-d7/a0-a6,-(sp)
+    moveq #0,d0
+    move.w (Camera_X_pos).w,d0
+    lsr.w #7,d0
+    andi.w #$7F,d0
+    cmp.w (WFZ2P_TerrainPage16YE).w,d0
+    beq.w .done
+    move.w d0,d4
+    mulu.w #32,d0
+    move.w (WFZ2P_TerrainPage16YE).w,d5
+    andi.w #$7F,d5
+    mulu.w #32,d5
+    lea (WFZ2P_TerrainPageTable16YH).l,a2
+    lea (a2,d0.w),a3
+    lea (a2,d5.w),a4
+    ; Check capacity before enqueuing anything, so a full queue cannot
+    ; leave the selected sector partially uploaded. Retry next frame.
+    movea.l a3,a0
+    movea.l a4,a1
+    moveq #0,d1
+    moveq #15,d6
+.count:
+    move.w (a0)+,d0
+    cmp.w (a1)+,d0
+    beq.s .countNext
+    addq.w #1,d1
+.countNext:
+    dbf d6,.count
+    mulu.w #14,d1
+    move.l #VDP_Command_Buffer_Slot,d2
+    sub.l (VDP_Command_Buffer_Slot).w,d2
+    cmp.l d1,d2
+    blo.s .done
+    lea (WFZ2P_TerrainGroupSizes16YH).l,a5
+    lea (WFZ2P_TerrainGroupDests16YH).l,a6
+    moveq #15,d6
+.group:
+    moveq #0,d1
+    move.w (a3)+,d1
+    cmp.w (a4)+,d1
+    beq.s .next
+    lsl.l #8,d1
+    add.l d1,d1
+    add.l #WFZ2P_TerrainStreamArt16YE,d1
+    moveq #0,d2
+    move.w (a6),d2
+    move.w (a5),d3
+    jsr (QueueDMATransfer).l
+.next:
+    addq.l #2,a5
+    addq.l #2,a6
+    dbf d6,.group
+    move.w d4,(WFZ2P_TerrainPage16YE).w
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
+    even
+    include "misc/WFZ_2P_16YH_Stream.asm"
+    cnop 0,$200
+WFZ2P_TerrainStreamArt16YE:
+    BINCLUDE "art/uncompressed/WFZ_2P_16YH_Stream.bin"
+    even
+
+; 16YF: original Clucker and wall turret are silent at projectile spawn.
+; Add existing arrow firing SFX for WFZ split screen only, once per shot.
+WFZ2P_ShotSound16YF:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+    move.l d0,-(sp)
+    moveq #signextendB(SndID_PreArrowFiring),d0
+    jsr (PlaySoundLocal).l
+    move.l (sp)+,d0
+.done:
+    rts
+    even
+
+; 16YH: only WFZ split screen. Validate riders before the stock C0 routine
+; snaps their X coordinate. A stale standing flag must never move a player
+; who jumped, died, or is now standing on a different object.
+WFZ2P_LauncherCheck16YH:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .stock
+    movem.l d1-d3/a1,-(sp)
+    move.w a0,d3
+    subi.w #Object_RAM,d3
+    lsr.w #object_size_bits,d3
+    andi.w #$7F,d3
+    lea (MainCharacter).w,a1
+    moveq #p1_standing_bit,d2
+    bsr.s .checkRider
+    lea (Sidekick).w,a1
+    moveq #p2_standing_bit,d2
+    bsr.s .checkRider
+    movem.l (sp)+,d1-d3/a1
+.stock:
+    moveq #0,d0
+    move.b routine_secondary(a0),d0
+    jmp (WFZ2P_LauncherResume16YH).l
+.checkRider:
+    btst d2,status(a0)
+    beq.s .done
+    btst #status.player.on_object,status(a1)
+    beq.s .detach
+    cmp.b interact(a1),d3
+    bne.s .detach
+    btst #status.player.in_air,status(a1)
+    bne.s .releaseLink
+    cmpi.b #2,routine(a1)
+    bne.s .releaseLink
+    rts
+.releaseLink:
+    bclr #status.player.on_object,status(a1)
+    clr.b interact(a1)
+.detach:
+    bclr d2,status(a0)
+.done:
+    rts
+    even
+WFZ2P_LauncherRelease16YH:
+    bset #status.player.in_air,status(a1)
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+    bclr #status.player.on_object,status(a1)
+    clr.b interact(a1)
+    cmpa.w #MainCharacter,a1
+    bne.s .p2
+    bclr #p1_standing_bit,status(a0)
+    rts
+.p2:
+    bclr #p2_standing_bit,status(a0)
+.done:
+    rts
+    even
+
+ ; 16YI: prevent phantom floor when a sector-owned object was unloaded/recycled.
+; Only WFZ 2P after the intro. No changes to the general sector manager.
+; A valid platform ride must have the reciprocal P1 standing bit in its OST.
+WFZ2P_RunObjects16YI:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .stock
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .stock
+    cmpi.b #2,(MainCharacter+routine).w
+    bne.s .stock
+    btst #status.player.on_object,(MainCharacter+status).w
+    beq.s .stock
+    movem.l d0/a1,-(sp)
+    moveq #0,d0
+    move.b (MainCharacter+interact).w,d0
+    cmpi.w #2,d0
+    blo.s .detach
+    cmpi.w #(Object_RAM_End-Object_RAM)/object_size,d0
+    bhs.s .detach
+    lsl.w #object_size_bits,d0
+    lea (Object_RAM).w,a1
+    lea (a1,d0.w),a1
+    tst.b id(a1)
+    beq.s .detach
+    btst #p1_standing_bit,status(a1)
+    bne.s .valid
+.detach:
+    bclr #status.player.on_object,(MainCharacter+status).w
+    bset #status.player.in_air,(MainCharacter+status).w
+    clr.b (MainCharacter+interact).w
+.valid:
+    movem.l (sp)+,d0/a1
+.stock:
+    jmp (RunObjects).l
+    even
+
+
+; 16YJ: Wing Fortress -> shared 1P graphics boss. FF60 is existing arena mode.
+WFZBossActive16YJ:
+    tst.b ($FFFFFF60).w
+    beq.s .no
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    rts
+.no:
+    cmpi.b #1,($FFFFFF60).w
+    rts
+
+WFZBossGate16YJ:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.w .done
+    tst.b (Level_started_flag).w
+    beq.w .done
+    cmpi.b #2,(MainCharacter+routine).w
+    bne.w .done
+    cmpi.w #$2958,(MainCharacter+x_pos).w
+    blo.w .done
+    cmpi.w #$0400,(MainCharacter+y_pos).w
+    blo.w .done
+    cmpi.w #$0458,(MainCharacter+y_pos).w
+    bhi.w .done
+    ; Snapshot independent stats. Level reload clears temporary powers.
+    move.b #1,($FFFFFF60).w
+    clr.b ($FFFFFF61).w
+    clr.b ($FFFFFF6E).w
+    clr.b ($FFFFFF7E).w
+    move.w #$28A0,($FFFFFF62).w
+    move.w #$04AD,($FFFFFF64).w
+    move.w #$28C0,($FFFFFF66).w
+    move.w #$04B1,($FFFFFF68).w
+    move.w (Ring_count).w,($FFFFFF6A).w
+    move.w (Ring_count_2P).w,($FFFFFF6C).w
+    move.l (Timer).w,($FFFFFF76).w
+    move.l (Timer).w,($FFFFFF7A).w
+    clr.b ($FFFFFF7F).w
+    btst #status_secondary.shield,(MainCharacter+status_secondary).w
+    beq.s .shield2
+    bset #0,($FFFFFF7F).w
+.shield2:
+    btst #status_secondary.shield,(Sidekick+status_secondary).w
+    beq.s .powers
+    bset #1,($FFFFFF7F).w
+.powers:
+    move.b (Extra_life_flags).w,d0
+    andi.b #6,d0
+    lsl.b #2,d0
+    or.b d0,($FFFFFF7F).w
+    move.b (Extra_life_flags_2P).w,d0
+    andi.b #6,d0
+    lsl.b #4,d0
+    or.b d0,($FFFFFF7F).w
+    clr.b (Super_Sonic_flag).w
+    clr.b (CoopSuperTails_flag).w
+    clr.b (Super_Sonic_palette).w
+    clr.b (Last_star_pole_hit).w
+    clr.b (Last_star_pole_hit_2P).w
+    clr.w (Two_player_mode).w
+    move.w #1,(Two_player_mode_copy).w
+    move.w #1,(Level_Inactive_flag).w
+.done:
+    rts
+
+; Z=1 if handled. Called after LevelSizeLoad, before draw.
+WFZBossCamera16YJ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .shortcut
+    move.l #$28800000,(Camera_X_pos).w
+    move.w #$2880,(Camera_Min_X_pos).w
+    move.w #$2880,(Camera_Min_X_pos_target).w
+    move.w #$2880,(Tails_Min_X_pos).w
+    move.l #$043D0000,(Camera_Y_pos).w
+    moveq #0,d0
+    rts
+.shortcut:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .no
+    cmpi.b #11,($FFFFFF61).w
+    bne.s .no
+    move.w #$100,(Camera_X_pos_P2).w
+    move.w #$5E0,(Camera_Y_pos_P2).w
+.no:
+    moveq #1,d0
+    rts
+
+WFZBossOpenLayout16YJ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    lea (Level_Layout+$850).w,a1
+    move.l #$8A707172,(a1)+
+    move.w #$7374,(a1)+
+    lea (Level_Layout+$950).w,a1
+    move.l #$6E787978,(a1)+
+    move.w #$787A,(a1)+
+.done:
+    rts
+
+WFZBossShortcutGrant16YJ:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+    cmpi.b #11,($FFFFFF61).w
+    bne.s .done
+    clr.b ($FFFFFF61).w
+    move.w #60,(Ring_count).w
+    move.w #20,(Ring_count_2P).w
+    move.b #1,(Update_HUD_rings).w
+    move.b #1,(Update_HUD_rings_2P).w
+    bset #status_secondary.shield,(MainCharacter+status_secondary).w
+    move.b #ObjID_Shield,(Sonic_Shield+id).w
+    move.w #MainCharacter,(Sonic_Shield+parent).w
+.done:
+    rts
+
+WFZBossAward16YJ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock
+    tst.b (Boss_defeated_flag).w
+    bne.s .done
+    move.b #1,(Boss_defeated_flag).w
+    movem.l d0-d2/a3,-(sp)
+    moveq #100,d0
+    jsr (AddPoints).l
+    lea (Sidekick).w,a3
+    moveq #100,d0
+    jsr (AddPoints2).l
+    movem.l (sp)+,d0-d2/a3
+.done:
+    rts
+.stock:
+    moveq #100,d0
+    jmp (AddPoints).l
+
+WFZBossFlight16YJ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    tst.b (Boss_defeated_flag).w
+    beq.s .done
+    cmpi.w #$5EC,(MainCharacter+y_pos).w
+    blo.s .done
+    ; P2 is already a spectator; do not skip Super reversion.
+    ; Preserve P2's counters; original plane sequence is a Sonic-only cutscene.
+    st.b (Control_Locked_P2).w
+    clr.w (Ctrl_2_Logical).w
+    clr.b (Sidekick+id).w
+    clr.b (Tails_Tails+id).w
+    clr.b (Tails_Shield+id).w
+    clr.b (Tails_InvincibilityStars+id).w
+    clr.b (Tails_InvincibilityStars+object_size+id).w
+    clr.b (Tails_InvincibilityStars+2*object_size+id).w
+    clr.b (Tails_InvincibilityStars+3*object_size+id).w
+    clr.b (Tails_Dust+id).w
+    clr.b (Update_HUD_timer_2P).w
+    tst.b (Super_Sonic_flag).w
+    beq.s .done
+    move.l a0,-(sp)
+    lea (MainCharacter).w,a0
+    jsr (Sonic_RevertToNormal).l
+    movea.l (sp)+,a0
+.done:
+    rts
+
+WFZBossResults16YJ:
+    move.l (Timer).w,(Timer_2P).w
+    clr.b (Update_HUD_timer).w
+    clr.b (Update_HUD_timer_2P).w
+    move.w #VsRSID_Act,(Results_Screen_2P).w
+    move.b #GameModeID_2PResults,(Game_Mode).w
+    rts
+
+WFZBossNextDEZ16YJ:
+    move.b #1,(DEZCoopState16YO).w
+    clr.b ($FFFFFF60).w
+    clr.b ($FFFFFF7E).w
+    clr.w (Two_player_mode).w
+    clr.w (Two_player_mode_copy).w
+    move.w #1,(Player_mode).w
+    move.w #1,(Player_option).w ; Sonic alone in Death Egg
+    move.w #death_egg_zone_act_1,(Current_ZoneAndAct).w
+    ; Coop score uses actual points; 1P stores tens. Divide in two 16-bit stages.
+    move.l (Score).w,d0
+    move.l d0,d1
+    swap d1
+    andi.l #$FFFF,d1
+    divu.w #10,d1
+    move.w d1,d2
+    clr.w d1
+    move.w d0,d1
+    divu.w #10,d1
+    swap d2
+    move.w d1,d2
+    move.l d2,(Score).w
+    move.l d2,d1
+    divu.w #5000,d1
+    andi.l #$FFFF,d1
+    addq.w #1,d1
+    mulu.w #5000,d1
+    move.l d1,(Next_Extra_life_score).w
+    move.b #GameModeID_Level,(Game_Mode).w
+    rts
+    even
+
+WFZBossCameraTargets16YJ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    tst.b (Sidekick+id).w
+    beq.s .sonic
+    cmpi.b #6,(Sidekick+routine).w
+    beq.s .sonic
+    cmpi.b #8,(Sidekick+routine).w
+    beq.s .sonic
+    cmpi.b #6,(MainCharacter+routine).w
+    beq.s .tails
+    cmpi.b #8,(MainCharacter+routine).w
+    bne.s .done
+.tails:
+    move.w d1,d0
+    rts
+.sonic:
+    move.w d0,d1
+.done:
+    rts
+    even
+WFZBossRestoreRingFlags16YJ:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    move.b ($FFFFFF7F).w,d0
+    lsr.b #2,d0
+    andi.b #6,d0
+    move.b d0,(Extra_life_flags).w
+    move.b ($FFFFFF7F).w,d0
+    lsr.b #4,d0
+    andi.b #6,d0
+    move.b d0,(Extra_life_flags_2P).w
+.done:
+    rts
+    even
+
+ ; 16YK: Sonic-only boss, coop counters stay alive for results/Continue.
+WFZBossSpectator16YK:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    st.b (Control_Locked_P2).w
+    clr.w (Ctrl_2_Logical).w
+    clr.b (Update_HUD_timer_2P).w
+.done:
+    rts
+    even
+
+WFZBossPauseInput16YK:
+    jsr (WFZBossActive16YJ).l
+    beq.s .done
+    or.b (Ctrl_2_Press).w,d0
+.done:
+    rts
+    even
+
+WFZBossSuperTimer16YK:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    move.w #60,(Super_Sonic_frame_count).w
+.done:
+    rts
+    even
+
+; The native WFZ secondary list is 14 entries and the boss list is 5.
+; They must never coexist in the 16-entry PLC queue. Do not advance the
+; native WFZ event until both lists have actually been consumed.
+WFZBossPreload16YK:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    movem.l d0-d7/a0-a6,-(sp)
+    bsr.s WFZBossDrainPLC16YK
+    moveq #PLCID_WfzBoss,d0
+    jsr (LoadPLC).l
+    ; Last entry is FieryExplosion ($B000), overlaps BOSS ZONE.
+    clr.l (Plc_Buffer+4*6).w
+    clr.w (Plc_Buffer+4*6+4).w
+    bsr.s WFZBossDrainPLC16YK
+    clr.w (WFZ_LevEvent_Subrout).w
+    movem.l (sp)+,d0-d7/a0-a6
+.done:
+    rts
+    even
+WFZBossDrainPLC16YK:
+    tst.l (Plc_Buffer).w
+    bne.s .wait
+    tst.w (Plc_PatternsLeft).w
+    beq.s .done
+.wait:
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    bra.s WFZBossDrainPLC16YK
+.done:
+    rts
+    even
+
+ ; 16YL: restart only the Sonic-only arena on normal death.
+WFZBossRestart16YL:
+    ; 16YN: no bonus rings or temporary invulnerability on WFZ boss retry.
+    move.w #0,($FFFFFF6A).w
+    move.w (Ring_count_2P).w,($FFFFFF6C).w
+    ; 16YM: keep the first WFZBossGate16YJ time snapshot for every retry.
+    ; CoopArenaRestoreTimeRings restores both timers from FF76/FF7A.
+    ; Preserve spectator flags; clear Sonic shield and extra-life flags.
+    andi.b #$62,($FFFFFF7F).w
+    bclr #2,($FFFFFF7F).w
+    clr.b (Super_Sonic_flag).w
+    clr.b (Super_Sonic_palette).w
+    clr.b (CoopSuperTails_flag).w
+    clr.b (Last_star_pole_hit).w
+    clr.b (Last_star_pole_hit_2P).w
+    clr.b ($FFFFFF6E).w
+    move.w #1,(Level_Inactive_flag).w
+    rts
+    even
+WFZBossGrace16YL:
+    jsr (WFZBossActive16YJ).l
+    bne.s .done
+    bclr #2,($FFFFFF7F).w
+    beq.s .done
+    move.w #0,(MainCharacter+invulnerable_time).w
+.done:
+    rts
+    even
+WFZBossPostTitle16YL:
+    tst.b (Level_started_flag).w
+    beq.s .done
+    tst.b (TitleCard_ZoneName+id).w
+    bne.s .done
+    tst.b (TitleCard_Zone+id).w
+    bne.s .done
+    tst.l (Plc_Buffer).w
+    bne.s .done
+    tst.w (Plc_PatternsLeft).w
+    bne.s .done
+    ; Native title exit loads the standard water/animal PLC; wait until
+    ; complete, then restore the single boss explosion request.
+    move.l #ArtNem_FieryExplosion,(Plc_Buffer).w
+    move.w #tiles_to_bytes(ArtTile_ArtNem_FieryExplosion),(Plc_Buffer+4).w
+    move.w #2,(WFZ_LevEvent_Subrout).w
+.done:
+    rts
+    even
+WFZTimeOverSync16YL:
+    jsr (WFZBossActive16YJ).l
+    beq.s .sync
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+.sync:
+    move.l (Timer).w,(Timer_2P).w
+.done:
+    rts
+    even
+
+; 16YO: cooperative campaign epilogue, native 1P gameplay in DEZ.
+DEZCoopState16YO = $FFFFFF9A ; 0=normal, 1=DEZ, 2=final Results
+DEZCoopFinalTime16YO = $FFFFFF44 ; long (minute/second/frame)
+DEZCoopFinalRings16YO = $FFFFFF48 ; word
+
+DEZCoopBossAward16YO:
+    cmpi.b #1,(DEZCoopState16YO).w
+    bne.s .stock
+    cmpi.w #death_egg_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .stock
+    ; Score_2P remains in full points throughout the native 1P act.
+    move.l d1,-(sp)
+    move.l (Score_2P).w,d1
+    addi.l #1000,d1
+    cmpi.l #999999,d1
+    bls.s .save
+    move.l #999999,d1
+.save:
+    move.l d1,(Score_2P).w
+    move.l (sp)+,d1
+.stock:
+    moveq #100,d0
+    jmp (AddPoints).l
+    even
+
+DEZCoopSaveResults16YO:
+    cmpi.b #1,(DEZCoopState16YO).w
+    bne.s .done
+    ; Capture before ObjCA overwrites Ring_count with $100 for Super ending.
+    move.l (Timer).w,(DEZCoopFinalTime16YO).w
+    move.w (Ring_count).w,(DEZCoopFinalRings16YO).w
+.done:
+    rts
+    even
+
+DEZCoopAfterCredits16YO:
+    cmpi.b #1,(DEZCoopState16YO).w
+    bne.s .stock
+    ; Native Sonic score and next 1UP threshold are in tens; restore full points.
+    move.l (Score).w,d0
+    jsr (CoopMultiplyPoints16AE).l
+    cmpi.l #999999,d0
+    bls.s .scoreReady
+    move.l #999999,d0
+.scoreReady:
+    move.l d0,(Score).w
+    move.l (Next_Extra_life_score).w,d0
+    jsr (CoopMultiplyPoints16AE).l
+    move.l d0,(Next_Extra_life_score).w
+    ; Both get the same actual final time and ring count, not cutscene values.
+    move.l (DEZCoopFinalTime16YO).w,d0
+    move.l d0,(Timer).w
+    move.l d0,(Timer_2P).w
+    move.w (DEZCoopFinalRings16YO).w,d0
+    move.w d0,(Ring_count).w
+    move.w d0,(Ring_count_2P).w
+    clr.b (Super_Sonic_flag).w
+    clr.b (Super_Sonic_palette).w
+    clr.b (Update_HUD_timer).w
+    clr.b (Update_HUD_timer_2P).w
+    clr.b (Current_Act_2P).w
+    clr.w (Two_player_mode).w
+    move.w #1,(Two_player_mode_copy).w
+    move.b #2,(DEZCoopState16YO).w
+    move.w #VsRSID_Act,(Results_Screen_2P).w
+    move.b #GameModeID_2PResults,(Game_Mode).w
+    rts
+.stock:
+    move.b #GameModeID_SegaScreen,(Game_Mode).w
+    rts
+    even
+
+DEZCoopReturnTitle16YO:
+    ; Hard stop: never go through Special Stage or campaign progression.
+    clr.b (DEZCoopState16YO).w
+    clr.b ($FFFFFF6F).w
+    clr.w (Two_player_mode).w
+    clr.w (Two_player_mode_copy).w
+    move.b #GameModeID_TitleScreen,(Game_Mode).w
+    rts
+    even
+
+ ; 16YP: native single-screen art/geometry, with independent editable 2P files.
+; Only selected when the campaign is in its DEZ gameplay state. No use of
+; Two_player_mode: enabling interlace here would break native DEZ graphics.
+DEZCoopIsLevel16YP:
+    cmpi.b #1,(DEZCoopState16YO).w
+    bne.s .done
+    cmpi.w #death_egg_zone_act_1,(Current_ZoneAndAct).w
+.done:
+    rts
+    even
+DEZCoopArtPtrs16YP:
+    dc.l (PLCID_Dez1<<24)|DEZCoopArt16YP
+    dc.l (PLCID_Dez2<<24)|DEZCoopBlocks16YP
+    dc.l (PalID_DEZ<<24)|DEZCoopChunks16YP
+DEZCoopArt16YP: BINCLUDE "art/kosinski/DEZ_2P.kos"
+    even
+DEZCoopBlocks16YP: BINCLUDE "mappings/16x16/DEZ_2P.kos"
+    even
+DEZCoopChunks16YP: BINCLUDE "mappings/128x128/DEZ_2P.kos"
+    even
+DEZCoopLayout16YP: BINCLUDE "level/layout/DEZ_2P.kos"
+    even
+DEZCoopRings16YP: BINCLUDE "level/rings/DEZ_1_2P.bin"
+    even
+    ObjectLayoutBoundary
+DEZCoopObjects16YP: BINCLUDE "level/objects/DEZ_1_2P.bin"
+    ObjectLayoutBoundary
+    even
+DEZCoopColPrimary16YP: BINCLUDE "collision/DEZ_2P_primary.kos"
+    even
+DEZCoopColSecondary16YP: BINCLUDE "collision/DEZ_2P_secondary.kos"
+    even
+
+; end of 'ROM'  
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
 		cnop	-1,2<<lastbit(*-StartOfRom-1)
 		dc.b	$00
