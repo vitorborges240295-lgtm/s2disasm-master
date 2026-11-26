@@ -16411,6 +16411,16 @@ DeformBgLayerAfterScrollVert:
 	jsr (ARZBossScrollP2Y16VP).l
 	bra.s .mczP2ScrollDone16EL
 .normalARZ16VP:
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	bne.s .normalMTZ16XR
+	cmpi.w #$2530,(Camera_X_pos_P2).w
+	blo.s .normalMTZ16XR
+	move.b (Camera_Max_Y_Pos_Changing).w,-(sp)
+	move.b #1,(Camera_Max_Y_Pos_Changing).w
+	bsr.w ScrollVerti
+	move.b (sp)+,(Camera_Max_Y_Pos_Changing).w
+	bra.s .mczP2ScrollDone16EL
+.normalMTZ16XR:
 	bsr.w	ScrollVerti
 .mczP2ScrollDone16EL:
 	lea	(Verti_block_crossed_flag_P2).w,a2
@@ -23206,6 +23216,7 @@ CoopOOZ2BossWalls16QR:
 	rts
 
 CoopBossArenaClamp16AU:
+	jsr (MTZBossWalls16XR).l
 	; 16QR: Oil Ocean 2P walls for both players, independent of camera scroll.
 	jsr	(ARZBossWallsAndOOZ16VO).l
 	; 16RF: once Eggman is defeated, fence the capsule/pit individually.
@@ -23714,7 +23725,7 @@ LevEvents_MTZ:
 LevEvents_MTZ3:
 	tst.w	(Two_player_mode).w
 	beq.s	.stock16WU
-	rts	; boss deliberately deferred
+	jmp	(MTZBossEvent16XR).l
 .stock16WU:
 	moveq	#0,d0
 	move.b	(Dynamic_Resize_Routine).w,d0
@@ -44482,7 +44493,7 @@ Obj01_ResetLevel_Part2:
 	tst.w	(Two_player_mode).w
 	bne.s	.coopRespawn15H
 	tst.b	($FFFFFF60).w
-	beq.s	return_1B31A
+	beq.w	return_1B31A
 .coopRespawn15H:
 	move.b	#0,(Scroll_lock).w
 	move.b	#$A,routine(a0)	; => Obj01_Respawning
@@ -44494,6 +44505,7 @@ Obj01_ResetLevel_Part2:
 	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
 	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
 	jsr	(CoopOOZ2WaitBossRespawn16QM).l
+	jsr (MTZBossRespawn16XR).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile).w,art_tile(a0)
@@ -47597,6 +47609,7 @@ Obj02_ResetLevel_Part3:
 	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
 	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
 	jsr	(CoopOOZ2WaitBossRespawn16QM).l
+	jsr (MTZBossRespawn16XR).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
 	move.w	(Saved_art_tile_2P).w,art_tile(a0)
@@ -47676,19 +47689,25 @@ CoopEHZBossRespawnGrace16CD:
 	cmpa.l	#Sidekick,a0
 	beq.s	.oozTailsOilGrace16RB
 	bclr	#4,(OOZ2P_OilDeathPending16RB).w
-	bne.s	.grantGraceOOZ16RD
+	bne.w	.grantGraceOOZ16RD
 	bra.s	.oozActiveBossGrace16RB
 .oozTailsOilGrace16RB:
 	bclr	#5,(OOZ2P_OilDeathPending16RB).w
-	bne.s	.grantGraceOOZ16RD
+	bne.w	.grantGraceOOZ16RD
 .oozActiveBossGrace16RB:
 	; Legacy active-boss-only grace retained for old save states.
 	cmpi.b	#4,(Dynamic_Resize_Routine).w
-	blo.s	.done16CD
+	blo.w	.done16CD
 	cmpi.b	#8,(Current_Boss_ID).w
-	bne.s	.done16CD
-	bra.s	.grantGrace16QR
+	bne.w	.done16CD
+	bra.w	.grantGrace16QR
 .otherBossGrace16QM:
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	bne.s .notMTZ16XR
+	cmpi.b #2,(Dynamic_Resize_Routine).w
+	blo.w .done16CD
+	bra.w .grantGrace16QR
+.notMTZ16XR:
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.checkGrace16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -47702,17 +47721,17 @@ CoopEHZBossRespawnGrace16CD:
 	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.notARZGrace16VO
 	cmpi.b	#4,(Dynamic_Resize_Routine).w
-	blo.s	.done16CD
-	bra.s	.grantGrace16QR
+	blo.w	.done16CD
+	bra.w	.grantGrace16QR
 .notARZGrace16VO:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.done16CD
+	bne.w	.done16CD
 .checkGrace16CG:
 	cmpi.b	#6,(Dynamic_Resize_Routine).w	; outras arenas: comportamento original
-	blo.s	.done16CD
+	blo.w	.done16CD
 .grantGrace16QR:
 	tst.b	(Boss_defeated_flag).w
-	bne.s	.done16CD
+	bne.w	.done16CD
 .grantGraceOOZ16RD:
 	; Recorded OOZ arena death receives protection even after victory.
 	move.w	#3*60,invulnerable_time(a0)	; 3 segundos (60 quadros/s)
@@ -74710,6 +74729,15 @@ CoopHTZBossDeathEligible16FF:
 	moveq	#0,d0
 	tst.w	(Two_player_mode).w
 	beq.s	.done
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	bne.s .notMTZ16XR
+	cmpi.b #2,(Dynamic_Resize_Routine).w
+	blo.s .done
+	tst.b (Boss_defeated_flag).w
+	bne.s .done
+	moveq #1,d0
+	rts
+.notMTZ16XR:
 	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 
 	bne.s	.skipFarARZ16VO_10
@@ -74750,6 +74778,8 @@ CoopBossSelectTarget16AS:
 	; TESTE 16CG: aplicar selecao de alvo tambem no CNZ 2P nativo.
 	tst.w	(Two_player_mode).w
 	beq.s	.oldTarget16CG
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	beq.s .splitTarget16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.splitTarget16CG
 	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
@@ -75757,7 +75787,7 @@ Obj54_MainSub0:
 	move.w	#-$100,(Boss_X_vel).w
 	bclr	#7,objoff_2B(a0)
 	bclr	#render_flags.x_flip,render_flags(a0)
-	move.w	(MainCharacter+x_pos).w,d0
+	jsr (MTZBossTargetX16XR).l
 	cmp.w	(Boss_X_pos).w,d0
 	blo.s	+
 	move.w	#$100,(Boss_X_vel).w
@@ -75776,7 +75806,7 @@ Obj54_MainSub0:
 	move.w	#object_display_list_size*3,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo40_DisplaySprite
+	jmp	(MTZBossDisplay16XR).l
     endif
 ; ===========================================================================
 ;loc_3243C
@@ -75833,7 +75863,7 @@ Obj54_Display:
 	move.w	#object_display_list_size*3,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo40_DisplaySprite
+	jmp	(MTZBossDisplay16XR).l
     endif
 ; ===========================================================================
 ;loc_324DC
@@ -76061,7 +76091,7 @@ Obj54_FireLaser:
 	beq.s	+		; rts
 	subq.b	#1,objoff_2D(a0)
 	jsrto	JmpTo17_AllocateObject
-	bne.s	+		; rts
+	bne.s .retry16XR
 	move.b	#ObjID_MTZBoss,id(a1) ; load obj54
 	move.b	#4,boss_subtype(a1)		; => Obj54_Laser
 	move.l	a0,objoff_34(a1)
@@ -76069,6 +76099,12 @@ Obj54_FireLaser:
 	move.b	#$10,objoff_2F(a0)
 +
 	rts
+.retry16XR:
+	tst.w (Two_player_mode).w
+	beq.s +
+	addq.b #1,objoff_2D(a0)
+	move.w #8,(Boss_Countdown).w
++	rts
 ; ===========================================================================
 ;loc_32774
 Obj54_AlignSprites:
@@ -76149,11 +76185,15 @@ Obj54_MainSub10:
 	move.w	#object_display_list_size*3,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo40_DisplaySprite
+	jmp	(MTZBossDisplay16XR).l
     endif
 ; ===========================================================================
 ;loc_32864
 Obj54_MainSub12:
+	tst.w (Two_player_mode).w
+	beq.s .stock16XR
+	jmp (MTZBossFlee16XR).l
+.stock16XR:
 	move.w	#$400,(Boss_X_vel).w
 	move.w	#-$40,(Boss_Y_vel).w
 	cmpi.w	#$2BF0,(Camera_Max_X_pos).w
@@ -76185,7 +76225,7 @@ Obj54_MainSub12:
 	move.w	#object_display_list_size*3,d0
 	jmp	(DisplaySprite3).l
     else
-	jmpto	JmpTo40_DisplaySprite
+	jmp	(MTZBossDisplay16XR).l
     endif
 ; ===========================================================================
 
@@ -76236,6 +76276,12 @@ Obj54_Defeated:
 	move.w	#$EF,(Boss_Countdown).w
 	move.b	#$10,boss_routine(a0)		; => Obj54_MainSub10
 	moveq	#PLCID_Capsule,d0
+	tst.w (Two_player_mode).w
+	beq.s .stock16XR
+	jsr (ARZBossAwardTails16VX).l
+	clr.b collision_flags(a0)
+	rts
+.stock16XR:
 	jsrto	JmpTo11_LoadPLC
 	rts
 ; ===========================================================================
@@ -76244,6 +76290,14 @@ Obj54_Defeated:
 ; ----------------------------------------------------------------------------
 ; Sprite_32940:
 Obj53:
+	tst.w (Two_player_mode).w
+	beq.s .stock16XR
+	tst.b (Boss_defeated_flag).w
+	bne.w JmpTo61_DeleteObject
+	movea.l objoff_34(a0),a1
+	cmpi.b #ObjID_MTZBoss,id(a1)
+	bne.w JmpTo61_DeleteObject
+.stock16XR:
 	moveq	#0,d0
 	move.b	routine(a0),d0
 	move.w	Obj53_Index(pc,d0.w),d1
@@ -76322,7 +76376,7 @@ Obj53_Main:
 	move.b	#2,anim(a0)
 	move.w	#-$400,y_vel(a0)
 	move.w	#-$80,d1
-	move.w	(MainCharacter+x_pos).w,d0
+	jsr (MTZBossTargetX16XR).l
 	sub.w	x_pos(a0),d0
 	bpl.s	+
 	neg.w	d1
@@ -76467,9 +76521,7 @@ Obj53_BreakAway:
 ;loc_32BB0
 Obj53_Animate:
 	bsr.w	+
-    if fixBugs
 Obj53_Animate_Part2:
-    endif
 	lea	(Ani_obj53).l,a1
 	jsrto	JmpTo21_AnimateSprite
 	jmpto	JmpTo40_DisplaySprite
@@ -76502,7 +76554,11 @@ Obj53_BounceAround:
     if ~~fixBugs
 	; If Tails defeats one of the clones two frames after Sonic has been
 	; hit by one, the game will crash due to incrementing routine twice.
-	bne.s	Obj53_Animate
+	beq.s .bounce16XR
+	tst.w (Two_player_mode).w
+	bne.w Obj53_Animate_Part2
+	bra.w Obj53_Animate
+.bounce16XR:
     else
 	bne.s	Obj53_Animate_Part2
     endif
@@ -76533,7 +76589,7 @@ Obj53_BounceAround:
 ; ===========================================================================
 ;loc_32C4C
 Obj53_FaceLeader:
-	move.w	(MainCharacter+x_pos).w,d0
+	jsr (MTZBossTargetX16XR).l
 	sub.w	x_pos(a0),d0
 	bpl.s	+
 	bclr	#render_flags.x_flip,render_flags(a0)
@@ -76570,6 +76626,11 @@ Obj53_Burst:
 ; ===========================================================================
 ;loc_32CAE
 Obj54_Laser:
+	tst.w (Two_player_mode).w
+	beq.s .stock16XR
+	tst.b (Boss_defeated_flag).w
+	bne.w JmpTo61_DeleteObject
+.stock16XR:
 	moveq	#0,d0
 	move.b	routine_secondary(a0),d0
 	move.w	off_32CBC(pc,d0.w),d0
@@ -76614,6 +76675,11 @@ Obj54_Laser_Main:
 ; ===========================================================================
 ;loc_32D48
 Obj54_LaserShooter:
+	tst.w (Two_player_mode).w
+	beq.s .stock16XR
+	tst.b (Boss_defeated_flag).w
+	bne.w JmpTo61_DeleteObject
+.stock16XR:
 	movea.l	objoff_34(a0),a1 ; a1=object
 	cmpi.b	#ObjID_MTZBoss,id(a1)
 	bne.w	JmpTo61_DeleteObject
@@ -93677,6 +93743,8 @@ loc_3F212:
 	; (subtype=1) deve prosseguir. Sem efeito no 1 PLAYER/outras fases.
 	tst.w	(Two_player_mode).w
 	beq.s	.startCapsule16CB
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	beq.s .requireMarker16CG
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.requireMarker16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -93701,8 +93769,11 @@ loc_3F212:
 .startCapsule16CB:
 	tst.w	(Two_player_mode).w
 	beq.s	.capsuleReady16VO
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	beq.s .count16XR
 	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.capsuleReady16VO
+.count16XR:
 	jsr	(ARZBossCountFree16VO).l
 	cmpi.w	#3,d0
 	bhs.s	.capsuleReady16VO
@@ -93933,11 +94004,13 @@ loc_3F354:
 	bne.s	.checkCoopCapsuleZone16QM
 	; FF60 is the existing full-screen cooperative boss-state marker.
 	tst.b	($FFFFFF60).w
-	beq.s	.originalStop16CC
+	beq.w	.originalStop16CC
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopTime16CG
-	bra.s	.originalStop16CC
+	bra.w	.originalStop16CC
 .checkCoopCapsuleZone16QM:
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	beq.s .coopTime16CG
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopTime16CG
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -93954,11 +94027,11 @@ loc_3F354:
 	cmpi.w	#oil_ocean_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopTime16CG
 	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
-	bne.s	.originalStop16CC
+	bne.w	.originalStop16CC
 .coopTime16CG:
 	move.b	(Update_HUD_timer).w,d1
 	or.b	(Update_HUD_timer_2P).w,d1
-	beq.s	.originalStop16CC
+	beq.w	.originalStop16CC
 	btst	#p1_standing_bit,d0
 	beq.s	.chooseTails16CC
 	tst.b	(Update_HUD_timer).w
@@ -94067,6 +94140,8 @@ loc_3F406:
 	bne.s	.coopFinish16BV
 	tst.w	(Two_player_mode).w
 	beq.s	.singleFinish15E
+	cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+	beq.s .coopFinish16BV
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.coopFinish16BV
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -100798,6 +100873,8 @@ ArtUnc_Waterfall3:	BINCLUDE	"art/uncompressed/ARZ waterfall patterns - 3.bin"
 ; Player Assets
 ;---------------------------------------------------------------------------------------
 	align tiles_to_bytes(1)
+; 16XR: keep every existing Sonic/Tails DPLC transfer within its original safe ROM DMA bank.
+	ds.b $160
 ArtUnc_Sonic:			BINCLUDE	"art/uncompressed/Sonic's art.bin"
 	align tiles_to_bytes(1)
 ArtUnc_Tails:			BINCLUDE	"art/uncompressed/Tails's art.bin"
@@ -103081,6 +103158,8 @@ CoopProgression16AH:
 	bne.s	.mtzNot2_16WU
 	jmp	(MTZ2P_Next3_16WU).l
 .mtzNot2_16WU:
+	cmpi.w #metropolis_zone_act_3,d0
+	beq.w .nextSCZ16AM
 	cmpi.w	#emerald_hill_zone_act_1,d0
 	beq.w	.nextEHZ2_16AH
 	cmpi.w	#emerald_hill_zone_act_2,d0
@@ -103109,7 +103188,7 @@ CoopProgression16AH:
 	cmpi.w	#oil_ocean_zone_act_1,d0
 	beq.w	.oozNextAct2
 	cmpi.w	#oil_ocean_zone_act_2,d0
-	beq.w	.nextSCZ16AM
+	beq.w	.nextMTZ16XR
 	; 16WQ: ARZ is now part of the cooperative campaign.
 	; Normal Results / Special Stage return uses these exits.
 	cmpi.w	#aquatic_ruin_zone_act_1,d0
@@ -103121,6 +103200,11 @@ CoopProgression16AH:
 	move.b	#2,(Current_Act_2P).w
 	move.b	#GameModeID_2PLevelSelect,(Game_Mode).w
 	rts
+.nextMTZ16XR:
+	move.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+	clr.b (Current_Act_2P).w
+	clr.b (Current_Zone_2P).w
+	bra.w .startNext16AH
 .arzNextAct2_16RR:
 	move.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
 	move.b	#1,(Current_Act_2P).w
@@ -106151,6 +106235,19 @@ CoopTitleAirShortcut16WS:
 ; floor $0780, water $0710; Sonic X=$1720, Tails X=$1700 (native -$20).
 ; No changes to camera limits, checkpoint state, or level files.
 CoopAirShortcutStart16WS:
+    cmpi.b #10,($FFFFFF61).w
+    bne.s .air16XR
+    tst.w (Two_player_mode).w
+    beq.s .air16XR
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    bne.s .air16XR
+    clr.b ($FFFFFF61).w
+    move.w #$25C0,d1
+    move.w #$04AD,d0
+    move.w d1,(MainCharacter+x_pos).w
+    move.w d0,(MainCharacter+y_pos).w
+    rts
+.air16XR:
     cmpi.b #9,($FFFFFF61).w
     bne.s .stock
     tst.w (Two_player_mode).w
@@ -106256,6 +106353,14 @@ MTZ2P_SelectRings16WU:
 MTZ2P_Title16WU:
     move.b (Ctrl_1_Held).w,d0
     andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_A_mask|button_C_mask,d0
+    bne.s .normal16XR
+    move.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    move.b #10,($FFFFFF61).w
+    rts
+.normal16XR:
     cmpi.b #button_right_mask|button_A_mask,d0
     bne.s .act2
     move.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
@@ -106304,6 +106409,12 @@ MTZ2P_SelectMap16WU:
     move.l a1,d0
     andi.l #$FFFFFF,d0
     movea.l d0,a1
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    bne.s .stockMap16XR
+    cmpi.b #2,(Dynamic_Resize_Routine).w
+    blo.s .stockMap16XR
+    jsr (MTZBossSelectMap16XR).l
+.stockMap16XR:
     lea (MTZ2P_MapTable16WU).l,a3
 .loop:
     move.l (a3)+,d0
@@ -106320,6 +106431,13 @@ MTZ2P_SelectMap16WU:
     rts
 MTZ2P_DrawBase16WU:
     movea.w art_tile(a0),a3
+    cmpa.l #MTZXRMapsStart,a1
+    blo.s .stock16XR
+    cmpa.l #MTZXRMapsEnd,a1
+    bhs.s .stock16XR
+    suba.l a3,a3
+    rts
+.stock16XR:
     cmpa.l #MTZ2P_MappingsStart16WU,a1
     blo.s .done
     cmpa.l #MTZ2P_MappingsEnd16WU,a1
@@ -107083,6 +107201,11 @@ MTZ16WU_BuildSprites_P2_MultiDraw_NextObj:
 	; See the bugfix under 'DrawSprite_Loop'.
 ; sub_16DA6:
 MTZ16WU_ChkDrawSprite_2P:
+	cmpa.l #MTZXRMapsStart,a1
+	blo.s .stock16XR
+	cmpa.l #MTZXRMapsEnd,a1
+	blo.w MTZ16WU_DrawSprite_2P
+.stock16XR:
 	cmpa.l	#MTZ2P_MappingsStart16WU,a1
 	blo.s	.stockMTZ16WU
 	cmpa.l	#MTZ2P_MappingsEnd16WU,a1
@@ -108118,7 +108241,7 @@ MTZ2P_ArtPtrs16XG_Act1:
 MTZ2P_ArtPtrs16XG_Act2:
     dc.l MTZ2P_Art16XG_Act2,MTZ2P_Blocks16XG_Act2,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
 MTZ2P_ArtPtrs16XG_Act3:
-    dc.l MTZ2P_Art16XG_Act3,MTZ2P_Blocks16XG_Act3,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+    dc.l MTZ2P_Art16XQ_Act3,MTZ2P_Blocks16XQ_Act3,(PalID_MTZ<<24)|MTZ2P_ChunksAct3_16XO
 MTZ2P_Art16XG_Act1: BINCLUDE "art/kosinski/MTZ_2P_Act1_16XJ.kos"
     even
 MTZ2P_Blocks16XG_Act1: BINCLUDE "mappings/16x16/MTZ_2P_Act1_16XJ.kos"
@@ -108133,9 +108256,9 @@ MTZ2P_Blocks16XG_Act2: BINCLUDE "mappings/16x16/MTZ_2P_Act2_16XN.kos"
     cnop 0,$2000
 MTZ2P_Extra16XG_Act2: BINCLUDE "art/uncompressed/MTZ_2P_Act2_16XH_Extra.bin"
     even
-MTZ2P_Art16XG_Act3: BINCLUDE "art/kosinski/MTZ_2P_Act3_16XJ.kos"
+MTZ2P_Art16XG_Act3: BINCLUDE "art/kosinski/MTZ_2P_Act3_16XO.kos"
     even
-MTZ2P_Blocks16XG_Act3: BINCLUDE "mappings/16x16/MTZ_2P_Act3_16XN.kos"
+MTZ2P_Blocks16XG_Act3: BINCLUDE "mappings/16x16/MTZ_2P_Act3_16XO.kos"
     even
     cnop 0,$2000
 MTZ2P_Extra16XG_Act3: BINCLUDE "art/uncompressed/MTZ_2P_Act3_16XH_Extra.bin"
@@ -108187,6 +108310,37 @@ MTZ2P_LoadDetails16XK:
     rts
     even
 MTZ2P_TubeLintelArt16XK: BINCLUDE "art/uncompressed/MTZ_2P_TubeLintel16XK.bin"
+    even
+
+    even
+; 16XO: independent MTZ Act 3 2P chunks, no residual wheel circles.
+MTZ2P_ChunksAct3_16XO: BINCLUDE "mappings/128x128/MTZ_3_2P_16XO.kos"
+    even
+
+; 16XQ: Act 3 2P piston fixed scenery, keep all original banks in place.
+MTZ2P_Art16XQ_Act3: BINCLUDE "art/kosinski/MTZ_2P_Act3_16XQ.kos"
+    even
+MTZ2P_Blocks16XQ_Act3: BINCLUDE "mappings/16x16/MTZ_2P_Act3_16XQ.kos"
+    even
+
+    include "misc/MTZBoss_16XR.asm"
+    include "mappings/sprite/MTZ_Boss_16XR.asm"
+    even
+
+; 16XS: fixed center of MTZ3 arena only during the live boss battle.
+; Preserve the existing approach/exit respawn and both checkpoint records.
+MTZBossRespawnCenter16XS:
+    cmpi.b #6,(Dynamic_Resize_Routine).w
+    bne.s .legacy
+    tst.b (Boss_defeated_flag).w
+    bne.s .legacy
+    move.w #$2B50,d0
+    bra.s .height
+.legacy:
+    move.w d2,d0
+.height:
+    move.w #$04AD,d1
+    rts
     even
 
 ; end of 'ROM' 
