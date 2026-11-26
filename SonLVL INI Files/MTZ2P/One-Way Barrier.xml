@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ObjDef xmlns="http://www.sonicretro.org" Name="One-Way Barrier (MTZ)" Image="mtz" DefaultSubtype="01">
+  <Images><ImageFromMappings id="mtz"><ArtFile filename="MTZ2P/OriginalObjectArt.nem" /><MapFile type="ASM" filename="../mappings/sprite/obj2D.asm" frame="1" startpal="3" /></ImageFromMappings></Images>
+  <Subtypes><Subtype id="01" name="Metropolis" image="mtz" /></Subtypes>
+</ObjDef>

@@ -4833,7 +4833,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(CoopTitleMCZShortcut16WP).l
+	jsr	(MTZ2P_Title16WU).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -5091,6 +5091,7 @@ Level_NoMusicFade:
     beq.s   .arzBootOriginal16RR
     lea     (ARZ_2P_ArtPtrs_Act2_16RR).l,a2
 .arzBootOriginal16RR:            ; get relevant header for current level
+	jsr	(MTZ2P_SelectAssets16WU).l
     moveq   #0,d0						; clear d0
 	move.b	(a2),d0						; get first PLC entry
 	beq.s	Level_NoPLC					; if it's null, branch (never the case)
@@ -6445,10 +6446,12 @@ LoadCollisionIndexes:
 	move.l	#Primary_Collision,(Collision_addr).w
 	move.w	d0,-(sp)
 	movea.l	Off_ColP(pc,d0.w),a0
+	jsr	(MTZ2P_SelectCollision16WU).l
 	lea	(Primary_Collision).w,a1
 	bsr.w	KosDec
 	move.w	(sp)+,d0
 	movea.l	Off_ColS(pc,d0.w),a0
+	jsr	(MTZ2P_SelectCollision16WU).l
 	lea	(Secondary_Collision).w,a1
 	bra.w	KosDec
 ; End of function LoadCollisionIndexes
@@ -6675,6 +6678,8 @@ SetLevelEndType:
 	beq.s	.normalEnding16AJ
 	; TESTE 16BV: EHZ2 em tela dividida termina com o boss/capsula,
 	; sem tratar o ato como final de placa no modo 2P.
+	cmpi.w	#metropolis_zone_act_3,(Current_ZoneAndAct).w
+	beq.w	.normalEnding16AJ
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	beq.w	.normalEnding16AJ
 	; TESTE 16BD: CNZ2/MCZ2 sao fases com chefes no coop, nao signpost.
@@ -7076,6 +7081,7 @@ LoadZoneTiles:
 	beq.s	.cpzArt1P16FX
 	lea	(ARZ_2P_ArtPtrs_Act2_16RR).l,a2
 .cpzArt1P16FX:
+	jsr	(MTZ2P_SelectAssets16WU).l
 	move.l	(a2)+,d0
 	andi.l	#$FFFFFF,d0	; 8x8 tile pointer
 	movea.l	d0,a0
@@ -7139,6 +7145,7 @@ LoadZoneTiles:
 	bsr.w	RunPLC_RAM
 	movem.l	(sp)+,d0-d3
 .arzUD_End:
+	jsr (MTZ2P_LoadDetails16XK).l
 	rts
 ; End of function LoadZoneTiles
 
@@ -16838,6 +16845,10 @@ SwScrl_WZ:
 ; ===========================================================================
 ; loc_C7F2:
 SwScrl_MTZ:
+	tst.w	(Two_player_mode).w
+	beq.s	.stock16WU
+	jmp	(MTZ2P_Scroll16WU).l
+.stock16WU:
 	; Just a duplicate of 'SwScrl_Minimal'.
 
 	; Set the flags to dynamically load the background as it moves.
@@ -21815,6 +21826,10 @@ DrawInitialBG:
     endif
 	tst.w	(Two_player_mode).w
 	beq.w	+
+	cmpi.b	#metropolis_zone,(Current_Zone).w
+	beq.w	DrawInitialBG_LoadWholeBackground_512x512
+	cmpi.b	#metropolis_zone_2,(Current_Zone).w
+	beq.w	DrawInitialBG_LoadWholeBackground_512x512
 	cmpi.b	#mystic_cave_zone,(Current_Zone).w
 	beq.w	DrawInitialBG_LoadWholeBackground_512x512
 	; 16GA: CPZ also requires the complete 2P plane B (512x512 in
@@ -21972,6 +21987,7 @@ loadZoneBlockMaps:
 	beq.s	.cpzBlock1P16FX
 	lea	(ARZ_2P_ArtPtrs_Act2_16RR).l,a2
 .cpzBlock1P16FX:
+	jsr	(MTZ2P_SelectAssets16WU).l
 	move.l	a2,-(sp)
 	addq.w	#4,a2
 	move.l	(a2)+,d0
@@ -22082,6 +22098,7 @@ loadLevelLayout:
 	bne.s	.normalLayout16FW
 	lea	(Level_ARZ2_2P_16WH).l,a0
 .normalLayout16FW:
+	jsr	(MTZ2P_SelectLayout16WU).l
 	lea	(Level_Layout).w,a1
 	jsrto	JmpTo_KosDec
 	; HTZ2 16FE (2P): o abismo inferior usa a propria caverna do
@@ -23695,6 +23712,10 @@ LevEvents_MTZ:
 ; ===========================================================================
 ; loc_E75A:
 LevEvents_MTZ3:
+	tst.w	(Two_player_mode).w
+	beq.s	.stock16WU
+	rts	; boss deliberately deferred
+.stock16WU:
 	moveq	#0,d0
 	move.b	(Dynamic_Resize_Routine).w,d0
 	move.w	LevEvents_MTZ3_Index(pc,d0.w),d0
@@ -36169,6 +36190,13 @@ CellOffsets_XFlip2:
 
 ; loc_1694E:
 BuildSprites_2P:
+	cmpi.b	#metropolis_zone,(Current_Zone).w
+	beq.s	.mtz16WU
+	cmpi.b	#metropolis_zone_2,(Current_Zone).w
+	bne.s	.stock16WU
+.mtz16WU:
+	jmp	(MTZ16WU_BuildSprites_2P).l
+.stock16WU:
     if fixBugs
 	; Like in Sonic 3, the sprite tables are page-flipped in two-player mode.
 	; This fixes a race-condition where incomplete sprite tables can be uploaded
@@ -37617,7 +37645,7 @@ SelectRings2P_SonLVL:
 	lea	(Rings_ARZ2_2P).l,a1
 	rts
 .done:
-	rts
+	jmp	(MTZ2P_SelectRings16WU).l
 
 RingsManager_Setup:
 	clearRAM Ring_Positions,Ring_Positions_End
@@ -38421,7 +38449,7 @@ SelectObjects2P_SonLVL:
 	lea	(Objects_ARZ2_2P).l,a0
 	rts
 .done:
-	rts
+	jmp	(MTZ2P_SelectObjects16WU).l
 
 ObjectsManager_Init:
 	addq.b	#2,(Obj_placement_routine).w
@@ -38649,6 +38677,12 @@ ObjectsManager_2P_Init:
 	move.b	d0,(Object_manager_2P_RAM+.c).w
     endif
 
+	jsr	(MTZ2P_IsZone16WU).l
+	bne.s	.stockInit16XD
+	move.w	#-1,(Camera_X_pos_last).w
+	move.w	#-1,(Camera_X_pos_last_P2).w
+	jmp	(MTZ2P_ObjectsManager16XD).l
+.stockInit16XD:
 	move.w	#0,(Camera_X_pos_last).w
 	move.w	#0,(Camera_X_pos_last_P2).w
 	lea	(Obj_respawn_index).w,a2
@@ -38683,6 +38717,10 @@ ObjectsManager_2P_Init:
 
 ; loc_17CCC
 ObjectsManager_2P_Main:
+	jsr	(MTZ2P_IsZone16WU).l
+	bne.s	.stock16XD
+	jmp	(MTZ2P_ObjectsManager16XD).l
+.stock16XD:
 	move.w	(Camera_X_pos).w,d1
 	andi.w	#$FF00,d1
 	move.w	d1,(Camera_X_pos_coarse).w
@@ -38716,7 +38754,7 @@ ObjectsManager_2P_Main:
 	bsr.s	ObjectsManager_2P_Run
 
 return_17D34:
-	rts
+	jmp (MTZ2P_TubeService16XB).l
 ; ===========================================================================
 
 ObjectsManager_2P_Run:
@@ -39125,7 +39163,7 @@ ChkLoadObj_2P:
 ; ---------------------------------------------------------------------------
 
 +
-	jmp	(ARZMobileLoad16VJ).l	; 16VJ: ARZ 2P Whisp/Chop Chop; Grounder unchanged
+	jmp	(MTZ2P_LoadLongPlatform16WZ).l	; 16WZ: keep long travelling platforms outside the chunk pool
 ARZGrounderLoadStockBranch16VI:
 	beq.s	+			; if this branch isn't taken, then this object would
 	bsr.w	AllocateObject		; not be loaded into one of the 12 byte blocks after
@@ -41092,7 +41130,10 @@ SolidObject_cont:
 	sub.w	y_pos(a0),d3			; ...and calculate his y position relative to the object.
 	addq.w	#4,d3				; Assume a slightly lower position for Sonic.
 	add.w	d2,d3				; Make the highest position where Sonic would still be colliding with the object (0,0).
-	bmi.w	SolidObject_TestClearPush	; Branch if Sonic is above this point.
+	bpl.s	.wrapY16WW
+	jsr	(MTZ2P_IsZone16WU).l	; 16WW: accept seam crossing only in MTZ 2P
+	bne.w	SolidObject_TestClearPush
+.wrapY16WW:
 	andi.w	#$7FF,d3
 	move.w	d2,d4
 	add.w	d4,d4				; Calculate minimum distance for a bottom collision.
@@ -59983,8 +60024,7 @@ Obj64_Main:
 +
 	move.w	objoff_34(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_CheckOrigin16WU).l
 	bhi.s	JmpTo31_DeleteObject
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -60176,11 +60216,10 @@ loc_26C1C:
 	move.b	y_radius(a0),d2
 	move.w	d2,d3
 	addq.w	#1,d3
-	jsrto	JmpTo10_SolidObject
+	jsr	(MTZ2P_PlatformSolid16WZ).l
 	move.w	objoff_34(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_PlatformRange16WZ).l
 	bhi.s	loc_26C66
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -60388,7 +60427,7 @@ return_26E3A:
 ; ===========================================================================
 
 loc_26E3C:
-	btst	#p1_standing_bit,status(a0)
+	jsr	(MTZ2P_PlatformStanding16WZ).l
 	beq.s	+
 	addq.b	#1,subtype(a0)
 +
@@ -60550,8 +60589,7 @@ loc_26FF6:
 loc_2702C:
 	move.w	x_pos(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_CheckOrigin16WU).l
 	bhi.w	JmpTo33_DeleteObject
     if gameRevision=0
        ; this object was visible with debug mode in REV00
@@ -60662,7 +60700,9 @@ Obj67:
 	jsr	Obj67_Index(pc,d1.w)
 	move.b	objoff_2C(a0),d0
 	add.b	objoff_36(a0),d0
-	beq.w	JmpTo4_MarkObjGone3
+	bne.s	.active16XA
+	jmp	(MTZ2P_TubeIdle16XA).l
+.active16XA:
 	lea	(Ani_obj67).l,a1
 	jsrto	JmpTo7_AnimateSprite
 	jmpto	JmpTo19_DisplaySprite
@@ -60694,6 +60734,7 @@ Obj67_Main:
 	lea	objoff_36(a0),a4
 
 loc_271BE:
+	jsr	(MTZ2P_TubeOwner16XA).l
 	moveq	#0,d0
 	move.b	(a4),d0
 	move.w	off_271CA(pc,d0.w),d0
@@ -60720,8 +60761,9 @@ loc_271D0:
 	move.w	y_pos(a1),d1
 	sub.w	y_pos(a0),d1
 	addi.w	#$20,d1
+	jsr (MTZ2P_TubeY16WX).l
 	cmpi.w	#$40,d1
-	bhs.s	return_2725E
+	bhs.w	return_2725E
 	tst.b	obj_control(a1)
 	bne.s	return_2725E
 	addq.b	#2,(a4)
@@ -60966,7 +61008,7 @@ Obj68_Init:
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$10,width_pixels(a0)
 	move.b	#4,priority(a0)
-	jsrto	JmpTo12_AllocateObjectAfterCurrent
+	jsr (MTZ2P_AllocSpike16WX).l
 	bne.s	+
 	_move.b	id(a0),id(a1) ; load obj68
 	addq.b	#4,routine(a1)
@@ -60978,7 +61020,7 @@ Obj68_Init:
 	move.w	#make_art_tile(ArtTile_ArtNem_MtzSpike,1,0),art_tile(a1)
 	ori.b	#1<<render_flags.level_fg,render_flags(a1)
 	move.b	#$10,width_pixels(a1)
-	move.b	#4,priority(a1)
+	jsr (MTZ2P_SpikePriority16WY).l
 	move.w	(Level_frame_counter).w,d0
 	lsr.w	#6,d0
 	move.w	d0,d1
@@ -61004,6 +61046,10 @@ Obj68_Block:
 ; ===========================================================================
 ; loc_27662:
 Obj68_Spike:
+	jsr	(MTZ2P_CheckSpikeOwner16XC).l
+	beq.s	.ownerValid16XC
+	jmp	(DeleteObject).l
+.ownerValid16XC:
 	bsr.w	Obj68_Spike_Action
 	moveq	#0,d0
 	move.b	routine_secondary(a0),d0
@@ -62033,10 +62079,13 @@ Obj6C:
 	move.b	routine(a0),d0
 	move.w	Obj6C_Index(pc,d0.w),d1
 	jsr	Obj6C_Index(pc,d1.w)
+	jsr	(MTZ2P_IsZone16WU).l
+	bne.s	.stock16XD
+	jmp	(DisplaySprite).l	; group lifetime managed by MTZ service
+.stock16XD:
 	move.w	objoff_30(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_CheckOrigin16WU).l
 	bhi.s	+
 	jmpto	JmpTo20_DisplaySprite
 ; ===========================================================================
@@ -62107,6 +62156,11 @@ loc_28112:
 	lea	(off_282D6).l,a2
 	adda.w	(a2,d0.w),a2
 	move.w	(a2)+,d1
+	jsr	(MTZ2P_ConveyorRoom16XD).l
+	beq.s	.room16XD
+	addq.l	#4,sp
+	rts
+.room16XD:
 	movea.l	a0,a1
 	move.w	x_pos(a0),d2
 	move.w	y_pos(a0),d3
@@ -62372,8 +62426,7 @@ loc_28432:
 	jsrto	JmpTo15_SolidObject
 	move.w	objoff_34(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_CheckOrigin16WU).l
 	bhi.s	+
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -62413,8 +62466,7 @@ loc_284BC:
 	move.w	d2,y_pos(a0)
 	move.w	objoff_34(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_CheckOrigin16WU).l
 	bhi.s	+
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -62551,8 +62603,7 @@ loc_286CA:
 	jsrto	JmpTo16_SolidObject
 	move.w	objoff_32(a0),d0
 	andi.w	#$FF80,d0
-	sub.w	(Camera_X_pos_coarse).w,d0
-	cmpi.w	#$280,d0
+	jsr	(MTZ2P_CheckOrigin16WU).l
 	bhi.s	+
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -82485,8 +82536,8 @@ loc_36F3C:
 loc_36F48:
 	jsr	(ObjectMove).l	; 16GL: former far JmpTo thunk
 	lea	(Ani_obj92).l,a1
-	jsrto	JmpTo25_AnimateSprite
-	jmpto	JmpTo39_MarkObjGone
+	jsr	(JmpTo25_AnimateSprite).l	; 16XA: same target, now beyond BSR.W range
+	jmp	(JmpTo39_MarkObjGone).l
 ; ===========================================================================
 
 loc_36F5A:
@@ -84233,6 +84284,11 @@ loc_38114:
 ; ===========================================================================
 
 loc_3811C:
+	jsr	(MTZ2P_CrabRoom16XD).l
+	beq.s	.fire16XD
+	move.w	#3,objoff_2A(a0)
+	rts
+.fire16XD:
 	addq.b	#2,routine_secondary(a0)
 	move.b	#3,mapping_frame(a0)
 	bra.w	loc_38292
@@ -84433,7 +84489,7 @@ loc_38292:
 	moveq	#7,d6
 
 loc_38296:
-	jsrto	JmpTo25_AllocateObjectAfterCurrent
+	jsr	(MTZ2P_SlicerAlloc16XA).l
 	bne.s	return_382EE
 	_move.b	#ObjID_ShellcrackerClaw,id(a1) ; load objA0
 	move.b	#$26,subtype(a1) ; <== ObjA0_SubObjData
@@ -84576,6 +84632,11 @@ loc_38482:
 ; ===========================================================================
 
 loc_3848C:
+	jsr	(MTZ2P_SlicerRoom16XA).l
+	beq.s	.fire16XA
+	move.b	#7,objoff_2A(a0)
+	jmpto	JmpTo39_MarkObjGone
+.fire16XA:
 	addq.b	#2,routine(a0)
 	move.b	#4,mapping_frame(a0)
 	bsr.w	ObjA1_LoadPincers
@@ -84659,7 +84720,7 @@ ObjA1_LoadPincers:
 	moveq	#1,d6
 
 loc_38546:
-	jsrto	JmpTo25_AllocateObjectAfterCurrent
+	jsr	(MTZ2P_SlicerAlloc16XA).l
 	bne.s	return_385BA
 	_move.b	#ObjID_SlicerPincers,id(a1) ; load objA2
 	move.b	#$2A,subtype(a1) ; <== ObjA2_SubObjData
@@ -94206,6 +94267,12 @@ loc_3F5D6:
 Touch_CheckHeight:
 	moveq	#0,d1
 	move.b	(a2)+,d1
+	cmpi.b	#ObjID_LavaMarker,id(a1)
+	bne.s	.stockHeight16XD
+	jsr	(MTZ2P_IsZone16WU).l
+	bne.s	.stockHeight16XD
+	jmp	(MTZ2P_LavaHeight16XD).l
+.stockHeight16XD:
 	move.w	y_pos(a1),d0
 	sub.w	d1,d0
 	sub.w	d3,d0
@@ -95088,6 +95155,13 @@ AniArt_Load:
 	; Keep all other level animations including original CPZ 1P.
 	tst.w	(Two_player_mode).w
 	beq.s	.animNormal16GB
+	cmpi.b	#metropolis_zone,(Current_Zone).w
+	beq.s	.mtzAnim16WU
+	cmpi.b	#metropolis_zone_2,(Current_Zone).w
+	bne.s	.mtzAnimOther16WU
+.mtzAnim16WU:
+	jmp	(MTZ2P_Animate16WU).l
+.mtzAnimOther16WU:
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
 	beq.s	.animSkip16GB
 	; 16PW: animate ONLY 2P Oil Ocean oil. The stock 1P OOZ script
@@ -95874,6 +95948,13 @@ LoadAnimatedBlocks:
 	; Use OOZ-only static 8x16 patterns in FREE VRAM $7E40-$7FFF.
 	jmp	(ARZSkipAnimated16WL).l
 LoadAnimatedBlocks2P16WL:
+	cmpi.b	#metropolis_zone,(Current_Zone).w
+	beq.s	.mtzDone16WU
+	cmpi.b	#metropolis_zone_2,(Current_Zone).w
+	bne.s	.mtzOther16WU
+.mtzDone16WU:
+	rts
+.mtzOther16WU:
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w
 	bne.s	.normalOOZAPM16PD
 	jmp	(OOZ2P_LoadStaticAnimatedBlocks16PD).l
@@ -102992,6 +103073,14 @@ CoopProgression16AH:
 	move.w	#1,(Two_player_mode).w
 	move.w	#1,(Two_player_mode_copy).w
 	move.w	(Current_ZoneAndAct).w,d0
+	cmpi.w	#metropolis_zone_act_1,d0
+	bne.s	.mtzNot1_16WU
+	jmp	(MTZ2P_Next2_16WU).l
+.mtzNot1_16WU:
+	cmpi.w	#metropolis_zone_act_2,d0
+	bne.s	.mtzNot2_16WU
+	jmp	(MTZ2P_Next3_16WU).l
+.mtzNot2_16WU:
 	cmpi.w	#emerald_hill_zone_act_1,d0
 	beq.w	.nextEHZ2_16AH
 	cmpi.w	#emerald_hill_zone_act_2,d0
@@ -106092,6 +106181,2012 @@ CoopAirDigitHeight16WT:
     tst.w d2
 .done:
     rts
+    even
+
+
+; 16WU - Metropolis 2P experimental conversion, stock 1P untouched.
+; Condition codes Z=1 for either Metropolis zone ID, 2P only.
+MTZ2P_IsZone16WU:
+    tst.w (Two_player_mode).w
+    beq.s .notMTZ
+    cmpi.b #metropolis_zone,(Current_Zone).w
+    beq.s .done
+    cmpi.b #metropolis_zone_2,(Current_Zone).w
+.done:
+    rts
+.notMTZ:
+    ; Force nonzero Z result, no register changes.
+    cmpi.w #1,(Two_player_mode).w
+    rts
+MTZ2P_SelectAssets16WU:
+    bsr.s MTZ2P_IsZone16WU
+    bne.s .done
+    lea (MTZ2P_ArtPtrs16XG_Act1).l,a2
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_ArtPtrs16XG_Act2).l,a2
+    cmpi.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_ArtPtrs16XG_Act3).l,a2
+.done:
+    rts
+MTZ2P_SelectCollision16WU:
+    bsr.s MTZ2P_IsZone16WU
+    bne.s .done
+    lea (MTZ2P_Collision16WU).l,a0
+.done:
+    rts
+MTZ2P_SelectLayout16WU:
+    bsr.w MTZ2P_IsZone16WU
+    bne.s .done
+    lea (MTZ2P_Layout1).l,a0
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_Layout2).l,a0
+    cmpi.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_Layout3).l,a0
+.done:
+    rts
+MTZ2P_SelectObjects16WU:
+    bsr.w MTZ2P_IsZone16WU
+    bne.s .done
+    lea (MTZ2P_Objects1).l,a0
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_Objects2).l,a0
+    cmpi.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_Objects3).l,a0
+.done:
+    rts
+MTZ2P_SelectRings16WU:
+    bsr.w MTZ2P_IsZone16WU
+    bne.s .done
+    lea (MTZ2P_Rings1).l,a1
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_Rings2).l,a1
+    cmpi.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .done
+    lea (MTZ2P_Rings3).l,a1
+.done:
+    rts
+
+MTZ2P_Title16WU:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_A_mask,d0
+    bne.s .act2
+    move.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Act_2P).w
+    bra.s .common
+.act2:
+    cmpi.b #button_right_mask|button_B_mask,d0
+    bne.s .act3
+    move.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    move.b #1,(Current_Act_2P).w
+    bra.s .common
+.act3:
+    cmpi.b #button_right_mask|button_C_mask,d0
+    bne.s .stock
+    move.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    clr.b (Current_Act_2P).w
+.common:
+    clr.b (Current_Zone_2P).w
+    clr.b ($FFFFFF61).w
+    rts
+.stock:
+    jmp (CoopTitleMCZShortcut16WP).l
+MTZ2P_Next2_16WU:
+    move.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    move.b #1,(Current_Act_2P).w
+    bra.s MTZ2P_NextCommon16WU
+MTZ2P_Next3_16WU:
+    move.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    clr.b (Current_Act_2P).w
+MTZ2P_NextCommon16WU:
+    clr.b (Current_Zone_2P).w
+    move.b #GameModeID_Level,(Game_Mode).w
+    rts
+
+; Select a converted mapping for either SAT. The mapping's second tile
+; word is an absolute pair number. Retain the object's palette/priority.
+MTZ2P_SelectMap16WU:
+    movea.l mappings(a0),a1
+    cmpi.b #metropolis_zone,(Current_Zone).w
+    beq.s .mtz
+    cmpi.b #metropolis_zone_2,(Current_Zone).w
+    bne.s .return
+.mtz:
+    movem.l d0/a3,-(sp)
+    ; Some stock scenery pointers encode the initial frame in the high byte.
+    move.l a1,d0
+    andi.l #$FFFFFF,d0
+    movea.l d0,a1
+    lea (MTZ2P_MapTable16WU).l,a3
+.loop:
+    move.l (a3)+,d0
+    beq.s .done
+    cmpa.l d0,a1
+    beq.s .found
+    addq.l #4,a3
+    bra.s .loop
+.found:
+    movea.l (a3),a1
+.done:
+    movem.l (sp)+,d0/a3
+.return:
+    rts
+MTZ2P_DrawBase16WU:
+    movea.w art_tile(a0),a3
+    cmpa.l #MTZ2P_MappingsStart16WU,a1
+    blo.s .done
+    cmpa.l #MTZ2P_MappingsEnd16WU,a1
+    bhs.s .done
+    move.l d0,-(sp)
+    move.w a3,d0
+    andi.w #$F800,d0
+    movea.w d0,a3
+    move.l (sp)+,d0
+.done:
+    rts
+MTZ2P_MultiSelect16WU:
+    move.l a1,-(sp)
+    bsr.w MTZ2P_SelectMap16WU
+    movea.l a1,a5
+    bsr.s MTZ2P_DrawBase16WU
+    movea.l (sp)+,a1
+    rts
+
+; Independent parallax, same ratios as the original MTZ background.
+; Whole 512x512 plane B is drawn during level initialization.
+MTZ2P_Scroll16WU:
+    move.w (Camera_Y_pos).w,d4
+    asr.w #2,d4
+    move.w d4,(Camera_BG_Y_pos).w
+    move.w d4,(Vscroll_Factor_BG).w
+    move.w (Camera_X_pos).w,d4
+    lsr.w #3,d4
+    move.w d4,(Camera_BG_X_pos).w
+    neg.w d4
+    move.w (Camera_X_pos).w,d0
+    neg.w d0
+    swap d0
+    move.w d4,d0
+    lea (Horiz_Scroll_Buf).w,a1
+    move.w #111,d1
+.p1:
+    move.l d0,(a1)+
+    dbf d1,.p1
+    andi.l #$FFFEFFFE,(Vscroll_Factor).w
+    move.w (Camera_Y_pos_P2).w,d4
+    asr.w #2,d4
+    move.w d4,(Camera_BG_Y_pos_P2).w
+    subi.w #screen_height,d4
+    move.w d4,(Vscroll_Factor_P2_BG).w
+    move.w (Camera_Y_pos_P2).w,(Vscroll_Factor_P2_FG).w
+    subi.w #screen_height,(Vscroll_Factor_P2_FG).w
+    andi.l #$FFFEFFFE,(Vscroll_Factor_P2).w
+    move.w (Camera_X_pos_P2).w,d4
+    lsr.w #3,d4
+    move.w d4,(Camera_BG_X_pos_P2).w
+    neg.w d4
+    move.w (Camera_X_pos_P2).w,d0
+    neg.w d0
+    swap d0
+    move.w d4,d0
+    lea (Horiz_Scroll_Buf+(112-4)*4).w,a1
+    move.w #115,d1
+.p2:
+    move.l d0,(a1)+
+    dbf d1,.p2
+    clr.w (Scroll_flags_BG).w
+    clr.w (Scroll_flags_BG_P2).w
+    rts
+
+; Stagger at most one dedicated pattern DMA per gameplay frame.
+MTZ2P_Animate16WU:
+    moveq #0,d0
+    move.w (Level_frame_counter).w,d0
+    move.w d0,d4
+    andi.w #3,d0
+    beq.w .cylinder
+    cmpi.w #1,d0
+    beq.w .lava
+    cmpi.w #2,d0
+    beq.w .back1
+    bra.w .back2
+.cylinder:
+    move.w d4,d0
+    lsr.w #2,d0
+    andi.w #7,d0
+    mulu.w #512,d0
+    move.l #MTZ2P_AnimCylinder16WU,d1
+    add.l d0,d1
+    move.w #$5000,d2
+    move.w #256,d3
+    jmp (QueueDMATransfer).l
+.lava:
+    andi.w #15,d4
+    cmpi.w #1,d4
+    bne.w .done
+    moveq #0,d0
+    move.w (Level_frame_counter).w,d0
+    lsr.w #4,d0
+    divu.w #6,d0
+    swap d0
+    andi.l #$FFFF,d0
+    cmpi.w #4,d0
+    blo.s .lavaFrame
+    neg.w d0
+    addq.w #6,d0
+.lavaFrame:
+    mulu.w #512,d0
+    move.l #MTZ2P_AnimLava16WU,d1
+    add.l d0,d1
+    move.w #$5200,d2
+    move.w #256,d3
+    jmp (QueueDMATransfer).l
+.back1:
+    andi.w #15,d4
+    cmpi.w #2,d4
+    bne.w .done
+    moveq #0,d0
+    move.w (Level_frame_counter).w,d0
+    lsr.w #4,d0
+    divu.w #3,d0
+    swap d0
+    andi.l #$FFFF,d0
+    mulu.w #384,d0
+    move.l #MTZ2P_AnimBack1_16WU,d1
+    add.l d0,d1
+    move.w #$5400,d2
+    move.w #192,d3
+    jmp (QueueDMATransfer).l
+.back2:
+    andi.w #15,d4
+    cmpi.w #3,d4
+    bne.w .done
+    moveq #0,d0
+    move.w (Level_frame_counter).w,d0
+    lsr.w #4,d0
+    divu.w #3,d0
+    swap d0
+    andi.l #$FFFF,d0
+    neg.w d0
+    addq.w #2,d0
+    mulu.w #384,d0
+    move.l #MTZ2P_AnimBack2_16WU,d1
+    add.l d0,d1
+    move.w #$5580,d2
+    move.w #192,d3
+    jmp (QueueDMATransfer).l
+.done:
+    rts
+    even
+
+
+; d0 = coarse object origin. Return unsigned CMP flags, stock behavior in 1P.
+MTZ2P_CheckOrigin16WU:
+    move.w d0,-(sp)
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$280,d0
+    bls.s .finish
+    bsr.w MTZ2P_IsZone16WU
+    bne.s .stock
+    move.w (sp)+,d0
+    sub.w (Camera_X_pos_coarse_P2).w,d0
+    cmpi.w #$280,d0
+    rts
+.stock:
+    cmpi.w #$280,d0
+.finish:
+    lea 2(sp),sp
+    rts
+    even
+
+MTZ16WU_BuildSprites_2P:
+    if fixBugs
+	; Like in Sonic 3, the sprite tables are page-flipped in two-player mode.
+	; This fixes a race-condition where incomplete sprite tables can be uploaded
+	; to the VDP on lag frames, causing corrupted sprites to appear.
+
+	; Modify the back buffer.
+	lea	(Sprite_Table).w,a2
+	tst.b	(Current_sprite_table_page).w
+	beq.s	+
+	lea	(Sprite_Table_Alternate).w,a2
++
+    else
+	lea	(Sprite_Table).w,a2
+    endif
+	moveq	#2,d5
+	moveq	#0,d4
+	move.l	#$1D80F01,(a2)+	; mask all sprites
+	move.l	#1,(a2)+
+	move.l	#$1D80F02,(a2)+	; from 216px to 248px
+	move.l	#0,(a2)+
+	tst.b	(Level_started_flag).w
+	beq.s	+
+	jsr	(BuildHUD_P1).l
+	jsr	(BuildRings_P1).l
++
+	lea	(Object_Display_Lists).w,a4
+	moveq	#total_object_display_lists-1,d7
+; loc_16982:
+MTZ16WU_BuildSprites_P1_LevelLoop:
+	move.w	(a4),d0	; does this priority level have any objects?
+	beq.w	MTZ16WU_BuildSprites_P1_NextLevel	; if not, check next one
+	move.w	d0,-(sp)
+	moveq	#2,d6
+; loc_1698C:
+MTZ16WU_BuildSprites_P1_ObjLoop:
+	movea.w	(a4,d6.w),a0 ; a0=object
+	; 16KP: bubbles from both characters are world-space objects.
+	; Each camera performs its own visibility checks below.
+	; 16GS: don't render the Tails surface objects on the Sonic view.
+	cmpa.w	#CPZ2P_WaterSurface1,a0
+	beq.w	MTZ16WU_BuildSprites_P1_NextObj
+	cmpa.w	#CPZ2P_WaterSurface2,a0
+	beq.w	MTZ16WU_BuildSprites_P1_NextObj
+
+	; These is a sanity check, to detect invalid objects which should not
+	; have been queued for display. S3K gets rid of this, since it
+	; should not be needed and it just slows this code down.
+	tst.b	id(a0)
+	beq.w	MTZ16WU_BuildSprites_P1_NextObj
+
+	andi.b	#~(1<<render_flags.on_screen)&$FF,render_flags(a0)
+	move.b	render_flags(a0),d0
+	move.b	d0,d4
+	btst	#render_flags.multi_sprite,d0
+	bne.w	MTZ16WU_BuildSprites_P1_MultiDraw
+	andi.w	#1<<render_flags.level_fg|1<<render_flags.level_bg,d0
+	beq.s	MTZ16WU_BuildSprites_P1_ScreenSpaceObj
+	lea	(Camera_X_pos).w,a1
+	moveq	#0,d0
+	move.b	width_pixels(a0),d0
+	move.w	x_pos(a0),d3
+	sub.w	(a1),d3
+	move.w	d3,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P1_NextObj
+	move.w	d3,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_width,d1
+	bge.w	MTZ16WU_BuildSprites_P1_NextObj
+	addi.w	#spriteScreenPositionX(0),d3
+	btst	#render_flags.explicit_height,d4
+	beq.s	MTZ16WU_BuildSprites_P1_ApproxYCheck
+	moveq	#0,d0
+	move.b	y_radius(a0),d0
+	move.w	y_pos(a0),d2
+	sub.w	4(a1),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	move.w	d2,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P1_NextObj
+	move.w	d2,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_height,d1
+	bge.w	MTZ16WU_BuildSprites_P1_NextObj
+	addi.w	#spriteScreenPositionY2P(0),d2
+	bra.s	MTZ16WU_BuildSprites_P1_DrawSprite
+; ===========================================================================
+; loc_16A00:
+MTZ16WU_BuildSprites_P1_ScreenSpaceObj:
+	move.w	y_pixel(a0),d2
+	move.w	x_pixel(a0),d3
+	addi.w	#spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
+	bra.s	MTZ16WU_BuildSprites_P1_DrawSprite
+; ===========================================================================
+; loc_16A0E:
+MTZ16WU_BuildSprites_P1_ApproxYCheck:
+	move.w	y_pos(a0),d2
+	sub.w	4(a1),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	addi.w	#spriteScreenPositionY(0),d2
+	cmpi.w	#spriteScreenPositionY(0-32),d2
+	blo.w	MTZ16WU_BuildSprites_P1_NextObj
+	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
+	bhs.w	MTZ16WU_BuildSprites_P1_NextObj
+	addi.w	#spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
+; loc_16A2A:
+MTZ16WU_BuildSprites_P1_DrawSprite:
+	; 16JC: CPZ2 boss objects may be created AND displayed in the same
+	; frame (pipe segments, droplets). Resolve interlace mappings here
+	; as well, before the sprite table reads their piece definitions.
+	cmpi.b	#ObjID_CPZBoss,id(a0)
+	bne.s	.normalMap16JC
+	jsr	(CoopCPZ2BossMap16JA).l
+.normalMap16JC:
+	jsr	(MTZ2P_SelectMap16WU).l
+	moveq	#0,d1
+	btst	#render_flags.static_mappings,d4
+	bne.s	+
+	move.b	mapping_frame(a0),d1
+	; TESTE 10: cada camera mostra seu proprio rosto no monitor 1UP.
+	; Apenas frames 2/3 (icone), sem afetar borda piscando ou monitor quebrado.
+	cmpi.b	#ObjID_Monitor,id(a0)
+	bne.s	.oneup_done
+	cmpi.b	#1,subtype(a0)
+	beq.s	.oneup_checkframe
+	cmpi.b	#2,subtype(a0)
+	bne.s	.oneup_done
+.oneup_checkframe:
+	cmpi.b	#2,d1
+	beq.s	.oneup_show
+	cmpi.b	#3,d1
+	bne.s	.oneup_done
+.oneup_show:
+	moveq	#2,d1
+.oneup_done:
+	add.w	d1,d1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	++
++
+	bsr.w	MTZ16WU_DrawSprite_2P
++
+	ori.b	#1<<render_flags.on_screen,render_flags(a0)
+; loc_16A50:
+MTZ16WU_BuildSprites_P1_NextObj:
+	addq.w	#2,d6
+	subq.w	#2,(sp)
+	bne.w	MTZ16WU_BuildSprites_P1_ObjLoop
+	addq.w	#2,sp
+; loc_16A5A:
+MTZ16WU_BuildSprites_P1_NextLevel:
+	lea	object_display_list_size(a4),a4
+	dbf	d7,MTZ16WU_BuildSprites_P1_LevelLoop
+	jsr	(CoopAirSatP1_16WS).l
+	; Terminate the sprite list.
+	; If the sprite list is full, then set the link field of the last
+	; entry to 0. Otherwise, push the next sprite offscreen and set its
+	; link field to 0. You might be thinking why this doesn't just do the
+	; first one no matter what. Well, think about what if the sprite list
+	; was empty: then it would access data before the start of the list.
+	nop	; compare performed by the 16WS hook; preserve offsets
+	bhs.s	+
+	move.l	#0,(a2)
+	bra.s	MTZ16WU_BuildSprites_P2
++
+	move.b	#0,-5(a2)
+
+; build sprites for player 2
+
+; loc_16A7A:
+MTZ16WU_BuildSprites_P2:
+    if fixBugs
+	; Like in Sonic 3, the sprite tables are page-flipped in two-player mode.
+	; This fixes a race-condition where incomplete sprite tables can be uploaded
+	; to the VDP on lag frames, causing corrupted sprites to appear.
+
+	; Modify the back buffer.
+	lea	(Sprite_Table_P2).w,a2
+	tst.b	(Current_sprite_table_page).w
+	beq.s	+
+	lea	(Sprite_Table_P2_Alternate).w,a2
++
+    else
+	; 16TM: CPZ water H-INT controls palettes AND the stock P2 camera
+	; switch. With a visible waterline on P2, Hint_flag remains set
+	; after the camera split until the *later* water-palette H-INT.
+	; Waiting for that final IRQ needlessly freezes the main 68000
+	; thread on most frames with water in Tails' viewport.
+	; Wait only until the stock camera/sprite split has completed.
+	; H-INT runs at interrupt priority above this loop, so a phase
+	; observed after RTE means the stock sprite DMA has finished.
+	; 16TN: during death/respawn or non-Level V-INT, phase updates
+	; can stop; avoid a busy-wait for an H-INT that will never fire.
+	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	bne.s	.waitStock16TM
+	tst.w	(Two_player_mode).w
+	beq.s	.waitStock16TM
+	cmpi.b	#6,(MainCharacter+routine).w
+	bhs.s	.ready16TM
+	cmpi.b	#6,(Sidekick+routine).w
+	bhs.s	.ready16TM
+	tst.b	(Level_started_flag).w
+	beq.s	.ready16TM
+	btst	#3,(CPZ16HD_ActiveFlags).w
+	beq.s	.waitStock16TM
+	btst	#1,(CPZ16HD_ActiveFlags).w
+	bne.s	.waitTop16TM
+	; Bottom-only: phase 0 at 54, phase 1 at the 108 split.
+	cmpi.b	#2,(CPZ16HD_Phase).w
+	blo.s	MTZ16WU_BuildSprites_P2
+	bra.s	.ready16TM
+.waitTop16TM:
+	; Top+bottom: phase 2 is the stock 108-line split.
+	cmpi.b	#3,(CPZ16HD_Phase).w
+	blo.s	MTZ16WU_BuildSprites_P2
+	bra.s	.ready16TM
+.waitStock16TM:
+	tst.w	(Hint_flag).w	; original sprite DMA synchronization
+	bne.s	MTZ16WU_BuildSprites_P2
+.ready16TM:
+	lea	(Sprite_Table_P2).w,a2
+    endif
+	moveq	#0,d5
+	moveq	#0,d4
+	tst.b	(Level_started_flag).w
+	beq.s	+
+	jsr	(BuildHUD_P2).l
+	jsr	(BuildRings_P2).l
++
+	lea	(Object_Display_Lists).w,a4
+	moveq	#total_object_display_lists-1,d7
+; loc_16A9C:
+MTZ16WU_BuildSprites_P2_LevelLoop:
+	move.w	(a4),d0
+	beq.w	MTZ16WU_BuildSprites_P2_NextLevel
+	move.w	d0,-(sp)
+	moveq	#2,d6
+; loc_16AA6:
+MTZ16WU_BuildSprites_P2_ObjLoop:
+	movea.w	(a4,d6.w),a0 ; a0=object
+	; 16GS: don't render the Sonic surface objects on the Tails view.
+	cmpa.w	#WaterSurface1,a0
+	beq.w	MTZ16WU_BuildSprites_P2_NextObj
+	cmpa.w	#WaterSurface2,a0
+	beq.w	MTZ16WU_BuildSprites_P2_NextObj
+
+	; 16KP: show either player's world-space bubbles when within P2 view.
+	; These is a sanity check, to detect invalid objects which should not
+	; have been queued for display. S3K gets rid of this, since it
+	; should not be needed and it just slows this code down.
+	tst.b	id(a0)
+	beq.w	MTZ16WU_BuildSprites_P2_NextObj
+
+	move.b	render_flags(a0),d0
+	move.b	d0,d4
+	btst	#render_flags.multi_sprite,d0
+	bne.w	MTZ16WU_BuildSprites_P2_MultiDraw
+	andi.w	#1<<render_flags.level_fg|1<<render_flags.level_bg,d0
+	beq.s	MTZ16WU_BuildSprites_P2_ScreenSpaceObj
+	lea	(Camera_X_pos_P2).w,a1
+	moveq	#0,d0
+	move.b	width_pixels(a0),d0
+	move.w	x_pos(a0),d3
+	sub.w	(a1),d3
+	move.w	d3,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P2_NextObj
+	move.w	d3,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_width,d1
+	bge.w	MTZ16WU_BuildSprites_P2_NextObj
+	addi.w	#spriteScreenPositionX(0),d3
+	btst	#render_flags.explicit_height,d4
+	beq.s	MTZ16WU_BuildSprites_P2_ApproxYCheck
+	moveq	#0,d0
+	move.b	y_radius(a0),d0
+	move.w	y_pos(a0),d2
+	sub.w	4(a1),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	move.w	d2,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P2_NextObj
+	move.w	d2,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_height,d1
+	bge.w	MTZ16WU_BuildSprites_P2_NextObj
+	addi.w	#spriteScreenPositionY2P(screen_height),d2
+	bra.s	MTZ16WU_BuildSprites_P2_DrawSprite
+; ===========================================================================
+; loc_16B14:
+MTZ16WU_BuildSprites_P2_ScreenSpaceObj:
+	move.w	y_pixel(a0),d2
+	move.w	x_pixel(a0),d3
+	addi.w	#spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
+	bra.s	MTZ16WU_BuildSprites_P2_DrawSprite
+; ===========================================================================
+; loc_16B22:
+MTZ16WU_BuildSprites_P2_ApproxYCheck:
+	move.w	y_pos(a0),d2
+	sub.w	4(a1),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	addi.w	#spriteScreenPositionY(0),d2
+	cmpi.w	#spriteScreenPositionY(0-32),d2
+	blo.w	MTZ16WU_BuildSprites_P2_NextObj
+	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
+	bhs.w	MTZ16WU_BuildSprites_P2_NextObj
+	addi.w	#spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
+; loc_16B3E:
+MTZ16WU_BuildSprites_P2_DrawSprite:
+	; 16JC: CPZ2 boss objects may be created AND displayed in the same
+	; frame (pipe segments, droplets). Resolve interlace mappings here
+	; as well, before the sprite table reads their piece definitions.
+	cmpi.b	#ObjID_CPZBoss,id(a0)
+	bne.s	.normalMap16JC
+	jsr	(CoopCPZ2BossMap16JA).l
+.normalMap16JC:
+	jsr	(MTZ2P_SelectMap16WU).l
+	moveq	#0,d1
+	btst	#render_flags.static_mappings,d4
+	bne.s	+
+	move.b	mapping_frame(a0),d1
+	; TESTE 10: cada camera mostra seu proprio rosto no monitor 1UP.
+	; Apenas frames 2/3 (icone), sem afetar borda piscando ou monitor quebrado.
+	cmpi.b	#ObjID_Monitor,id(a0)
+	bne.s	.oneup_done
+	cmpi.b	#1,subtype(a0)
+	beq.s	.oneup_checkframe
+	cmpi.b	#2,subtype(a0)
+	bne.s	.oneup_done
+.oneup_checkframe:
+	cmpi.b	#2,d1
+	beq.s	.oneup_show
+	cmpi.b	#3,d1
+	bne.s	.oneup_done
+.oneup_show:
+	moveq	#3,d1
+.oneup_done:
+	add.w	d1,d1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	++
++
+	bsr.w	MTZ16WU_DrawSprite_2P
++
+	ori.b	#1<<render_flags.on_screen,render_flags(a0)
+; loc_16B64:
+MTZ16WU_BuildSprites_P2_NextObj:
+	addq.w	#2,d6
+	subq.w	#2,(sp)
+	bne.w	MTZ16WU_BuildSprites_P2_ObjLoop
+	addq.w	#2,sp
+	tst.b	(Teleport_flag).w
+	bne.s	MTZ16WU_BuildSprites_P2_NextLevel
+	move.w	#0,(a4)
+; loc_16B78:
+MTZ16WU_BuildSprites_P2_NextLevel:
+	lea	object_display_list_size(a4),a4
+	dbf	d7,MTZ16WU_BuildSprites_P2_LevelLoop
+
+    if fixBugs
+	; The new sprite tables are complete: signal a page flip to
+	; allow them to be uploaded to the VDP!
+	st.b	(Sprite_table_page_flip_pending).w
+    endif
+
+	jsr	(CoopAirSatP2_16WS).l
+	; Terminate the sprite list.
+	; If the sprite list is full, then set the link field of the last
+	; entry to 0. Otherwise, push the next sprite offscreen and set its
+	; link field to 0. You might be thinking why this doesn't just do the
+	; first one no matter what. Well, think about what if the sprite list
+	; was empty: then it would access data before the start of the list.
+	nop	; compare performed by the 16WS hook; preserve offsets
+	beq.s	+
+	move.l	#0,(a2)
+	rts
++
+	move.b	#0,-5(a2)
+	rts
+; ===========================================================================
+; loc_16B9A:
+MTZ16WU_BuildSprites_P1_MultiDraw:
+	move.l	a4,-(sp)
+	lea	(Camera_X_pos).w,a4
+	movea.w	art_tile(a0),a3
+	jsr	(MTZ2P_MultiSelect16WU).l
+	moveq	#0,d0
+	move.b	mainspr_width(a0),d0
+	move.w	x_pos(a0),d3
+	sub.w	(a4),d3
+	move.w	d3,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+	move.w	d3,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_width,d1
+	bge.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionX(0),d3
+	btst	#4,d4
+	beq.s	+
+	moveq	#0,d0
+	move.b	mainspr_height(a0),d0
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	move.w	d2,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+	move.w	d2,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_height,d1
+	bge.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(0),d2
+	bra.s	++
++
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	addi.w	#spriteScreenPositionY(0),d2
+	cmpi.w	#spriteScreenPositionY(0-32),d2
+	blo.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
+	bhs.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
++
+	moveq	#0,d1
+	move.b	mainspr_mapframe(a0),d1
+	beq.s	+
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	bsr.w	MTZ16WU_ChkDrawSprite_2P
+	move.w	(sp)+,d4
++
+	ori.b	#1<<render_flags.on_screen,render_flags(a0)
+	lea	subspr_data(a0),a6
+	moveq	#0,d0
+	move.b	mainspr_childsprites(a0),d0
+	subq.w	#1,d0
+	bcs.w	MTZ16WU_BuildSprites_P1_MultiDraw_NextObj
+
+-	swap	d0
+	move.w	(a6)+,d3
+	sub.w	(a4),d3
+	addi.w	#spriteScreenPositionX(0),d3
+	move.w	(a6)+,d2
+	sub.w	4(a4),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	addi.w	#spriteScreenPositionY2P(0),d2
+	addq.w	#1,a6
+	moveq	#0,d1
+	move.b	(a6)+,d1
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	bsr.w	MTZ16WU_ChkDrawSprite_2P
+	move.w	(sp)+,d4
++
+	swap	d0
+	dbf	d0,-
+; loc_16C7E:
+MTZ16WU_BuildSprites_P1_MultiDraw_NextObj:
+	movea.l	(sp)+,a4
+	bra.w	MTZ16WU_BuildSprites_P1_NextObj
+; ===========================================================================
+; loc_16C84:
+MTZ16WU_BuildSprites_P2_MultiDraw:
+	move.l	a4,-(sp)
+	lea	(Camera_X_pos_P2).w,a4
+	movea.w	art_tile(a0),a3
+	jsr	(MTZ2P_MultiSelect16WU).l
+	moveq	#0,d0
+	move.b	mainspr_width(a0),d0
+	move.w	x_pos(a0),d3
+	sub.w	(a4),d3
+	move.w	d3,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+	move.w	d3,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_width,d1
+	bge.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionX(0),d3
+	btst	#4,d4
+	beq.s	+
+	moveq	#0,d0
+	move.b	mainspr_height(a0),d0
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	move.w	d2,d1
+	add.w	d0,d1
+	bmi.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+	move.w	d2,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_height,d1
+	bge.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(screen_height),d2
+	bra.s	++
++
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	addi.w	#spriteScreenPositionY(0),d2
+	cmpi.w	#spriteScreenPositionY(0-32),d2
+	blo.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
+	bhs.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
++
+	moveq	#0,d1
+	move.b	mainspr_mapframe(a0),d1
+	beq.s	+
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	bsr.w	MTZ16WU_ChkDrawSprite_2P
+	move.w	(sp)+,d4
++
+	ori.b	#1<<render_flags.on_screen,render_flags(a0)
+	lea	subspr_data(a0),a6
+	moveq	#0,d0
+	move.b	mainspr_childsprites(a0),d0
+	subq.w	#1,d0
+	bcs.w	MTZ16WU_BuildSprites_P2_MultiDraw_NextObj
+
+-	swap	d0
+	move.w	(a6)+,d3
+	sub.w	(a4),d3
+	addi.w	#spriteScreenPositionX(0),d3
+	move.w	(a6)+,d2
+	sub.w	4(a4),d2
+	addi.w	#$400,d2	; 16WW: shortest Y distance in the $800-pixel cyclic map
+	andi.w	#$7FF,d2
+	subi.w	#$400,d2
+	addi.w	#spriteScreenPositionY2P(screen_height),d2
+	addq.w	#1,a6
+	moveq	#0,d1
+	move.b	(a6)+,d1
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	bsr.w	MTZ16WU_ChkDrawSprite_2P
+	move.w	(sp)+,d4
++
+	swap	d0
+	dbf	d0,-
+; loc_16D68:
+MTZ16WU_BuildSprites_P2_MultiDraw_NextObj:
+	movea.l	(sp)+,a4
+	bra.w	MTZ16WU_BuildSprites_P2_NextObj
+
+; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
+
+
+    if ~~fixBugs
+	; This check has been moved, so it is redundant.
+	; See the bugfix under 'DrawSprite_Loop'.
+; sub_16DA6:
+MTZ16WU_ChkDrawSprite_2P:
+	cmpa.l	#MTZ2P_MappingsStart16WU,a1
+	blo.s	.stockMTZ16WU
+	cmpa.l	#MTZ2P_MappingsEnd16WU,a1
+	blo.w	MTZ16WU_DrawSprite_2P
+.stockMTZ16WU:
+	; TESTE 16EB: no codigo original fixBugs=0 o renderizador
+	; salta direto para MTZ16WU_DrawSprite_2P_Loop e IGNORA X/Y flip para
+	; sprites compostos. No MCZ Boss (Obj57), esse erro deixa as
+	; brocas e o rosto do Eggman desconfigurados quando ele vira.
+	; Corrigir somente Obj57 em MCZ2, sem modificar o resto do 2P.
+	cmpi.b	#80,d5
+	bhs.s	.mczFlipDone16EB
+	; TESTE 16ET: a rotina 2P original ignora espelhamento X/Y;
+	; isso distorce os quadros de Super Sonic durante a transformacao.
+	; Usar a rotina completa apenas para Sonic enquanto Super.
+	cmpi.b	#ObjID_Sonic,id(a0)
+	bne.s	.checkMCZBoss16ET
+	tst.b	(Super_Sonic_flag).w
+	bne.w	MTZ16WU_DrawSprite_2P
+.checkMCZBoss16ET:
+	; 16PO: em OOZ 2P a bola transportadora e o elevador podem
+	; mudar orientacao com subtype; respeitar X/Y flip como no 1P.
+	; Nao altera o renderer de outros objetos ou outras zonas.
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w
+	bne.s	.checkMCZBoss16PO
+	cmpi.b	#ObjID_LauncherBall,id(a0)
+	beq.w	MTZ16WU_DrawSprite_2P
+	cmpi.b	#ObjID_OOZMovingPform,id(a0)
+	beq.w	MTZ16WU_DrawSprite_2P
+	; 16RB: draw only the attacking robot (4=laser, 6=tentacle)
+	; with 2P X/Y flipping. Eggman's vehicle (0/2) retains the
+	; original 16QZ rendering while surfacing/retreating.
+	; Never change the flip flag: it controls real attack directions.
+	cmpi.b	#ObjID_OOZBoss,id(a0)
+	bne.s	.checkMCZBoss16PO
+	cmpi.b	#4,boss_subtype(a0)
+	blo.s	.checkMCZBoss16PO
+	cmpi.b	#8,boss_subtype(a0)
+	bhs.s	.checkMCZBoss16PO ; lasers and floor fire unchanged
+	bra.w	MTZ16WU_DrawSprite_2P
+.checkMCZBoss16PO:
+	cmpi.w	#aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.checkOtherBoss16VO
+	cmpi.b	#ObjID_ARZBoss,id(a0)
+	beq.w	MTZ16WU_DrawSprite_2P
+.checkOtherBoss16VO:
+	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
+	beq.s	.checkMCZ16FH
+	cmpi.w	#hill_top_zone_act_2,(Current_ZoneAndAct).w
+	bne.w	MTZ16WU_DrawSprite_2P_Loop
+	cmpi.b	#ObjID_HTZBoss,id(a0)
+	bne.w	MTZ16WU_DrawSprite_2P_Loop
+	bra.w	MTZ16WU_DrawSprite_2P
+.checkMCZ16FH:
+	cmpi.b	#ObjID_MCZBoss,id(a0)
+	bne.w	MTZ16WU_DrawSprite_2P_Loop
+	bra.w	MTZ16WU_DrawSprite_2P
+.mczFlipDone16EB:
+	rts
+; End of function MTZ16WU_ChkDrawSprite_2P
+    endif
+
+; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
+
+; copy sprite art to VRAM, in 2-player mode
+
+; sub_16DAE:
+MTZ16WU_DrawSprite_2P:
+	jsr	(MTZ2P_DrawBase16WU).l
+    if ~~fixBugs
+	; This check has been moved, so it is redundant.
+	; See the bugfix under 'DrawSprite_Loop'.
+	cmpi.b	#80,d5
+	bhs.s	MTZ16WU_DrawSprite_2P_Done
+    endif
+    if fixBugs
+; sub_16DA6:
+MTZ16WU_ChkDrawSprite_2P:
+    endif
+	btst	#0,d4
+	bne.s	MTZ16WU_DrawSprite_2P_FlipX
+	btst	#1,d4
+	bne.w	MTZ16WU_DrawSprite_2P_FlipY
+; loc_16DC6:
+MTZ16WU_DrawSprite_2P_Loop:
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
+	cmpi.b	#80,d5			; has the sprite limit been reached?
+	bhs.s	MTZ16WU_DrawSprite_2P_Done	; if it has, branch
+    endif
+	move.b	(a1)+,d0
+	ext.w	d0
+	add.w	d2,d0
+	move.w	d0,(a2)+
+	move.b	(a1)+,d4
+	move.b	MTZ16WU_SpriteSizes_2P(pc,d4.w),(a2)+
+	addq.b	#1,d5
+	move.b	d5,(a2)+
+	addq.w	#2,a1
+	move.w	(a1)+,d0
+	add.w	a3,d0
+	move.w	d0,(a2)+
+	move.w	(a1)+,d0
+	add.w	d3,d0
+	andi.w	#$1FF,d0
+	bne.s	+
+	addq.w	#1,d0
++
+	move.w	d0,(a2)+
+	dbf	d1,MTZ16WU_DrawSprite_2P_Loop
+; return_16DF2:
+MTZ16WU_DrawSprite_2P_Done:
+	rts
+; ===========================================================================
+; cells are double the height in 2P mode, so halve the number of rows
+
+;byte_16DF4:
+MTZ16WU_SpriteSizes_2P:
+	dc.b   0,0
+	dc.b   1,1
+	dc.b   4,4
+	dc.b   5,5
+	dc.b   8,8
+	dc.b   9,9
+	dc.b  $C,$C
+	dc.b  $D,$D
+; ===========================================================================
+; loc_16E04:
+MTZ16WU_DrawSprite_2P_FlipX:
+	btst	#1,d4
+	bne.w	MTZ16WU_DrawSprite_2P_FlipXY
+
+-
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
+	cmpi.b	#80,d5		; has the sprite limit been reached?
+	bhs.s	++		; if it has, branch
+    endif
+	move.b	(a1)+,d0
+	ext.w	d0
+	add.w	d2,d0
+	move.w	d0,(a2)+
+	move.b	(a1)+,d4
+	move.b	MTZ16WU_SpriteSizes_2P(pc,d4.w),(a2)+
+	addq.b	#1,d5
+	move.b	d5,(a2)+
+	addq.w	#2,a1
+	move.w	(a1)+,d0
+	add.w	a3,d0
+	eori.w	#$800,d0
+	move.w	d0,(a2)+
+	move.w	(a1)+,d0
+	neg.w	d0
+	move.b	MTZ16WU_byte_16E46(pc,d4.w),d4
+	sub.w	d4,d0
+	add.w	d3,d0
+	andi.w	#$1FF,d0
+	bne.s	+
+	addq.w	#1,d0
++
+	move.w	d0,(a2)+
+	dbf	d1,-
++
+	rts
+; ===========================================================================
+; offsets for horizontally mirrored sprite pieces (2P)
+MTZ16WU_byte_16E46:
+	dc.b   8,  8,  8,  8	; 4
+	dc.b $10,$10,$10,$10	; 8
+	dc.b $18,$18,$18,$18	; 12
+	dc.b $20,$20,$20,$20	; 16
+; offsets for vertically mirrored sprite pieces (2P)
+MTZ16WU_byte_16E56:
+	dc.b   8,$10,$18,$20	; 4
+	dc.b   8,$10,$18,$20	; 8
+	dc.b   8,$10,$18,$20	; 12
+	dc.b   8,$10,$18,$20	; 16
+; ===========================================================================
+; loc_16E66:
+MTZ16WU_DrawSprite_2P_FlipY:
+-
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
+	cmpi.b	#80,d5		; has the sprite limit been reached?
+	bhs.s	++		; if it has, branch
+    endif
+	move.b	(a1)+,d0
+	move.b	(a1),d4
+	ext.w	d0
+	neg.w	d0
+	move.b	MTZ16WU_byte_16E56(pc,d4.w),d4
+	sub.w	d4,d0
+	add.w	d2,d0
+	move.w	d0,(a2)+
+	move.b	(a1)+,d4
+	move.b	MTZ16WU_SpriteSizes_2P_2(pc,d4.w),(a2)+
+	addq.b	#1,d5
+	move.b	d5,(a2)+
+	addq.w	#2,a1
+	move.w	(a1)+,d0
+	add.w	a3,d0
+	eori.w	#$1000,d0
+	move.w	d0,(a2)+
+	move.w	(a1)+,d0
+	add.w	d3,d0
+	andi.w	#$1FF,d0
+	bne.s	+
+	addq.w	#1,d0
++
+	move.w	d0,(a2)+
+	dbf	d1,-
++
+	rts
+; ===========================================================================
+; cells are double the height in 2P mode, so halve the number of rows
+
+; byte_16EA2:
+MTZ16WU_SpriteSizes_2P_2:
+	dc.b   0,0
+	dc.b   1,1	; 2
+	dc.b   4,4	; 4
+	dc.b   5,5	; 6
+	dc.b   8,8	; 8
+	dc.b   9,9	; 10
+	dc.b  $C,$C	; 12
+	dc.b  $D,$D	; 14
+; offsets for vertically mirrored sprite pieces (2P)
+MTZ16WU_byte_16EB2:
+	dc.b   8,$10,$18,$20	; 4
+	dc.b   8,$10,$18,$20	; 8
+	dc.b   8,$10,$18,$20	; 12
+	dc.b   8,$10,$18,$20	; 16
+; ===========================================================================
+; loc_16EC2:
+MTZ16WU_DrawSprite_2P_FlipXY:
+-
+    if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
+	; Hardware sprite limit is 80 per table. Multi-piece 8x16 mappings
+	; could otherwise overflow the RAM SAT and overwrite Normal_palette.
+	cmpi.b	#80,d5		; has the sprite limit been reached?
+	bhs.s	++		; if it has, branch
+    endif
+	move.b	(a1)+,d0
+	move.b	(a1),d4
+	ext.w	d0
+	neg.w	d0
+	move.b	MTZ16WU_byte_16EB2(pc,d4.w),d4
+	sub.w	d4,d0
+	add.w	d2,d0
+	move.w	d0,(a2)+
+	move.b	(a1)+,d4
+	move.b	MTZ16WU_SpriteSizes_2P_2(pc,d4.w),(a2)+
+	addq.b	#1,d5
+	move.b	d5,(a2)+
+	addq.w	#2,a1
+	move.w	(a1)+,d0
+	add.w	a3,d0
+	eori.w	#$1800,d0
+	move.w	d0,(a2)+
+	move.w	(a1)+,d0
+	neg.w	d0
+	move.b	MTZ16WU_byte_16F06(pc,d4.w),d4
+	sub.w	d4,d0
+	add.w	d3,d0
+	andi.w	#$1FF,d0
+	bne.s	+
+	addq.w	#1,d0
++
+	move.w	d0,(a2)+
+	dbf	d1,-
++
+	rts
+; End of function MTZ16WU_DrawSprite_2P
+
+; ===========================================================================
+; offsets for horizontally mirrored sprite pieces (2P)
+MTZ16WU_byte_16F06:
+	dc.b   8,  8,  8,  8	; 4
+	dc.b $10,$10,$10,$10	; 8
+	dc.b $18,$18,$18,$18	; 12
+	dc.b $20,$20,$20,$20	; 16
+
+; ===========================================================================
+
+    even
+; 16WX: additional static graphics, loaded only at MTZ 2P level startup.
+MTZ2P_LoadExtra16WX:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.w .done
+    movem.l d0-d7/a0-a6,-(sp)
+    ; 16XG: $8000-$81FF contains only stale menu lettering in MTZ 2P.
+    ; Plane B is $E000 for both players; menu restores its own font on entry.
+    move.l #MTZ2P_Extra16XG_Act1,d1
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .load16XG
+    move.l #MTZ2P_Extra16XG_Act2,d1
+    cmpi.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .load16XG
+    move.l #MTZ2P_Extra16XG_Act3,d1
+.load16XG:
+    move.w #$8000,d2
+    move.w #$100,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    move.l #MTZ2P_ExtraArt16WX,d1
+    move.w #$8200,d2
+    move.w #$360,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    move.l #MTZ2P_ExtraArt16WX+$6C0,d1
+    move.w #$88C0,d2
+    move.w #$360,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    movem.l (sp)+,d0-d7/a0-a6
+.done:
+    rts
+; Use the 2P-safe allocator for the moving spike; retry if all slots busy.
+MTZ2P_AllocSpike16WX:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    jsr (AllocateObject).l
+    beq.s .done
+    clr.b routine(a0)
+    moveq #1,d0
+.done:
+    rts
+.stock:
+    jmp (AllocateObjectAfterCurrent).l
+; The MTZ stage wraps every $800 vertically. Match entry near the seam.
+MTZ2P_TubeY16WX:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .done
+    andi.w #$7FF,d1
+    cmpi.b #4,routine(a1)
+    blo.s .done
+    move.w #$40,d1
+.done:
+    rts
+    even
+; 16WY: the new allocator may allocate the child before the parent.
+; The opaque box must appear earlier than its retracting spike in both SATs.
+MTZ2P_SpikePriority16WY:
+    move.b #4,priority(a1)
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .done
+    move.b #5,priority(a1)
+    move.w a0,parent(a1) ; 16XC: spike -> owning box
+    move.w a1,parent(a0) ; 16XC: box -> its current spike
+.done:
+    rts
+    even
+MTZ2P_ArtPtrs16WY_Act1:
+    dc.l MTZ2P_Art16WY_Act1,MTZ2P_Blocks16WY_Act1,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+MTZ2P_ArtPtrs16WY_Act23:
+    dc.l MTZ2P_Art16WY_Act23,MTZ2P_Blocks16WY_Act23,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+MTZ2P_ArtPtrs16WU:
+    dc.l MTZ2P_Art16WU,MTZ2P_Blocks16WU,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+MTZ2P_Art16WU: BINCLUDE "art/kosinski/MTZ_2P.kos"
+    even
+MTZ2P_Blocks16WU: BINCLUDE "mappings/16x16/MTZ_2P.kos"
+    even
+MTZ2P_Chunks16WU: BINCLUDE "mappings/128x128/MTZ_2P.kos"
+    even
+MTZ2P_Collision16WU: BINCLUDE "collision/MTZ_2P primary 16x16 collision index.kos"
+    even
+MTZ2P_Layout1: BINCLUDE "level/layout/MTZ_1_2P.kos"
+    even
+    ObjectLayoutBoundary
+MTZ2P_Objects1: BINCLUDE "level/objects/MTZ_1_2P.bin"
+MTZ2P_Objects1_End16XB:
+    ObjectLayoutBoundary
+    even
+MTZ2P_Rings1: BINCLUDE "level/rings/MTZ_1_2P.bin"
+    even
+MTZ2P_Layout2: BINCLUDE "level/layout/MTZ_2_2P.kos"
+    even
+    ObjectLayoutBoundary
+MTZ2P_Objects2: BINCLUDE "level/objects/MTZ_2_2P.bin"
+MTZ2P_Objects2_End16XB:
+    ObjectLayoutBoundary
+    even
+MTZ2P_Rings2: BINCLUDE "level/rings/MTZ_2_2P.bin"
+    even
+MTZ2P_Layout3: BINCLUDE "level/layout/MTZ_3_2P.kos"
+    even
+    ObjectLayoutBoundary
+MTZ2P_Objects3: BINCLUDE "level/objects/MTZ_3_2P.bin"
+MTZ2P_Objects3_End16XB:
+    ObjectLayoutBoundary
+    even
+MTZ2P_Rings3: BINCLUDE "level/rings/MTZ_3_2P.bin"
+    even
+    include "mappings/sprite/MTZ_2P.asm"
+    cnop 0,$2000
+MTZ2P_AnimCylinder16WU: BINCLUDE "art/uncompressed/MTZ_2P_MTZCylinder.bin"
+    even
+MTZ2P_AnimLava16WU: BINCLUDE "art/uncompressed/MTZ_2P_Lava.bin"
+    even
+MTZ2P_AnimBack1_16WU: BINCLUDE "art/uncompressed/MTZ_2P_MTZAnimBack_1.bin"
+    even
+    ; 16XN: align the animation to avoid VDP DMA source wrap at a 128 KiB boundary.
+    cnop 0,$2000
+MTZ2P_AnimBack2_16WU: BINCLUDE "art/uncompressed/MTZ_2P_MTZAnimBack_2.bin"
+    even
+
+    cnop 0,$2000
+MTZ2P_ExtraArt16WX: BINCLUDE "art/uncompressed/MTZ_2P_Extra16WX.bin"
+    even
+
+MTZ2P_Art16WY_Act1: BINCLUDE "art/kosinski/MTZ_2P_Act1_16WY.kos"
+    even
+MTZ2P_Blocks16WY_Act1: BINCLUDE "mappings/16x16/MTZ_2P_Act1_16WY.kos"
+    even
+MTZ2P_Art16WY_Act23: BINCLUDE "art/kosinski/MTZ_2P_Act23_16WY.kos"
+    even
+MTZ2P_Blocks16WY_Act23: BINCLUDE "mappings/16x16/MTZ_2P_Act23_16WY.kos"
+    even
+
+; 16WZ: the three layout Obj65 subtype 04 travelling platforms are respawn-tracked.
+; Keep them in the general 2P pool, not a 12-slot horizontal chunk that can
+; be cleared while the platform and a rider have moved away from its origin.
+MTZ2P_LoadLongPlatform16WZ:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    cmpi.b #ObjID_MTZSpinTube,4(a0)
+    beq.s .tube16XB
+    cmpi.b #ObjID_MTZLongPlatform,4(a0)
+    bne.s .stock
+    cmpi.b #4,5(a0)
+    bne.s .stock
+.tracked:
+    tst.b 2(a0)
+    bpl.s .stock
+    jsr (AllocateObject).l
+    beq.s .loaded
+    ; No chunk-pool fallback: that would reintroduce the disappearing platform.
+    bclr #7,2(a2,d2.w)
+    moveq #1,d0
+    rts
+.loaded:
+    jmp (ChkLoadObj_2P_LoadData).l
+.tube16XB:
+    ; Tube service owns this entry; never stop loading the rest of the sector.
+    addq.w #6,a0
+    moveq #0,d0
+    rts
+.stock:
+    jmp (ARZMobileLoad16VJ).l
+
+; Stock 1P tests only Sonic. In MTZ 2P accept either standing bit.
+MTZ2P_PlatformStanding16WZ:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    move.b status(a0),d0
+    andi.b #standing_mask,d0
+    rts
+.stock:
+    btst #p1_standing_bit,status(a0)
+    rts
+
+; Keep both players attached even on a frame where the render flag is clear.
+; Preserve the original SolidObject entry for every other platform/mode.
+MTZ2P_PlatformSolid16WZ:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    cmpi.b #4,subtype(a0)
+    beq.s .always
+    cmpi.b #5,subtype(a0)
+    bne.s .stock
+.always:
+    jmp (SolidObject_Always).l
+.stock:
+    jmp (SolidObject).l
+
+MTZ2P_PlatformRange16WZ:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    cmpi.b #4,subtype(a0)
+    beq.s .rider
+    cmpi.b #5,subtype(a0)
+    bne.s .stock
+.rider:
+    move.b status(a0),d1
+    andi.b #standing_mask,d1
+    beq.s .stock
+    ; CMP Z=1: caller must keep the ridden platform alive.
+    cmp.w d0,d0
+    rts
+.stock:
+    jmp (MTZ2P_CheckOrigin16WU).l
+    even
+; 16XA: keep Obj67 in persistent RAM until both travellers finish.
+; All MTZ 2P tube placements are respawn-tracked in their separate layouts.
+MTZ2P_TubeIdle16XA:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    ; Keep an idle entrance as long as either actual character is nearby.
+    ; Active tubes never reach this routine, regardless of camera position.
+    move.w x_pos(a0),d0
+    move.w d0,d1
+    sub.w (MainCharacter+x_pos).w,d0
+    addi.w #$180,d0
+    cmpi.w #$300,d0
+    blo.s .keep
+    sub.w (Sidekick+x_pos).w,d1
+    addi.w #$180,d1
+    cmpi.w #$300,d1
+    blo.s .keep
+    jmp (DeleteObject).l
+.keep:
+    rts
+.stock:
+    jmp (MarkObjGone3).l
+
+; Drop stale per-player tube state if death/reset removed tube ownership.
+; Never clear a control flag belonging to another object.
+MTZ2P_TubeOwner16XA:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .done
+    tst.b (a4)
+    beq.s .done
+    cmpi.b #$81,obj_control(a1)
+    bne.s .release
+    cmpi.b #4,routine(a1)
+    blo.s .done
+    clr.b obj_control(a1)
+.release:
+    clr.b (a4)
+.done:
+    rts
+
+; ObjA1 must not commit to its one-shot attack before TWO slots exist.
+; Only Metropolis 2P uses the persistent pool; no sprite/animation changes.
+MTZ2P_SlicerRoom16XA:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .ready
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+    moveq #2,d1
+.scan:
+    tst.b id(a1)
+    bne.s .next
+    subq.w #1,d1
+    beq.s .ready
+.next:
+    lea next_object(a1),a1
+    dbf d0,.scan
+    moveq #1,d0
+    rts
+.ready:
+    moveq #0,d0
+    rts
+
+MTZ2P_SlicerAlloc16XA:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .stock
+    jmp (AllocateObject).l
+.stock:
+    jmp (AllocateObjectAfterCurrent).l
+    even
+ ; 16XB: independent, on-demand entrance loader for MTZ 2P.
+; Only one player's local range is searched each frame. Binary search the
+; sorted SonLVL layout (no hardcoded positions), then examine nearby entries.
+; A missing tube is retried even when a camera stays in the same sector.
+MTZ2P_TubeService16XB:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.w .return
+    movem.l d0-d7/a0-a6,-(sp)
+    lea (MainCharacter).w,a4
+    btst #0,(Level_frame_counter+1).w
+    beq.s .player
+    lea (Sidekick).w,a4
+.player:
+    cmpi.b #4,routine(a4)
+    bhs.w .done
+    tst.b obj_control(a4)
+    bne.w .done
+    lea (MTZ2P_Objects1).l,a0
+    lea (MTZ2P_Objects1_End16XB).l,a3
+    move.w #(MTZ2P_Objects1_End16XB-MTZ2P_Objects1)/6,d1
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .layout
+    lea (MTZ2P_Objects2).l,a0
+    lea (MTZ2P_Objects2_End16XB).l,a3
+    move.w #(MTZ2P_Objects2_End16XB-MTZ2P_Objects2)/6,d1
+    cmpi.w #metropolis_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .layout
+    lea (MTZ2P_Objects3).l,a0
+    lea (MTZ2P_Objects3_End16XB).l,a3
+    move.w #(MTZ2P_Objects3_End16XB-MTZ2P_Objects3)/6,d1
+.layout:
+    move.w x_pos(a4),d4
+    move.w d4,d5
+    addi.w #$100,d5
+    subi.w #$100,d4
+    bcc.s .bounds
+    moveq #0,d4
+.bounds:
+    moveq #0,d0
+.search:
+    cmp.w d1,d0
+    bhs.s .start
+    moveq #0,d2
+    move.w d0,d2
+    add.w d1,d2
+    lsr.w #1,d2
+    move.l d2,d3
+    mulu.w #6,d3
+    cmp.w (a0,d3.l),d4
+    bls.s .left
+    move.w d2,d0
+    addq.w #1,d0
+    bra.s .search
+.left:
+    move.w d2,d1
+    bra.s .search
+.start:
+    andi.l #$FFFF,d0
+    mulu.w #6,d0
+    adda.l d0,a0
+.entry:
+    cmpa.l a3,a0
+    bhs.s .done
+    move.w (a0),d7
+    cmp.w d5,d7
+    bhi.s .done
+    cmpi.b #ObjID_MTZSpinTube,4(a0)
+    bne.s .next
+    move.w 2(a0),d3
+    andi.w #$FFF,d3
+    move.w d3,d0
+    sub.w y_pos(a4),d0
+    addi.w #$100,d0
+    andi.w #$7FF,d0
+    cmpi.w #$200,d0
+    bhs.s .next
+    ; Deduplicate by placement, not by the shared respawn table.
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d6
+.scan:
+    cmpi.b #ObjID_MTZSpinTube,id(a1)
+    bne.s .scanNext
+    cmp.w x_pos(a1),d7
+    bne.s .scanNext
+    cmp.w y_pos(a1),d3
+    bne.s .scanNext
+    move.b 5(a0),d0
+    cmp.b subtype(a1),d0
+    beq.s .next
+.scanNext:
+    lea next_object(a1),a1
+    dbf d6,.scan
+    jsr (AllocateObject).l
+    bne.s .done
+    ; Use stock placement initializer, including X/Y flip and subtype.
+    ; Zero respawn index: lifetime is managed only by the service.
+    moveq #0,d2
+    jsr (ChkLoadObj_2P_LoadData).l
+    bra.s .entry
+.next:
+    addq.w #6,a0
+    bra.s .entry
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+.return:
+    rts
+    even
+; 16XC: MTZ 2P child spikes must not outlive their sector-managed box.
+; Check both pointers, ID/routine and origin to reject recycled object slots.
+; 1P and other zones retain the original logic.
+MTZ2P_CheckSpikeOwner16XC:
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .valid
+    movea.w parent(a0),a1
+    cmpa.w #Dynamic_Object_RAM,a1
+    blo.s .invalid
+    cmpa.w #Dynamic_Object_RAM_End,a1
+    bhs.s .invalid
+    cmpi.b #ObjID_SpikyBlock,id(a1)
+    bne.s .invalid
+    cmpi.b #2,routine(a1)
+    bne.s .invalid
+    cmpa.w parent(a1),a0
+    bne.s .invalid
+    move.w spikearoundblock_initial_x_pos(a0),d0
+    cmp.w x_pos(a1),d0
+    bne.s .invalid
+    move.w spikearoundblock_initial_y_pos(a0),d0
+    cmp.w y_pos(a1),d0
+    bne.s .invalid
+.valid:
+    moveq #0,d0
+    rts
+.invalid:
+    moveq #1,d0
+    rts
+    even
+; 16XD - MTZ-only absolute sector manager. Six stock 12-slot sectors and
+; 40 dynamic slots are unchanged. No dependency on sequential cursor position.
+MTZ2P_ObjectsManager16XD:
+    movem.l d0-d7/a0-a6,-(sp)
+    move.w (Camera_X_pos).w,d0
+    andi.w #$FF00,d0
+    move.w d0,(Camera_X_pos_coarse).w
+    lsr.w #8,d0
+    move.w (Camera_X_pos_P2).w,d1
+    andi.w #$FF00,d1
+    move.w d1,(Camera_X_pos_coarse_P2).w
+    lsr.w #8,d1
+    cmp.w (Camera_X_pos_last).w,d0
+    bne.s .changed
+    cmp.w (Camera_X_pos_last_P2).w,d1
+    beq.w .service
+.changed:
+    move.w d0,(Camera_X_pos_last).w
+    move.w d1,(Camera_X_pos_last_P2).w
+    lea (Player_1_loaded_object_blocks).w,a0
+    move.b d0,(a0)+
+    addq.b #1,d0
+    move.b d0,(a0)+
+    addq.b #1,d0
+    move.b d0,(a0)+
+    move.b d1,(a0)+
+    addq.b #1,d1
+    move.b d1,(a0)+
+    addq.b #1,d1
+    move.b d1,(a0)
+    ; Release old sectors first, leaving enough room for all desired sectors.
+    lea (Object_RAM_block_indices).w,a4
+    moveq #5,d7
+    lea (Object_Respawn_Table).w,a2
+.unload:
+    moveq #0,d2
+    move.b (a4)+,d2
+    bmi.s .unloadNext
+    move.w d2,d6
+    bsr.w MTZ2P_SectorWanted16XD
+    beq.s .unloadNext
+    jsr (ObjectsManager_2P_UnloadObjectBlock).l
+.unloadNext:
+    dbf d7,.unload
+    ; The same sector can occur in both players' desired sets. Load it once.
+    lea (Player_1_loaded_object_blocks).w,a4
+    moveq #5,d7
+.load:
+    moveq #0,d6
+    move.b (a4)+,d6
+    jsr (ObjectsManager_2P_IsObjectBlockAlreadyLoaded).l
+    beq.s .loadNext
+    jsr (ObjectsManager_2P_FindEmptyObjectBlock).l
+    move.b d6,(a1)
+    bsr.w MTZ2P_LoadSector16XD
+.loadNext:
+    dbf d7,.load
+    bsr.w MTZ2P_OverflowService16XD
+    bra.s .tubes
+.service:
+    ; Retry only overflow allocations periodically, never stall the sector list.
+    move.b (Level_frame_counter+1).w,d0
+    andi.b #7,d0
+    bne.s .tubes
+    bsr.w MTZ2P_OverflowService16XD
+.tubes:
+    movem.l (sp)+,d0-d7/a0-a6
+    jmp (MTZ2P_TubeService16XB).l
+
+; d6=sector, Z if it belongs to either camera's three-sector window.
+MTZ2P_SectorWanted16XD:
+    lea (Player_1_loaded_object_blocks).w,a1
+    moveq #5,d0
+.loop:
+    cmp.b (a1)+,d6
+    beq.s .yes
+    dbf d0,.loop
+    moveq #1,d0
+    rts
+.yes:
+    moveq #0,d0
+    rts
+
+; Return base of active act's independent object list, sentinel $FFFF.
+MTZ2P_ObjectList16XD:
+    lea (MTZ2P_Objects1).l,a0
+    jmp (MTZ2P_SelectObjects16WU).l
+
+; Find entries and exact respawn index directly from the beginning of layout.
+; a3 = free sector's 12-slot area, d6 = absolute sector number.
+MTZ2P_LoadSector16XD:
+    bsr.s MTZ2P_ObjectList16XD
+    moveq #1,d2
+.seek:
+    cmpi.w #$FFFF,(a0)
+    beq.s .done
+    cmp.b (a0),d6
+    bls.s .entry
+    tst.b 2(a0)
+    bpl.s .seekNext
+    addq.w #1,d2
+.seekNext:
+    addq.l #6,a0
+    bra.s .seek
+.entry:
+    cmp.b (a0),d6
+    bne.s .done
+    ; The independent tube and overflow services own these placements.
+    cmpi.b #ObjID_MTZSpinTube,4(a0)
+    beq.s .skip
+    btst #4,2(a0)
+    bne.s .skip
+    move.l a0,-(sp)
+    jsr (ChkLoadObj_2P).l
+    movea.l (sp)+,a0
+    beq.s .skip
+    ; If allocation failed, clear only the loaded bit, not consumed-state bits.
+    tst.b 2(a0)
+    bpl.s .skip
+    bclr #7,2(a2,d2.w)
+.skip:
+    tst.b 2(a0)
+    bpl.s .next
+    addq.w #1,d2
+.next:
+    addq.l #6,a0
+    bra.s .entry
+.done:
+    rts
+
+; A few crowded sectors have 13-15 placements. Marked static objects use
+; the dynamic pool, with unique respawn indices, and are retried if full.
+; Unload them when their source sector is outside both cameras.
+MTZ2P_OverflowService16XD:
+    bsr.w MTZ2P_ObjectList16XD
+    lea (Object_Respawn_Table).w,a2
+    moveq #1,d2
+.entry:
+    cmpi.w #$FFFF,(a0)
+    beq.w .done
+    tst.b 2(a0)
+    bpl.w .next
+    btst #4,2(a0)
+    beq.w .trackedNext
+    cmpi.b #ObjID_Conveyor,4(a0)
+    bne.s .ordinary
+    bsr.w MTZ2P_ConveyorWanted16XD
+    bra.s .wantedCheck
+.ordinary:
+    moveq #0,d6
+    move.b (a0),d6
+    bsr.w MTZ2P_SectorWanted16XD
+.wantedCheck:
+    bne.s .out
+    btst #7,2(a2,d2.w)
+    bne.w .trackedNext
+    cmpi.b #ObjID_Conveyor,4(a0)
+    bne.s .allocate
+    moveq #8,d0
+    bsr.w MTZ2P_CheckRoom16XD
+    bne.w .trackedNext
+.allocate:
+    jsr (AllocateObject).l
+    bne.s .trackedNext
+    bset #7,2(a2,d2.w)
+    move.l a0,-(sp)
+    jsr (ChkLoadObj_2P_LoadData).l
+    movea.l (sp)+,a0
+    bra.s .trackedNext
+.out:
+    bclr #7,2(a2,d2.w)
+    beq.w .trackedNext
+    cmpi.b #ObjID_Conveyor,4(a0)
+    bne.s .staticDelete
+    bsr.w MTZ2P_DeleteConveyor16XD
+    bra.s .trackedNext
+.staticDelete:
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+.scan:
+    cmp.b respawn_index(a1),d2
+    bne.s .scanNext
+    move.b 4(a0),d1
+    cmp.b id(a1),d1
+    bne.s .scanNext
+    ; Delete the original static object, never a dynamic child/effect.
+    moveq #0,d1
+    rept object_size/4
+    move.l d1,(a1)+
+    endm
+    bra.s .trackedNext
+.scanNext:
+    lea next_object(a1),a1
+    dbf d0,.scan
+.trackedNext:
+    addq.w #1,d2
+.next:
+    addq.l #6,a0
+    bra.w .entry
+.done:
+    rts
+
+; Room checks preserve the original parameter registers. No partial attacks.
+MTZ2P_CrabRoom16XD:
+    moveq #8,d0
+    bra.s MTZ2P_CheckRoom16XD
+MTZ2P_ConveyorRoom16XD:
+    move.w d1,d0
+MTZ2P_CheckRoom16XD:
+    movem.l d1-d3/a1,-(sp)
+    move.w d0,d3
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .ready
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d1
+.scan:
+    tst.b id(a1)
+    bne.s .next
+    subq.w #1,d3
+    beq.s .ready
+.next:
+    lea next_object(a1),a1
+    dbf d1,.scan
+    moveq #1,d0
+    bra.s .return
+.ready:
+    moveq #0,d0
+.return:
+    movem.l (sp)+,d1-d3/a1
+    rts
+    even
+ ; 16XL - Obj6C routes are VERTICAL, not horizontal.
+; Native waypoints are X +/- $20 and Y 0..$100/$180/$200.
+; Keep the group only within a padded route envelope of either camera.
+; Reuse the existing periodic service (every 8 frames / sector change).
+MTZ2P_ConveyorWanted16XD:
+    movem.l d1-d4/a1,-(sp)
+    moveq #0,d4
+    move.b 5(a0),d4
+    andi.w #3,d4
+    lsl.w #7,d4
+    addi.w #$270,d4 ; route height ($100 + subtype*$80) + $170 margin
+    lea (Camera_X_pos).w,a1
+    bsr.s .camera
+    beq.s .done
+    lea (Camera_X_pos_P2).w,a1
+    bsr.s .camera
+.done:
+    movem.l (sp)+,d1-d4/a1
+    rts
+.camera:
+    move.w (a1),d1
+    sub.w (a0),d1
+    addi.w #$180,d1 ; camera may be $180 left of origin
+    cmpi.w #$240,d1 ; or $C0 right, independent of vertical route height
+    bhs.s .no
+    move.w 4(a1),d1
+    sub.w 2(a0),d1 ; layout flag bits disappear under the $7FF mask
+    addi.w #$F0,d1 ; preload from above (112-line viewport + margin)
+    andi.w #$7FF,d1 ; MTZ vertical wrap
+    cmp.w d4,d1 ; include whole route + lower margin $80
+    bhs.s .no
+    moveq #0,d0
+    rts
+.no:
+    moveq #1,d0
+    rts
+    ; Preserve 16XK ROM offsets. Unreachable padding after RTS.
+    rept 6
+    nop
+    endm
+
+; Free an entire group, never just one child. The first child retains the
+; unique respawn index; the other seven retain the common origin coordinates.
+MTZ2P_DeleteConveyor16XD:
+    movem.l d1-d4/a1,-(sp)
+    move.w (a0),d3
+    move.w 2(a0),d4
+    andi.w #$FFF,d4
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+.scan:
+    cmpi.b #ObjID_Conveyor,id(a1)
+    bne.s .next
+    cmp.b respawn_index(a1),d2
+    beq.s .delete
+    cmp.w objoff_30(a1),d3
+    bne.s .next
+    cmp.w objoff_32(a1),d4
+    bne.s .next
+.delete:
+    moveq #0,d1
+    rept object_size/4
+    move.l d1,(a1)+
+    endm
+    bra.s .advance
+.next:
+    lea next_object(a1),a1
+.advance:
+    dbf d0,.scan
+    movem.l (sp)+,d1-d4/a1
+    rts
+
+; Compare only lava marker Y bounds using the native $800 map wrap.
+MTZ2P_LavaHeight16XD:
+    move.w y_pos(a1),d0
+    sub.w d1,d0
+    sub.w d3,d0
+    addi.w #$400,d0
+    andi.w #$7FF,d0
+    subi.w #$400,d0
+    bpl.s .below
+    add.w d1,d1
+    add.w d1,d0
+    bmi.s .miss
+    jmp (Touch_ChkValue).l
+.below:
+    cmp.w d5,d0
+    bhi.s .miss
+    jmp (Touch_ChkValue).l
+.miss:
+    jmp (Touch_NextObj).l
+    even
+MTZ2P_ArtPtrs16XG_Act1:
+    dc.l MTZ2P_Art16XG_Act1,MTZ2P_Blocks16XG_Act1,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+MTZ2P_ArtPtrs16XG_Act2:
+    dc.l MTZ2P_Art16XG_Act2,MTZ2P_Blocks16XG_Act2,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+MTZ2P_ArtPtrs16XG_Act3:
+    dc.l MTZ2P_Art16XG_Act3,MTZ2P_Blocks16XG_Act3,(PalID_MTZ<<24)|MTZ2P_Chunks16WU
+MTZ2P_Art16XG_Act1: BINCLUDE "art/kosinski/MTZ_2P_Act1_16XJ.kos"
+    even
+MTZ2P_Blocks16XG_Act1: BINCLUDE "mappings/16x16/MTZ_2P_Act1_16XJ.kos"
+    even
+    cnop 0,$2000
+MTZ2P_Extra16XG_Act1: BINCLUDE "art/uncompressed/MTZ_2P_Act1_16XH_Extra.bin"
+    even
+MTZ2P_Art16XG_Act2: BINCLUDE "art/kosinski/MTZ_2P_Act2_16XN.kos"
+    even
+MTZ2P_Blocks16XG_Act2: BINCLUDE "mappings/16x16/MTZ_2P_Act2_16XN.kos"
+    even
+    cnop 0,$2000
+MTZ2P_Extra16XG_Act2: BINCLUDE "art/uncompressed/MTZ_2P_Act2_16XH_Extra.bin"
+    even
+MTZ2P_Art16XG_Act3: BINCLUDE "art/kosinski/MTZ_2P_Act3_16XJ.kos"
+    even
+MTZ2P_Blocks16XG_Act3: BINCLUDE "mappings/16x16/MTZ_2P_Act3_16XN.kos"
+    even
+    cnop 0,$2000
+MTZ2P_Extra16XG_Act3: BINCLUDE "art/uncompressed/MTZ_2P_Act3_16XH_Extra.bin"
+    even
+
+    even
+; 16XI: 224-line HScroll occupies $FC00-$FF7F. Two 8x16 pairs at
+; $FF80-$FFFF, only in Metropolis 2P. No existing tile overwritten.
+MTZ2P_LoadTank16XI:
+    jsr (MTZ2P_LoadExtra16WX).l
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .done
+    movem.l d0-d7/a0-a6,-(sp)
+    move.l #MTZ2P_TankArt16XI,d1
+    move.w #$FF80,d2
+    move.w #$40,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    movem.l (sp)+,d0-d7/a0-a6
+.done:
+    rts
+    even
+MTZ2P_TankArt16XI: BINCLUDE "art/uncompressed/MTZ_2P_Tank16XI.bin"
+    even
+
+    even
+; 16XK: additional lintel pattern for MTZ 2P Acts 2/3 only.
+; $7FC0-$7FFF is outside the 16XJ main art ($0000-$7FBF),
+; outside extra art ($8000+) and unreferenced by all old MTZ block mappings.
+; All old sprite, animation, HUD and tank data remain untouched.
+MTZ2P_LoadDetails16XK:
+    jsr (MTZ2P_LoadTank16XI).l
+    jsr (MTZ2P_IsZone16WU).l
+    bne.s .done
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    beq.s .done
+    movem.l d0-d7/a0-a6,-(sp)
+    move.l #MTZ2P_TubeLintelArt16XK,d1
+    move.w #$7FC0,d2
+    move.w #$20,d3
+    jsr (QueueDMATransfer).l
+    move.b #VintID_TitleCard,(Vint_routine).w
+    jsr (WaitForVint).l
+    jsr (RunPLC_RAM).l
+    movem.l (sp)+,d0-d7/a0-a6
+.done:
+    rts
+    even
+MTZ2P_TubeLintelArt16XK: BINCLUDE "art/uncompressed/MTZ_2P_TubeLintel16XK.bin"
     even
 
 ; end of 'ROM' 
