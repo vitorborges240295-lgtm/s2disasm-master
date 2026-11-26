@@ -15847,7 +15847,7 @@ LevelSize: zoneOrderedTable 2,8	; WrdArr_LvlSize
 	move.w	(a1),d0
 	move.w	d0,(MainCharacter+y_pos).w
 	; Teste 15G: substitui posicao inicial somente no atalho opcional.
-	jsr	(CoopBossShortcutStart).l
+	jsr	(CoopAirShortcutStart16WS).l
 +
 	subi.w	#$A0,d1
 	bcc.s	+
@@ -36321,14 +36321,14 @@ BuildSprites_P1_NextObj:
 BuildSprites_P1_NextLevel:
 	lea	object_display_list_size(a4),a4
 	dbf	d7,BuildSprites_P1_LevelLoop
-	move.b	d5,(Sprite_count).w
+	jsr	(CoopAirSatP1_16WS).l
 	; Terminate the sprite list.
 	; If the sprite list is full, then set the link field of the last
 	; entry to 0. Otherwise, push the next sprite offscreen and set its
 	; link field to 0. You might be thinking why this doesn't just do the
 	; first one no matter what. Well, think about what if the sprite list
 	; was empty: then it would access data before the start of the list.
-	cmpi.b	#80,d5
+	nop	; compare performed by the 16WS hook; preserve offsets
 	bhs.s	+
 	move.l	#0,(a2)
 	bra.s	BuildSprites_P2
@@ -36532,14 +36532,14 @@ BuildSprites_P2_NextLevel:
 	st.b	(Sprite_table_page_flip_pending).w
     endif
 
-	move.b	d5,(Sprite_count).w
+	jsr	(CoopAirSatP2_16WS).l
 	; Terminate the sprite list.
 	; If the sprite list is full, then set the link field of the last
 	; entry to 0. Otherwise, push the next sprite offscreen and set its
 	; link field to 0. You might be thinking why this doesn't just do the
 	; first one no matter what. Well, think about what if the sprite list
 	; was empty: then it would access data before the start of the list.
-	cmpi.b	#80,d5
+	nop	; compare performed by the 16WS hook; preserve offsets
 	beq.s	+
 	move.l	#0,(a2)
 	rts
@@ -104809,7 +104809,7 @@ CoopTitleCPZ2Start16VM:
     move.l #$01010100,(Got_Emeralds_array+4).w
     rts
 .stock:
-    jmp (CoopTitleBossShortcuts16AI).l
+    jmp (CoopTitleAirShortcut16WS).l
     even
 
 ; 16VO: ARZ Act 2 boss, native split screen. Do not change stage layouts,
@@ -105953,6 +105953,144 @@ CoopNextARZ1_16WQ:
     clr.b (Current_Zone_2P).w
     clr.b (Current_Act_2P).w
     move.b #GameModeID_Level,(Game_Mode).w
+    rts
+    even
+
+; 16WS: independent drowning digits, CPZ2/ARZ1/ARZ2, split-screen only.
+; Read the already-loaded 2P HUD font. No new PLC, DMA, VRAM, or object.
+; Append AFTER all existing sprite pieces, so existing SAT/scanline
+; priorities remain unchanged. Skip the digit if the SAT is full.
+CoopAirSatP1_16WS:
+    movem.l d0-d3/a0-a1,-(sp)
+    lea (MainCharacter).w,a0
+    lea (Camera_X_pos).w,a1
+    move.w #spriteScreenPositionY2P(0),d1
+    bsr.w CoopAirSatDigit16WS
+    movem.l (sp)+,d0-d3/a0-a1
+    move.b d5,(Sprite_count).w
+    cmpi.b #80,d5
+    rts
+CoopAirSatP2_16WS:
+    movem.l d0-d3/a0-a1,-(sp)
+    lea (Sidekick).w,a0
+    lea (Camera_X_pos_P2).w,a1
+    move.w #spriteScreenPositionY2P(screen_height),d1
+    bsr.w CoopAirSatDigit16WS
+    movem.l (sp)+,d0-d3/a0-a1
+    move.b d5,(Sprite_count).w
+    cmpi.b #80,d5
+    rts
+CoopAirSatDigit16WS:
+    cmpi.b #80,d5
+    bhs.w .done
+    tst.b (Level_started_flag).w
+    beq.w .done
+    tst.b (Water_flag).w
+    beq.w .done
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .zoneOK
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.w .done
+.zoneOK:
+    tst.b id(a0)
+    beq.w .done
+    cmpi.b #6,routine(a0)
+    bhs.w .done
+    btst #status.player.underwater,status(a0)
+    beq.w .done
+    moveq #0,d0
+    move.b air_left(a0),d0
+    cmpi.b #12,d0
+    bhs.w .done                  ; also rejects $FF after drowning
+    lsr.w #1,d0                  ; 11..0 -> 5..0
+    move.w x_pos(a0),d3
+    sub.w (a1),d3
+    cmpi.w #screen_width-1,d3
+    bhi.s .done                  ; unsigned also rejects negative X
+    subq.w #4,d3
+    bpl.s .xRight
+    moveq #0,d3
+.xRight:
+    cmpi.w #screen_width-8,d3
+    bls.s .xOK
+    move.w #screen_width-8,d3
+.xOK:
+    addi.w #spriteScreenPositionX(0),d3
+    move.w y_pos(a0),d2
+    sub.w 4(a1),d2
+    cmpi.w #screen_height-1,d2
+    bhi.s .done
+    bsr.w CoopAirDigitHeight16WT ; P1 8 units higher, P2 unchanged
+    bpl.s .yBottom
+    addi.w #56,d2                ; near top: use below player instead
+.yBottom:
+    cmpi.w #screen_height-24,d2  ; keep away from split mask
+    bls.s .yOK
+    move.w #screen_height-24,d2
+.yOK:
+    add.w d1,d2
+    addi.w #make_art_tile_2p(ArtTile_Art_HUD_Numbers_2P,1,1),d0
+    ; Same 8x16 tile, palette and priority as HUD_MapUnc_40C82.
+    move.w d2,(a2)+
+    clr.b (a2)+                 ; 1x1 cell in interlace mode 2
+    addq.b #1,d5
+    move.b d5,(a2)+
+    move.w d0,(a2)+
+    move.w d3,(a2)+
+.done:
+    rts
+    even
+
+; New test only: RIGHT+B+START on the 2 PLAYERS title option.
+; Preserve RIGHT+C (CPZ2 start), C and LEFT+C (ARZ2), B (ARZ1),
+; and all earlier boss/test combinations. No bonus rings or emeralds.
+CoopTitleAirShortcut16WS:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_B_mask,d0
+    bne.s .stock
+    move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    move.b #1,(Current_Act_2P).w
+    move.b #9,($FFFFFF61).w
+    rts
+.stock:
+    jmp (CoopTitleBossShortcuts16AI).l
+    even
+
+; Spawn both players in the existing CPZ2 submerged passage.
+; Verified from the current 2P layout/chunks/primary collision:
+; floor $0780, water $0710; Sonic X=$1720, Tails X=$1700 (native -$20).
+; No changes to camera limits, checkpoint state, or level files.
+CoopAirShortcutStart16WS:
+    cmpi.b #9,($FFFFFF61).w
+    bne.s .stock
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    clr.b ($FFFFFF61).w
+    move.w #$1720,d1
+    move.w #$0740,d0
+    move.w d1,(MainCharacter+x_pos).w
+    move.w d0,(MainCharacter+y_pos).w
+    rts
+.stock:
+    jmp (CoopBossShortcutStart).l
+    even
+
+; 16WT: lift Sonic's countdown only; retain the original top fallback.
+; Called in place of SUBI.W #32,D2. Return N for the caller's BPL.
+CoopAirDigitHeight16WT:
+    subi.w #32,d2
+    bmi.s .done                   ; original below-player fallback
+    cmpi.w #spriteScreenPositionY2P(0),d1
+    bne.s .nonnegative            ; Tails: original position
+    subq.w #8,d2                  ; Sonic: 8 game-coordinate units higher
+    bpl.s .done
+    moveq #0,d2                   ; clamp to top of own viewport
+.nonnegative:
+    tst.w d2
+.done:
     rts
     even
 
