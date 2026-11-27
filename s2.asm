@@ -5439,7 +5439,7 @@ Level_ClrHUD:
 	move.b	d0,(Extra_life_flags_2P).w			; and ditto
 ; loc_41E4:
 Level_FromCheckpoint:
-	jsr	(CoopArenaRestoreTimeRings).l	; TESTE 15D: conservar os aneis e cronometros
+	jsr	(CoopSuperGateReset16ZN).l	; 16ZN: reset per-act gate flags, preserve original restore
 	move.b	d0,(Time_Over_flag).w				; clear time over flag
 	move.b	d0,(Time_Over_flag_2P).w			; ditto for player 2
 	move.b	d0,(SlotMachine_Routine).w			; clear CNZ slots routine
@@ -22405,7 +22405,7 @@ RunDynamicLevelEvents:
 	jsr	(CoopBossCancelEntryPowerups16DQ).l
 	; TESTE 16EX: controlar as transformacoes por jogador a cada frame,
 	; mesmo depois que Sonic terminou e deixou de executar Sonic_Super.
-	jsr	(CoopSuper2PManager16EX).l
+	jsr	(CoopSuperGateManager16ZN).l
 	; TESTE 16EJ: suavizar o limite vertical de Tails em EHZ2
 	; usando a mesma logica de RunDynamicLevelEvents para Sonic.
 	jsr	(CoopApproachWalls16WP).l
@@ -43445,6 +43445,11 @@ Sonic_CheckGoSuper:
 	bne.w return_1ABA4
 	bra.s .soloRings16EW ; 16YF: 50 rings of Sonic only in WFZ
 .otherZone16ZM:
+	; 16ZN: each player is excluded permanently after their own boss gate.
+	btst	#0,(CoopSuperGateFlags16ZN).w
+	bne.w	return_1ABA4
+	btst	#1,(CoopSuperGateFlags16ZN).w
+	bne.s	.soloRings16EW
 	; 16FA: depois de Tails terminar, os aneis dele estao congelados.
 	; Sonic so pode iniciar outro Super com >= 50 aneis PROPRIOS.
 	tst.b	(Update_HUD_timer_2P).w
@@ -43592,6 +43597,8 @@ return_1AC3C:
 ; no cooperativo. O escudo de Tails e apenas sprite: o status de
 ; shield verdadeiro permanece intacto e volta a aparecer no final.
 CoopSuperTailsActivate16EW:
+	btst	#1,(CoopSuperGateFlags16ZN).w
+	bne.w	.done16EX
 	tst.b	(Update_HUD_timer_2P).w
 	beq.s	.done16EX		; Tails ja concluiu o ato
 	move.b	#1,(CoopSuperTails_flag).w
@@ -111095,6 +111102,217 @@ WFZGateCancelSuper16ZM:
 .music:
     jsr (CoopRefreshActiveMusic16FV).l
     movem.l (sp)+,d0-d1/a0
+.done:
+    rts
+    even
+
+
+; 16ZN - Individual Super lock at the actual native 2P boss entrances.
+; One previously unused byte next to Current_Boss_ID (F7AB). CPZ uses
+; F7AC-F7AF, not this byte. No new graphics, no change to camera/boss logic.
+CoopSuperGateFlags16ZN = $FFFFF7AB
+CoopSuperGateReset16ZN:
+    clr.b (CoopSuperGateFlags16ZN).w
+    jmp (CoopArenaRestoreTimeRings).l
+
+; Called after the existing zone event and boss-entry cleanup, BEFORE drain.
+; Table: ZoneAndAct, camera X, player X (0 = no X check), camera Y,
+; exact camera flag (MTZ). The Y threshold is evaluated independently.
+CoopSuperGateTable16ZN:
+    dc.w emerald_hill_zone_act_2,    $28F0,0,    0,0
+    dc.w chemical_plant_zone_act_2,  $2A10,$2A80,0,0
+    dc.w aquatic_ruin_zone_act_2,    $2A40,$2A60,$300,0
+    dc.w casino_night_zone_act_2,    $2890,$2930,$5F0,0
+    dc.w hill_top_zone_act_2,        $2EDF,$2F30,0,0
+    dc.w mystic_cave_zone_act_2,     $20F0,$2160,0,0
+    dc.w oil_ocean_zone_act_2,       $2880,0,    0,0
+    dc.w metropolis_zone_act_3,     $2AB0,$2AC8,$400,1
+CoopSuperGateTableEnd16ZN:
+
+CoopSuperGateManager16ZN:
+    tst.w (Two_player_mode).w
+    beq.w .manager
+    cmpi.b #3,(CoopSuperGateFlags16ZN).w
+    beq.w .manager
+    movem.l d0-d7/a0-a6,-(sp)
+    lea (CoopSuperGateTable16ZN).l,a2
+    move.w (Current_ZoneAndAct).w,d0
+    moveq #((CoopSuperGateTableEnd16ZN-CoopSuperGateTable16ZN)/10)-1,d7
+.find:
+    cmp.w (a2),d0
+    beq.s .found
+    lea 10(a2),a2
+    dbf d7,.find
+    bra.w .restore
+.found:
+    ; When the real boss was triggered this frame, the existing cleanup
+    ; already reverted both. Never queue normal shield art over boss art.
+    tst.b (Current_Boss_ID).w
+    bne.s .both
+    tst.b (Boss_defeated_flag).w
+    beq.s .individual
+.both:
+    move.b #3,(CoopSuperGateFlags16ZN).w
+    bra.w .restore
+.individual:
+    btst #0,(CoopSuperGateFlags16ZN).w
+    bne.s .tails
+    lea (MainCharacter).w,a0
+    lea (Camera_X_pos).w,a1
+    bsr.w CoopSuperGateCheck16ZN
+    tst.b d0
+    beq.s .tails
+    bset #0,(CoopSuperGateFlags16ZN).w
+    ; 16ZO: clear all individual powers, even if not Super.
+    movem.l d0-d7/a0-a6,-(sp)
+    bsr.w CoopSuperGateSonicClear16ZO
+    movem.l (sp)+,d0-d7/a0-a6
+.tails:
+    btst #1,(CoopSuperGateFlags16ZN).w
+    bne.s .restore
+    lea (Sidekick).w,a0
+    lea (Camera_X_pos_P2).w,a1
+    bsr.w CoopSuperGateCheck16ZN
+    tst.b d0
+    beq.s .restore
+    bset #1,(CoopSuperGateFlags16ZN).w
+    bsr.w CoopSuperGateTailsClear16ZO
+.restore:
+    movem.l (sp)+,d0-d7/a0-a6
+.manager:
+    jmp (CoopSuper2PManager16EX).l
+
+; a0 = player, a1 = own camera X; camera Y is at +4.
+CoopSuperGateCheck16ZN:
+    moveq #0,d0
+    cmpi.b #2,routine(a0)
+    bne.s .done
+    move.w 2(a2),d1
+    cmp.w (a1),d1
+    bhi.s .done
+    tst.w 8(a2)
+    beq.s .checkPlayer
+    cmp.w (a1),d1
+    bne.s .done
+.checkPlayer:
+    move.w 4(a2),d1
+    beq.s .checkY
+    cmp.w x_pos(a0),d1
+    bhi.s .done
+.checkY:
+    move.w 6(a2),d1
+    beq.s .ready
+    cmp.w 4(a1),d1
+    bhi.s .done
+    tst.w 8(a2)
+    beq.s .ready
+    cmp.w 4(a1),d1
+    bne.s .done
+.ready:
+    moveq #1,d0
+.done:
+    rts
+
+ ; 16ZO: apply the existing boss power policy to the arriving player only.
+; Preserve partner powers, shared drain countdown, rings and damage grace.
+CoopSuperGateSonicClear16ZO:
+    moveq #0,d5
+    move.b status_secondary(a0),d5
+    tst.b (Super_Sonic_flag).w
+    beq.s .clearSonic
+    bset #status_secondary.invincible,d5 ; refresh Super music if last owner
+    jsr (Sonic_RevertToNormal).l
+    cmpi.b #$81,obj_control(a0)
+    bne.s .animation
+    clr.b obj_control(a0)
+.animation:
+    cmpi.b #AniIDSupSonAni_Transform,anim(a0)
+    bne.s .clearSonic
+    move.b #AniIDSonAni_Run,anim(a0)
+.clearSonic:
+    bsr.w CoopSuperGateClearStatus16ZO
+    clr.b (Sonic_Shield+id).w
+    clr.b (Sonic_InvincibilityStars+id).w
+    clr.b (Sonic_InvincibilityStars+object_size+id).w
+    clr.b (Sonic_InvincibilityStars+2*object_size+id).w
+    clr.b (Sonic_InvincibilityStars+3*object_size+id).w
+    btst #status_secondary.speed_shoes,d5
+    beq.s .music
+    move.w #$600,(Sonic_top_speed).w
+    move.w #$C,(Sonic_acceleration).w
+    move.w #$80,(Sonic_deceleration).w
+    btst #status.player.underwater,status(a0)
+    beq.s .music
+    move.w #$300,(Sonic_top_speed).w
+    move.w #6,(Sonic_acceleration).w
+    move.w #$40,(Sonic_deceleration).w
+.music:
+    bra.w CoopSuperGateClearMusic16ZO
+
+CoopSuperGateTailsClear16ZO:
+    moveq #0,d5
+    move.b status_secondary(a0),d5
+    tst.b (CoopSuperTails_flag).w
+    beq.s .clearTails
+    bset #status_secondary.invincible,d5
+    move.l d5,-(sp) ; PLC loader may clobber registers
+    jsr (CoopSuperTailsRevert16EW).l
+    move.l (sp)+,d5
+.clearTails:
+    bsr.w CoopSuperGateClearStatus16ZO
+    clr.b (Tails_Shield+id).w
+    clr.b (Tails_InvincibilityStars+id).w
+    clr.b (Tails_InvincibilityStars+object_size+id).w
+    clr.b (Tails_InvincibilityStars+2*object_size+id).w
+    clr.b (Tails_InvincibilityStars+3*object_size+id).w
+    btst #status_secondary.speed_shoes,d5
+    beq.s .music
+    move.w #$600,(Tails_top_speed).w
+    move.w #$C,(Tails_acceleration).w
+    move.w #$80,(Tails_deceleration).w
+    btst #status.player.underwater,status(a0)
+    beq.s .music
+    move.w #$300,(Tails_top_speed).w
+    move.w #6,(Tails_acceleration).w
+    move.w #$40,(Tails_deceleration).w
+.music:
+    bra.w CoopSuperGateClearMusic16ZO
+
+CoopSuperGateClearStatus16ZO:
+    bclr #status_secondary.shield,status_secondary(a0)
+    bclr #status_secondary.invincible,status_secondary(a0)
+    bclr #status_secondary.speed_shoes,status_secondary(a0)
+    clr.w invincibility_time(a0)
+    clr.w speedshoes_time(a0)
+    rts
+
+CoopSuperGateClearMusic16ZO:
+    btst #status_secondary.invincible,d5
+    beq.s .tempo
+    bsr.w CoopSuperGateRefreshMusic16ZN
+.tempo:
+    btst #status_secondary.speed_shoes,d5
+    beq.s .done
+    btst #status_secondary.speed_shoes,(MainCharacter+status_secondary).w
+    bne.s .done
+    btst #status_secondary.speed_shoes,(Sidekick+status_secondary).w
+    bne.s .done
+    move.w #MusID_SlowDown,d0
+    jsr (PlayMusic).l
+.done:
+    rts
+
+CoopSuperGateRefreshMusic16ZN:
+    ; Don't replace the drowning countdown; existing routine resumes music.
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    beq.s .water
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .refresh
+.water:
+    tst.b (CPZ2P_MusicFlag16GV).w
+    bne.s .done
+.refresh:
+    jmp (CoopRefreshActiveMusic16FV).l
 .done:
     rts
     even
