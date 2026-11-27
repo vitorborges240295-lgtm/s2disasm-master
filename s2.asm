@@ -43507,7 +43507,7 @@ Sonic_CheckGoSuper:
 	beq.s .noCoopTails16EW ; 16YF: do not power up the parked pilot
 	jsr	(CoopSuperTailsActivate16EW).l
 .noCoopTails16EW:
-    jsr (WFZBossSuperTimer16YK).l
+    jsr (CoopClearSonicInvStars16ZK).l
 	move.w	#SndID_SuperTransform,d0
 	jsr	(PlaySound).l	; Play transformation sound effect.
 	move.w	#MusID_SuperSonic,d0
@@ -111030,6 +111030,26 @@ ZIFinalResultHeader:
     jmp (loc_8698).l
 .done:
     rts
+    even
+
+; 16ZK: remove only Sonic's old monitor-star objects on Super activation.
+; Clear all four full OSTs so the next monitor can initialize fresh.
+; Do not touch the SuperSonicStars object, shield, or Tails' objects.
+CoopClearSonicInvStars16ZK:
+    tst.w (Two_player_mode_copy).w
+    bne.s .clear
+    tst.w (Two_player_mode).w
+    beq.s .timer
+.clear:
+    movem.l d0/a1,-(sp)
+    lea (Sonic_InvincibilityStars).w,a1
+    moveq #(4*object_size/4)-1,d0
+.loop:
+    clr.l (a1)+
+    dbf d0,.loop
+    movem.l (sp)+,d0/a1
+.timer:
+    jmp (WFZBossSuperTimer16YK).l
     even
 
 ; end of 'ROM'  
