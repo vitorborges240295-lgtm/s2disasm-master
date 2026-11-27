@@ -11552,7 +11552,7 @@ TwoPlayerResults_Original:
 	andi.b	#button_start_mask,d0
 	beq.s	-			; stay on that screen until either player presses start
 
-	; TESTE 15Y: sempre que a equipe termina um ato, nao comparar vitórias
+	; TESTE 15Y: sempre que a equipe termina um ato, nao comparar vitrias
 	; entre os jogadores. Entrar no original Special Stage com 50+ aneis.
 	tst.w	(Results_Screen_2P).w
 	bne.s	.originalOtherResults15Y
@@ -23602,7 +23602,7 @@ CoopArenaRestoreTimeRings:
 ; A propria rotina Level recarrega a arena (FF60 continua 1), cria o boss
 ; com a vida cheia, restaura Sonic/Tails em FF62-68, e preserva os scores.
 ; Cada um perdeu uma vida na propria rotina de morte, sem perda dupla.
-; Anéis e tempo da tentativa anterior nao sao restaurados.
+; Anis e tempo da tentativa anterior nao sao restaurados.
 ; ---------------------------------------------------------------------------
 CoopArenaRestartBoth15Q:
 	clr.b	($FFFFFF7F).w	; TESTE 16BC: nao reaplicar escudos apos morte de ambos
@@ -33730,7 +33730,7 @@ Obj6F_InitAndMoveSuperMsg:
 	move.b	#$14,next_object+routine(a0)			; => BranchTo3_Obj34_MoveTowardsTargetPosition
 	; TESTE 16ER: o texto de 7 esmeraldas usa mappings com apenas um
 	; frame. Antes de selecionar $1A/$1B, voltar aos mappings NATIVOS
-	; que contêm as tres frases originais sobre Super Sonic.
+	; que contm as tres frases originais sobre Super Sonic.
 	move.l	#Obj6F_MapUnc_14ED0,next_object+mappings(a0)
 	move.l	#Obj6F_MapUnc_14ED0,mappings(a0)
 	subq.w	#8,next_object+y_pixel(a0)
@@ -43439,7 +43439,12 @@ Sonic_CheckGoSuper:
 	tst.w	(Two_player_mode).w
 	beq.s	.soloRings16EW
 	cmpi.b #wing_fortress_zone,(Current_Zone).w
-	beq.s .soloRings16EW ; 16YF: 50 rings of Sonic only in WFZ
+	bne.s .otherZone16ZM
+	; 16ZM: the invisible WFZ finish gate is final for this split-screen route.
+	tst.b (WFZGateReached16YY).w
+	bne.w return_1ABA4
+	bra.s .soloRings16EW ; 16YF: 50 rings of Sonic only in WFZ
+.otherZone16ZM:
 	; 16FA: depois de Tails terminar, os aneis dele estao congelados.
 	; Sonic so pode iniciar outro Super com >= 50 aneis PROPRIOS.
 	tst.b	(Update_HUD_timer_2P).w
@@ -97372,9 +97377,11 @@ BuildHUD_Arena15H:
 	move.b	(Life_count_2P).w,d0
 	bsr.w	CoopArenaHudSelectLivesMap15L
 	bsr.w	CoopArenaHudDrawMap15H
-	; TIME - MAPA E POSICAO ORIGINAIS DO TESTE 15J, SEM ALTERACOES.
+	; 16ZL: centralizar melhor o bloco TIME no layout de arena/SCZ/boss.
+	; Como este HUD e compartilhado, qualquer tela futura que reutilize
+	; BuildHUD_Arena15H herdara automaticamente o novo alinhamento.
 	move.w	#spriteScreenPositionY(6),d2
-	move.w	#spriteScreenPositionX(123),d3
+	move.w	#spriteScreenPositionX(144),d3
 	movea.w	#make_art_tile(ArtTile_ArtNem_HUD,0,1),a3
 	lea	(CoopArenaHUD_CenterMap15H).l,a1
 	bsr.w	CoopArenaHudDrawMap15H
@@ -109366,6 +109373,7 @@ WFZBossGate16YJ:
     cmpi.w #$0458,(MainCharacter+y_pos).w
     bhi.w .done
     st (WFZGateReached16YY).w
+    jsr (WFZGateCancelSuper16ZM).l
 .waiting16YY:
     ; Invisible finish: keep Sonic free inside the fixed waiting viewport.
     bsr.w WFZGateHold16YY
@@ -111050,6 +111058,45 @@ CoopClearSonicInvStars16ZK:
     movem.l (sp)+,d0/a1
 .timer:
     jmp (WFZBossSuperTimer16YK).l
+    even
+
+
+; 16ZM: cancel only Super Sonic when reaching the invisible WFZ gate.
+; The shared timer must stay active; no modification to either ring counter.
+; Called only on the first crossing, before the frame's dynamic events.
+WFZGateCancelSuper16ZM:
+    tst.b (Super_Sonic_flag).w
+    beq.s .done
+    movem.l d0-d1/a0,-(sp)
+    lea (MainCharacter).w,a0
+    jsr (Sonic_RevertToNormal).l
+    ; The normal revert uses a one-frame invincibility timer. End the
+    ; Super protection now, not the independent damage grace or shield.
+    clr.w invincibility_time(a0)
+    bclr #status_secondary.invincible,status_secondary(a0)
+    clr.w (Super_Sonic_frame_count).w
+    ; If the gate was reached during the transformation animation,
+    ; do not leave Sonic locked when the fade-out replaces the fade-in.
+    cmpi.b #$81,obj_control(a0)
+    bne.s .animation
+    clr.b obj_control(a0)
+.animation:
+    cmpi.b #AniIDSupSonAni_Transform,anim(a0)
+    bne.s .shoes
+    move.b #AniIDSonAni_Run,anim(a0)
+.shoes:
+    ; Preserve active Speed Shoes, including their remaining duration.
+    btst #status_secondary.speed_shoes,status_secondary(a0)
+    beq.s .music
+    tst.w speedshoes_time(a0)
+    beq.s .music
+    move.w #$C00,(Sonic_top_speed).w
+    move.w #$18,(Sonic_acceleration).w
+.music:
+    jsr (CoopRefreshActiveMusic16FV).l
+    movem.l (sp)+,d0-d1/a0
+.done:
+    rts
     even
 
 ; end of 'ROM'  
