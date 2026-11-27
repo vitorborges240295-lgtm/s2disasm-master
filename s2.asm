@@ -5590,6 +5590,7 @@ Level_MainLoop:
 
 	bsr.w	MoveSonicInDemo					; simulate controls in demos (immediately returns outside demos)
 	bsr.w	WaterEffects					; apply water features
+    jsr (WFZGateBeforeObjects16YY).l
 	jsr	(WFZ2P_RunObjects16YI).l	; validate P1 platform link before player physics
     jsr (WFZBossGate16YJ).l
 
@@ -12083,18 +12084,20 @@ CoopSetPlayerNames:
 	; TAILS: colunas 28..32, centro na coluna 30.
 	move.w	#$2B8,d2
 	lea	(Text2P_TailsName).l,a1
-	bsr.w	loc_8698
-	rts
+	jmp (ZIFinalResultHeader).l
 
 Setup2PResults_Act:
-	move.w	#$1F2,d2
-	moveq	#0,d0
-	bsr.w	sub_8672
-	move.w	#$216,d2
-	moveq	#0,d1
-	move.b	(Current_Act_2P).w,d1
-	addq.b	#1,d1
-	bsr.w	sub_86B0
+	jsr (WFZResultHeader16ZG).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 	; TESTE 16N: escrever sempre os SEIS digitos completos de cada
 	; personagem. Limpar o campo impede residuos de outros resultados.
 	; A unidade permanece no sexto tile: 10200 nao vira 1020.
@@ -16385,6 +16388,8 @@ DeformBgLayer:
 DeformBgLayerAfterScrollVert:
 	tst.w	(Two_player_mode).w
 	beq.w	loc_C4D0
+    jsr (SCZ2Camera16YQ).l
+    beq.w loc_C4D0
 	tst.b	(Scroll_lock_P2).w
 	bne.w	loc_C4D0
 	lea	(Sidekick).w,a0 ; a0=character
@@ -16948,7 +16953,7 @@ SwScrl_MTZ:
 SwScrl_WFZ:
     tst.w (Two_player_mode).w
     beq.s .stock16XU
-    jmp (MTZ2P_Scroll16WU).l
+    jmp (SCZ2Scroll16YQ).l
 .stock16XU:
 	; Set the flags to dynamically load the background as it moves.
 	move.w	(Camera_BG_X_pos_diff).w,d4
@@ -37609,6 +37614,10 @@ BuildRings_P1:
 
 ; loc_1720E:
 BuildRings_P2:
+    jsr (SCZ2IsFlight16YQ).l
+    bne.s .stock16YQ
+    rts
+.stock16YQ:
 	lea	(Camera_X_pos_P2).w,a3
     if fixBugs
 	move.w	#spriteScreenPositionY2P(screen_height-8),d6
@@ -82822,7 +82831,7 @@ loc_36FA4:
 
 loc_36FDC:
 	move.b	objoff_2F(a0),routine(a0)
-	jmpto	JmpTo39_MarkObjGone
+	jmp	(MarkObjGone).l ; same target; relative trampoline now out of range
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object 93 - Drill thrown by Spiker from HTZ
@@ -82861,7 +82870,7 @@ loc_37028:
 	_btst	#render_flags.on_screen,render_flags(a0)
 	_beq.w	JmpTo65_DeleteObject
 	bchg	#render_flags.x_flip,render_flags(a0)
-	jsrto	JmpTo26_ObjectMove
+	jsr	(ObjectMove).l
 	jmpto	JmpTo39_MarkObjGone
 ; ===========================================================================
 
@@ -86266,6 +86275,10 @@ CPZ16GL_GrabberMapInclude:	include "mappings/sprite/CPZ_Grabber_2P_16GO.asm"
 ; ----------------------------------------------------------------------------
 ; Sprite_3937A:
 ObjAC:
+    cmpi.b #$FD,subtype(a0)
+    bne.s .stock16YQ
+    jmp (SCZ2Actor16YQ).l
+.stock16YQ:
 	moveq	#0,d0
 	move.b	routine(a0),d0
 	move.w	ObjAC_Index(pc,d0.w),d1
@@ -87911,6 +87924,12 @@ ObjB2_SCZ_Finished:
 ; ===========================================================================
 ; loc_3A89A:
 ObjB2_Main_WFZ_Start:
+    jsr (SCZ2IsFlight16YQ).l
+    bne.s .animate16YY
+    tst.w (SCZ2Freeze16YQ).w
+    beq.s .animate16YY
+    jmp (SCZ2Plane16YQ).l ; freeze pilot and propeller as well as position
+.animate16YY:
 	bsr.w	ObjB2_Animate_Pilot
 	moveq	#0,d0
 	move.b	routine_secondary(a0),d0
@@ -87977,6 +87996,17 @@ ObjB2_Main_WFZ_Start_shot_down:
 ObjB2_Main_WFZ_Start_fall_down:
     jsr (WFZ2P_IsZone16XU).l
     bne.s .stock16XU
+    tst.b (SCZ2FlightActive16YQ).w
+    bne.s .flight16YQ
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .intro16YQ
+    tst.b (Level_started_flag).w
+    beq.s .intro16YQ
+    cmpi.w #$640,y_pos(a0)
+    blo.s .intro16YQ
+.flight16YQ:
+    rts
+.intro16YQ:
     cmpi.w #$640,y_pos(a0)
     blo.s .stock16XU
     move.w #$640,y_pos(a0)
@@ -103343,9 +103373,9 @@ CoopBossArenaCenterVert16BE:
 ; ---------------------------------------------------------------------------
 
 CoopProgression16AH:
-	; 16WQ: campanha exclusiva 2P, com Results e Special Stage preservados:
+	; 16ZC: campanha exclusiva 2P, com Results e Special Stage preservados:
 	; EHZ1 > EHZ2 > CPZ1 > CPZ2 > ARZ1 > ARZ2 > CNZ1 > CNZ2 > HTZ1 > HTZ2
-	; > MCZ1 > MCZ2 > OOZ1 > OOZ2 > Sky Chase > Title Screen.
+	; > MCZ1 > MCZ2 > OOZ1 > OOZ2 > MTZ1 > MTZ2 > MTZ3 > SCZ1 > WFZ/SCZ2/Boss > DEZ.
 	; O Special Stage retorna a esta rotina antes do proximo ato.
 	; Esta rotina so e chamada no resultado do ato cooperativo ou
 	; no retorno do Special Stage marcado pelo flag FF6F.
@@ -103478,13 +103508,14 @@ CoopProgression16AH:
 	rts
 
 .skyFinished16AO:
-	; Resultado do ato, seguido ou nao pelo Special Stage: voltar ao menu.
+	; 16ZC: SCZ1 Results (or its SS return) -> normal WFZ/SCZ2 start.
+	; Common progression above already sets both 2P flags and clears debug/SS flags.
 	clr.b	($FFFFFF7E).w
-	clr.b	($FFFFFF6F).w
-	clr.w	(Two_player_mode).w
-	clr.w	(Two_player_mode_copy).w
-	move.b	#GameModeID_TitleScreen,(Game_Mode).w
-	rts
+	move.w	#wing_fortress_zone_act_1,(Current_ZoneAndAct).w
+	clr.b	(Current_Zone_2P).w
+	clr.b	(Current_Act_2P).w
+	bra.w	.startNext16AH
+	nop	; keep this block exactly 24 bytes, no relocation
 
 ; TESTE 16AM: Sky Chase em tela unica com Sonic no controle 1 e Tornado no 2.
 ; FF7E exclusivo do Sky Chase cooperativo (nao ativar a arena de chefe FF60).
@@ -106451,7 +106482,7 @@ CoopAirShortcutStart16WS:
     bne.s .notWFZ16XU
     cmpi.b #11,($FFFFFF61).w
     bne.s .normalWFZ16YJ
-    move.w #$2900,d1
+    move.w #$2860,d1 ; 16YY: boss test starts just before new gate
     move.w #$42D,d0
     move.w d1,(MainCharacter+x_pos).w
     move.w d0,(MainCharacter+y_pos).w
@@ -106950,6 +106981,13 @@ MTZ16WU_BuildSprites_P1_LevelLoop:
 ; loc_1698C:
 MTZ16WU_BuildSprites_P1_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
+    cmpi.b #ObjID_Balkiry,id(a0)
+    bne.s .notFlight16YS
+    cmpi.b #$FD,subtype(a0)
+    bne.s .notFlight16YS
+    jsr (SCZ2IsFlight16YQ).l
+    beq.w MTZ16WU_BuildSprites_P1_NextObj
+.notFlight16YS:
     ; 16YA: the Tornado is a persistent world object. Both cameras may
     ; render it normally, including during descent. No forced P1 hide.
     ; Retain the independent 16XV title cards in the converted renderer.
@@ -107169,6 +107207,8 @@ MTZ16WU_BuildSprites_P2_LevelLoop:
 ; loc_16AA6:
 MTZ16WU_BuildSprites_P2_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
+    jsr (SCZ2P2Filter16YQ).l
+    bne.w MTZ16WU_BuildSprites_P2_NextObj
 	; 16GS: don't render the Sonic surface objects on the Tails view.
 	cmpa.w	#WaterSurface1,a0
 	beq.w	MTZ16WU_BuildSprites_P2_NextObj
@@ -108844,6 +108884,15 @@ WFZ2P_SelectMap16XU:
 WFZ2P_Respawn16XU:
     bsr.w WFZ2P_IsZone16XU
     bne.s .done
+    tst.b (WFZGateReached16YY).w
+    beq.s .notWaiting16YY
+    clr.b (WFZGateReached16YY).w
+    ; Death before the joint finish: release the viewport for normal respawn.
+    clr.w (Camera_Min_X_pos).w
+    clr.w (Camera_Min_X_pos_target).w
+    clr.b (Control_Locked).w
+    clr.w (Ctrl_1_Logical).w
+.notWaiting16YY:
     tst.b (Last_star_pole_hit).w
     bne.s .done
     ; 16XW: use the exact landing position saved by the intro, not an estimate.
@@ -108895,6 +108944,18 @@ WFZ2P_PlaneInit16XX:
 WFZ2P_PlaneAfter16XU:
     bsr.w WFZ2P_IsZone16XU
     bne.w .stock
+    tst.b (SCZ2FlightActive16YQ).w
+    beq.s .checkStart16YQ
+    jmp (SCZ2Plane16YQ).l
+.checkStart16YQ:
+    tst.b (Level_started_flag).w
+    beq.s .intro16YQ
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    blo.s .intro16YQ
+    cmpi.w #$640,y_pos(a0)
+    blo.s .intro16YQ
+    jmp (SCZ2PlaneStart16YQ).l
+.intro16YQ:
     move.w x_pos(a0),(Sidekick+x_pos).w
     move.w y_pos(a0),(Sidekick+y_pos).w
     st (Control_Locked_P2).w
@@ -109013,6 +109074,9 @@ WFZ2P_Blocks16XU: BINCLUDE "mappings/16x16/WFZ_2P_16YH.kos"
     even
 WFZ2P_Layout16XU: BINCLUDE "level/layout/WFZ_2P_16XU.kos"
     even
+    ; 16ZB: stock backwards sector loader reads -6(a0). A leading
+    ; sentinel stops it before the compressed WFZ layout (not object data).
+    ObjectLayoutBoundary
 WFZ2P_Objects16XU: BINCLUDE "level/objects/WFZ_1_2P_16XU.bin"
     ObjectLayoutBoundary
     even
@@ -109246,19 +109310,67 @@ WFZBossActive16YJ:
     cmpi.b #1,($FFFFFF60).w
     rts
 
+; 16YY: gate lock stays local to WFZ split-screen. Keep normal gravity,
+; animation, monitor power updates and the shared clock while waiting.
+WFZGateBeforeObjects16YY:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+    tst.b (WFZGateReached16YY).w
+    beq.s .done
+    cmpi.b #2,(MainCharacter+routine).w
+    bne.s .done
+    bra.s WFZGateHold16YY
+.done:
+    rts
+WFZGateHold16YY:
+    ; 16ZD: hold the viewport, not the player. Existing WFZ event sets max X=$2800.
+    move.w #$2800,(Camera_Min_X_pos).w
+    move.w #$2800,(Camera_Min_X_pos_target).w
+    move.w #$2800,(Camera_Max_X_pos).w
+    move.w #$2800,(Camera_Max_X_pos_target).w
+    ; Normal physics/controls remain live. Clamp both edges after movement too,
+    ; since stock Sonic_LevelBound adds $40 to the right edge outside boss fights.
+    cmpi.w #$2810,(MainCharacter+x_pos).w
+    bhs.s .right
+    move.l #($2810<<16),(MainCharacter+x_pos).w
+    bra.s .stop
+.right:
+    cmpi.w #$2928,(MainCharacter+x_pos).w
+    bls.s .done
+    move.l #($2928<<16),(MainCharacter+x_pos).w
+.stop:
+    clr.w (MainCharacter+x_vel).w
+    clr.w (MainCharacter+inertia).w
+.done:
+    rts
+
 WFZBossGate16YJ:
     jsr (WFZ2P_IsZone16XU).l
     bne.w .done
+    tst.b (Life_count_2P).w
+    beq.w .done
+    tst.b (GameOver_GameText+id).w
+    bne.w .done
     tst.b (Level_started_flag).w
     beq.w .done
+    tst.w (Level_Inactive_flag).w
+    bne.w .done
     cmpi.b #2,(MainCharacter+routine).w
     bne.w .done
-    cmpi.w #$2958,(MainCharacter+x_pos).w
+    tst.b (WFZGateReached16YY).w
+    bne.s .waiting16YY
+    cmpi.w #WFZGateX16YY,(MainCharacter+x_pos).w
     blo.w .done
     cmpi.w #$0400,(MainCharacter+y_pos).w
     blo.w .done
     cmpi.w #$0458,(MainCharacter+y_pos).w
     bhi.w .done
+    st (WFZGateReached16YY).w
+.waiting16YY:
+    ; Invisible finish: keep Sonic free inside the fixed waiting viewport.
+    bsr.w WFZGateHold16YY
+    cmpi.b #5,(SCZ2EndState16YX).w
+    bne.w .done
     ; Snapshot independent stats. Level reload clears temporary powers.
     move.b #1,($FFFFFF60).w
     clr.b ($FFFFFF61).w
@@ -109340,6 +109452,7 @@ WFZBossShortcutGrant16YJ:
     cmpi.b #11,($FFFFFF61).w
     bne.s .done
     clr.b ($FFFFFF61).w
+    st (SCZ2BossTest16YY).w
     move.w #60,(Ring_count).w
     move.w #20,(Ring_count_2P).w
     move.b #1,(Update_HUD_rings).w
@@ -109705,6 +109818,1218 @@ DEZCoopObjects16YP: BINCLUDE "level/objects/DEZ_1_2P.bin"
 DEZCoopColPrimary16YP: BINCLUDE "collision/DEZ_2P_primary.kos"
     even
 DEZCoopColSecondary16YP: BINCLUDE "collision/DEZ_2P_secondary.kos"
+    even
+
+
+; 16YQ -- SCZ Act 2 prototype. The inactive Sidekick OST is private flight state.
+SCZ2FlightActive16YQ = Sidekick+objoff_2A
+SCZ2Freeze16YQ = Sidekick+objoff_2C
+SCZ2Grace16YQ = Sidekick+objoff_2E
+SCZ2Clock16YQ = Sidekick+objoff_30
+SCZ2Delay16YQ = Sidekick+objoff_32
+SCZ2Wave16YQ = Sidekick+objoff_34
+SCZ2Clear16YQ = Sidekick+objoff_36
+SCZ2Cloud16YQ = Sidekick+objoff_38
+SCZ2CloudY16YX = Sidekick+objoff_3A
+SCZ2EndState16YX = Sidekick+objoff_3C ; 0=flight, 1=centre, 2=load complete, 3=approach, 4=exit, 5=done
+SCZ2BossTest16YY = Sidekick+objoff_3D ; boss test only: skip lower route
+WFZGateReached16YY = Sidekick+objoff_3E ; Sonic reached invisible finish gate
+WFZGateX16YY = $28A0
+SCZ2ActorKind16YQ = objoff_2A
+SCZ2ActorLife16YQ = objoff_2C
+SCZ2CamX16YQ = $3000
+SCZ2CamY16YQ = $700
+
+; Z=1 only during the lower flight, not during intro, boss or 1P.
+SCZ2IsFlight16YQ:
+    jsr (WFZ2P_IsZone16XU).l
+    bne.s .done
+    cmpi.b #1,(SCZ2FlightActive16YQ).w
+.done:
+    rts
+
+SCZ2PlaneStart16YQ:
+    move.b #6,routine_secondary(a0)
+    move.b #1,(SCZ2FlightActive16YQ).w
+    move.b #2,(SCZ2Clear16YQ).w
+    ; Rebase the plane to the private camera, retaining its previous screen position.
+    move.w x_pos(a0),d0
+    sub.w (Camera_X_pos_P2).w,d0
+    cmpi.w #$60,d0
+    bge.s .xMin16YX
+    move.w #$60,d0
+.xMin16YX:
+    cmpi.w #$120,d0
+    ble.s .xMax16YX
+    move.w #$120,d0
+.xMax16YX:
+    addi.w #SCZ2CamX16YQ,d0
+    move.w d0,x_pos(a0)
+    move.w y_pos(a0),d0
+    sub.w (Camera_Y_pos_P2).w,d0
+    addi.w #$400,d0
+    andi.w #$7FF,d0
+    subi.w #$400,d0
+    cmpi.w #$34,d0
+    bge.s .yMin16YX
+    move.w #$34,d0
+.yMin16YX:
+    cmpi.w #$A8,d0
+    ble.s .yMax16YX
+    move.w #$A8,d0
+.yMax16YX:
+    addi.w #SCZ2CamY16YQ,d0
+    move.w d0,y_pos(a0)
+    clr.w x_pos+2(a0)
+    clr.w y_pos+2(a0)
+    clr.w x_vel(a0)
+    clr.w y_vel(a0)
+    clr.b status(a0)
+    clr.w (SCZ2Freeze16YQ).w
+    clr.w (SCZ2Grace16YQ).w
+    clr.w (SCZ2Clock16YQ).w
+    clr.w (SCZ2Wave16YQ).w
+    clr.w (SCZ2Delay16YQ).w
+    ; Keep both cloud phases from the last displayed intro frame.
+    move.w (Camera_BG_X_pos_P2).w,d0
+    add.w d0,d0
+    andi.w #$3FF,d0
+    move.w d0,(SCZ2Cloud16YQ).w
+    move.w (Camera_BG_Y_pos_P2).w,(SCZ2CloudY16YX).w
+    clr.b (SCZ2EndState16YX).w
+    tst.b (SCZ2BossTest16YY).w
+    beq.s .normal16YY
+    move.w #7200,(SCZ2Clock16YQ).w
+    move.b #5,(SCZ2EndState16YX).w ; explicit boss-test shortcut only
+    clr.b (SCZ2BossTest16YY).w
+.normal16YY:
+    clr.b (Control_Locked_P2).w
+    ; P1 was released on landing; do not alter its movement or stats.
+    bra.w SCZ2Plane16YQ
+
+SCZ2Plane16YQ:
+    ; Clear the lower foreground PNT in two small DMA transfers, not art VRAM.
+    tst.b (SCZ2Clear16YQ).w
+    beq.s .clearDone
+    cmpi.l #VDP_Command_Buffer_Slot-14,(VDP_Command_Buffer_Slot).w
+    bhi.s .clearDone
+    movem.l d0-d3/a1,-(sp)
+    move.l #SCZ2BlankPNT16YQ,d1
+    move.w #VRAM_Plane_A_Name_Table_2P,d2
+    cmpi.b #2,(SCZ2Clear16YQ).w
+    beq.s .queue
+    addi.w #$800,d2
+.queue:
+    move.w #$400,d3
+    jsr (QueueDMATransfer).l
+    subq.b #1,(SCZ2Clear16YQ).w
+    movem.l (sp)+,d0-d3/a1
+.clearDone:
+    tst.b (Life_count_2P).w
+    beq.w .hidden
+    tst.b (GameOver_GameText+id).w
+    bne.w .hidden
+    cmpi.w #7200,(SCZ2Clock16YQ).w
+    bhs.w .finished16YW
+    tst.w (SCZ2Freeze16YQ).w
+    beq.s .fly
+    subq.w #1,(SCZ2Freeze16YQ).w
+    bne.w .sync ; 16YY: display frozen aircraft throughout death delay
+    move.w #10,(Ring_count_2P).w
+    move.b #1,(Update_HUD_rings_2P).w
+    move.w #180,(SCZ2Grace16YQ).w
+    bra.w .sync
+.fly:
+    tst.w (SCZ2Grace16YQ).w
+    beq.s .move
+    subq.w #1,(SCZ2Grace16YQ).w
+.move:
+    ; Same directional speed as CoopSkyPlaneDrive16AN, without Sonic's carrier physics.
+    move.b (Ctrl_2_Held).w,d2
+    move.w x_pos(a0),d0
+    btst #button_left,d2
+    beq.s .right
+    subq.w #2,d0
+.right:
+    btst #button_right,d2
+    beq.s .xclamp
+    addq.w #2,d0
+.xclamp:
+    cmpi.w #SCZ2CamX16YQ+$60,d0
+    bhs.s .xmax
+    move.w #SCZ2CamX16YQ+$60,d0
+.xmax:
+    cmpi.w #SCZ2CamX16YQ+$120,d0
+    bls.s .xstore
+    move.w #SCZ2CamX16YQ+$120,d0
+.xstore:
+    move.w d0,x_pos(a0)
+    move.w y_pos(a0),d0
+    btst #button_up,d2
+    beq.s .down
+    subq.w #2,d0
+.down:
+    btst #button_down,d2
+    beq.s .yclamp
+    addq.w #2,d0
+.yclamp:
+    cmpi.w #SCZ2CamY16YQ+$34,d0
+    bhs.s .ymax
+    move.w #SCZ2CamY16YQ+$34,d0
+.ymax:
+    cmpi.w #SCZ2CamY16YQ+$A8,d0
+    bls.s .ystore
+    move.w #SCZ2CamY16YQ+$A8,d0
+.ystore:
+    move.w d0,y_pos(a0)
+    addq.w #1,(SCZ2Clock16YQ).w
+    cmpi.w #7200,(SCZ2Clock16YQ).w
+    bhs.w .finished16YW
+    addq.w #1,(SCZ2Cloud16YQ).w
+    andi.w #$3FF,(SCZ2Cloud16YQ).w
+    bsr.w SCZ2SpawnWave16YQ
+    bra.s .sync
+.finished16YW:
+    ; Flight clock stays at 7200. No normal waves or enemy damage after this.
+    st (Control_Locked_P2).w
+    clr.w (Ctrl_2_Logical).w
+    clr.w (SCZ2Grace16YQ).w
+    bsr.w SCZ2Ending16YX
+    cmpi.b #5,(SCZ2EndState16YX).w
+    beq.s .hidden
+.sync:
+    ; Keep Sidekick position as a dummy, not a live Tails character.
+    move.w x_pos(a0),(Sidekick+x_pos).w
+    move.w y_pos(a0),(Sidekick+y_pos).w
+    tst.w (SCZ2Grace16YQ).w
+    beq.s .draw
+    btst #1,(SCZ2Grace16YQ+1).w
+    bne.s .hidden
+.draw:
+    jmp (DisplaySprite).l
+.hidden:
+    rts
+
+SCZ2Camera16YQ:
+    bsr.w SCZ2IsFlight16YQ
+    bne.s .done
+    move.l #(SCZ2CamX16YQ<<16),(Camera_X_pos_P2).w
+    move.l #(SCZ2CamY16YQ<<16),(Camera_Y_pos_P2).w
+    move.w #SCZ2CamX16YQ,(Tails_Min_X_pos).w
+    move.w #SCZ2CamX16YQ,(Tails_Max_X_pos).w
+    move.w #SCZ2CamY16YQ,(Tails_Min_Y_pos).w
+    move.w #SCZ2CamY16YQ,(Tails_Max_Y_pos).w
+    clr.w (Scroll_flags_P2).w
+    clr.w (Camera_X_pos_diff_P2).w
+    clr.w (Camera_Y_pos_diff_P2).w
+    moveq #0,d0
+.done:
+    rts
+
+SCZ2Scroll16YQ:
+    jsr (MTZ2P_Scroll16WU).l
+    bsr.w SCZ2IsFlight16YQ
+    bne.s .done
+    ; Keep the intro's vertical cloud phase instead of jumping to virtual Y/4.
+    ; Only the private lower scroll registers change; shared Plane B is untouched.
+    move.w (SCZ2CloudY16YX).w,d4
+    move.w d4,(Camera_BG_Y_pos_P2).w
+    subi.w #screen_height,d4
+    andi.w #$FFFE,d4
+    move.w d4,(Vscroll_Factor_P2_BG).w
+    move.w (SCZ2Cloud16YQ).w,d4
+    lsr.w #1,d4
+    move.w d4,(Camera_BG_X_pos_P2).w
+    neg.w d4
+    move.w #-$3000,d0
+    swap d0
+    move.w d4,d0
+    lea (Horiz_Scroll_Buf+(112-4)*4).w,a1
+    move.w #115,d1
+.loop:
+    move.l d0,(a1)+
+    dbf d1,.loop
+.done:
+    rts
+
+SCZ2P2Filter16YQ:
+    ; Screen-space title/HUD/game over still render; no world objects from Wing.
+    bsr.w SCZ2IsFlight16YQ
+    bne.s .allow
+    cmpa.w #MainCharacter,a0
+    beq.s .deny
+    move.b render_flags(a0),d0
+    andi.b #1<<render_flags.level_fg|1<<render_flags.level_bg,d0
+    beq.s .allow
+    cmpi.b #ObjID_Tornado,id(a0)
+    beq.s .allow
+    cmpi.b #ObjID_Balkiry,id(a0)
+    bne.s .deny
+    cmpi.b #$FD,subtype(a0)
+    beq.s .allow
+.deny:
+    moveq #1,d0
+    rts
+.allow:
+    moveq #0,d0
+    rts
+
+; 16YS: native SonLVL object/ring streams. X is 2 editor pixels per active
+; flight frame, including a $E0 look-ahead. Y is the existing flight Y offset.
+; World X motion remains 3 px/frame; horizontal ring spacing scales 3:2.
+; Cursors: SCZ2Wave = object byte offset, SCZ2Delay = ring byte offset.
+SCZ2SpawnWave16YQ:
+    movem.l d0-d7/a1-a3,-(sp)
+    moveq #0,d1 ; no loop reset: the route is consumed only once
+    move.w (SCZ2Clock16YQ).w,d7
+    cmpi.w #7200,d7
+    bhs.w .done
+    add.w d7,d7
+    addi.w #$E0,d7
+    lea (SCZ2Objects16YS).l,a2
+    moveq #0,d0
+    move.w (SCZ2Wave16YQ).w,d0
+    adda.l d0,a2
+.objLoop:
+    cmpa.l #SCZ2ObjectsEnd16YS,a2
+    bhs.w .rings
+    move.w (a2),d2
+    bmi.w .rings
+    cmp.w d7,d2
+    bhi.w .rings
+    addq.w #6,(SCZ2Wave16YQ).w
+    cmp.w d1,d2
+    blo.w .objNext
+    move.w 2(a2),d5
+    andi.w #$FFF,d5
+    cmpi.w #$DF,d5
+    bhi.w .objNext
+    moveq #0,d4 ; Balkiry
+    move.b 4(a2),d0
+    cmpi.b #ObjID_Balkiry,d0
+    beq.s .objSpawn
+    moveq #5,d4 ; Clucker
+    cmpi.b #ObjID_Clucker,d0
+    beq.s .objSpawn
+    moveq #6,d4 ; Base
+    cmpi.b #ObjID_CluckerBase,d0
+    beq.s .objSpawn
+    moveq #7,d4 ; Turret
+    cmpi.b #ObjID_WallTurret,d0
+    beq.s .objSpawn
+    cmpi.b #ObjID_Monitor,d0
+    bne.s .objNext
+    move.b 5(a2),d0
+    andi.b #$F,d0
+    moveq #2,d4
+    cmpi.b #4,d0
+    beq.s .objSpawn
+    moveq #3,d4
+    cmpi.b #2,d0
+    bne.s .objNext
+.objSpawn:
+    bsr.w SCZ2EditorX16YS
+    bsr.w SCZ2Alloc16YS
+    bne.s .objNext
+    bsr.w SCZ2InitActor16YS
+.objNext:
+    addq.l #6,a2
+    bra.w .objLoop
+.rings:
+    lea (SCZ2Rings16YS).l,a2
+    moveq #0,d0
+    move.w (SCZ2Delay16YQ).w,d0
+    adda.l d0,a2
+.ringLoop:
+    cmpa.l #SCZ2RingsEnd16YS,a2
+    bhs.w .done
+    move.w (a2),d2
+    bmi.w .done
+    cmp.w d7,d2
+    bhi.w .done
+    addq.w #4,(SCZ2Delay16YQ).w
+    cmp.w d1,d2
+    blo.s .ringNext
+    move.w 2(a2),d5
+    move.w d5,d6
+    rol.w #4,d6
+    andi.w #7,d6 ; 0..7 means 1..8 rings
+    move.w d5,d3
+    andi.w #$8000,d3 ; vertical flag
+    andi.w #$FFF,d5
+    bsr.w SCZ2EditorX16YS
+    moveq #1,d4
+.ringSpawn:
+    cmpi.w #$DF,d5
+    bhi.s .ringStep
+    bsr.w SCZ2Alloc16YS
+    bne.s .ringNext
+    bsr.w SCZ2InitActor16YS
+.ringStep:
+    tst.w d3
+    bne.s .vertical
+    addi.w #36,d2
+    bra.s .ringCount
+.vertical:
+    addi.w #24,d5
+.ringCount:
+    dbf d6,.ringSpawn
+.ringNext:
+    addq.l #4,a2
+    bra.w .ringLoop
+.done:
+    movem.l (sp)+,d0-d7/a1-a3
+    rts
+
+SCZ2EditorX16YS:
+    sub.w d7,d2
+    move.w d2,d0
+    asr.w #1,d0
+    add.w d0,d2
+    addi.w #SCZ2CamX16YQ+$150,d2
+    rts
+
+; Hard cap on private actors leaves dynamic slots for the upper screen.
+SCZ2Alloc16YS:
+    movem.l d1/d7/a2,-(sp)
+    lea (Dynamic_Object_RAM).w,a2
+    moveq #0,d1
+    move.w #(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d7
+.count:
+    cmpi.b #ObjID_Balkiry,id(a2)
+    bne.s .next
+    cmpi.b #$FD,subtype(a2)
+    bne.s .next
+    addq.w #1,d1
+.next:
+    lea next_object(a2),a2
+    dbf d7,.count
+    cmpi.w #12,d1
+    bhs.s .full
+    jsr (AllocateObject).l
+    movem.l (sp)+,d1/d7/a2
+    rts
+.full:
+    movem.l (sp)+,d1/d7/a2
+    moveq #1,d0
+    rts
+
+SCZ2InitActor16YS:
+    move.b #ObjID_Balkiry,id(a1)
+    move.b #$FD,subtype(a1)
+    move.b d4,SCZ2ActorKind16YQ(a1)
+    move.b #2,routine(a1)
+    move.b #1<<render_flags.level_fg,render_flags(a1)
+    move.b #3,priority(a1)
+    move.b #$20,width_pixels(a1)
+    move.w d2,x_pos(a1)
+    move.w d5,d0
+    addi.w #SCZ2CamY16YQ,d0
+    move.w d0,y_pos(a1)
+    clr.b collision_flags(a1)
+    clr.w SCZ2ActorLife16YQ(a1)
+    clr.w art_tile(a1)
+    cmpi.b #1,d4
+    bne.s .notRing
+    move.l #Obj25_MapUnc_12382,mappings(a1)
+    move.w #make_art_tile(ArtTile_ArtNem_Ring/2,1,0),art_tile(a1)
+    move.b #8,width_pixels(a1)
+    rts
+.notRing:
+    cmpi.b #2,d4
+    beq.s .monitor
+    cmpi.b #3,d4
+    beq.s .monitor
+    cmpi.b #5,d4
+    beq.s .clucker
+    cmpi.b #6,d4
+    beq.s .base
+    cmpi.b #7,d4
+    beq.s .turret
+    cmpi.b #8,d4
+    beq.s .cluckerShot
+    cmpi.b #9,d4
+    beq.s .turretShot
+    move.l #ObjAC_MapUnc_393CC,mappings(a1)
+    move.b #1,mapping_frame(a1)
+    rts
+.monitor:
+    move.l #Obj26_MapUnc_12D36,mappings(a1)
+    move.w #make_art_tile(ArtTile_ArtNem_Powerups/2,0,0),art_tile(a1)
+    move.b #5,mapping_frame(a1)
+    cmpi.b #3,d4
+    bne.s .done
+    move.b #3,mapping_frame(a1)
+.done:
+    rts
+.clucker:
+    move.l #ObjAD_Obj98_MapUnc_395B4,mappings(a1)
+    move.b #7,mapping_frame(a1)
+    rts
+.base:
+    move.l #ObjAD_Obj98_MapUnc_395B4,mappings(a1)
+    move.b #$C,mapping_frame(a1)
+    rts
+.turret:
+    move.l #ObjB8_Obj98_MapUnc_3BA46,mappings(a1)
+    move.b #1,mapping_frame(a1)
+    rts
+.cluckerShot:
+    move.l #ObjAD_Obj98_MapUnc_395B4,mappings(a1)
+    move.b #$D,mapping_frame(a1)
+    move.b #8,width_pixels(a1)
+    rts
+.turretShot:
+    move.l #ObjB8_Obj98_MapUnc_3BA46,mappings(a1)
+    move.b #3,mapping_frame(a1)
+    move.b #8,width_pixels(a1)
+    rts
+
+ ; 16YU: aim visually before firing, using existing converted WFZ frames.
+; These helpers are called only by the private SCZ2 actor dispatcher.
+SCZ2Aim16YU:
+    move.w (Sidekick+x_pos).w,d1
+    subi.w #36,d1
+    sub.w x_pos(a0),d1
+    move.w (Sidekick+y_pos).w,d2
+    sub.w y_pos(a0),d2
+    cmpi.b #7,SCZ2ActorKind16YQ(a0)
+    beq.s .turret
+    ; Clucker has horizontal head frames only: turn toward the cockpit.
+    bclr #render_flags.x_flip,render_flags(a0)
+    tst.w d1
+    bmi.s .cluckerFrame
+    bset #render_flags.x_flip,render_flags(a0)
+.cluckerFrame:
+    move.w SCZ2ActorLife16YQ(a0),d0
+    cmpi.w #16,d0
+    blo.s .idle
+    cmpi.w #40,d0
+    bhi.s .recoil
+    subi.w #16,d0
+    lsr.w #2,d0
+    cmpi.w #3,d0
+    bls.s .headFrame
+    moveq #3,d0
+.headFrame:
+    addq.w #8,d0
+    move.b d0,mapping_frame(a0)
+    rts
+.recoil:
+    cmpi.w #52,d0
+    bhs.s .idle
+    subi.w #41,d0
+    lsr.w #2,d0
+    neg.w d0
+    addi.w #10,d0
+    move.b d0,mapping_frame(a0)
+    rts
+.idle:
+    move.b #7,mapping_frame(a0)
+    rts
+.turret:
+    ; Original turret frames: 0 vertical, 1 down-left, 2 down-right.
+    ; The converted renderer supports Y flip for an upward-facing turret.
+    bclr #render_flags.x_flip,render_flags(a0)
+    bclr #render_flags.y_flip,render_flags(a0)
+    tst.w d2
+    bpl.s .absX
+    bset #render_flags.y_flip,render_flags(a0)
+    neg.w d2
+.absX:
+    moveq #1,d0
+    tst.w d1
+    bmi.s .left
+    moveq #2,d0
+    bra.s .verticalTest
+.left:
+    neg.w d1
+.verticalTest:
+    add.w d1,d1
+    cmp.w d2,d1
+    bhi.s .turretFrame
+    moveq #0,d0
+.turretFrame:
+    move.b d0,mapping_frame(a0)
+    rts
+
+; Fire once per pass, with muzzle aligned to the current aiming frame.
+SCZ2Fire16YS:
+    movem.l d0-d5/a1-a2,-(sp)
+    bsr.w SCZ2Alloc16YS
+    bne.w .done
+    move.w x_pos(a0),d2
+    move.w y_pos(a0),d5
+    subi.w #SCZ2CamY16YQ,d5
+    moveq #8,d4
+    cmpi.b #7,SCZ2ActorKind16YQ(a0)
+    beq.s .turretMuzzle
+    moveq #-20,d0
+    btst #render_flags.x_flip,render_flags(a0)
+    beq.s .cluckerMuzzle
+    neg.w d0
+.cluckerMuzzle:
+    add.w d0,d2
+    addi.w #11,d5
+    bra.s .spawn
+.turretMuzzle:
+    moveq #9,d4
+    moveq #0,d0
+    move.b mapping_frame(a0),d0
+    add.w d0,d0
+    lea SCZ2TurretMuzzle16YU(pc),a2
+    move.b (a2,d0.w),d1
+    ext.w d1
+    add.w d1,d2
+    move.b 1(a2,d0.w),d1
+    ext.w d1
+    btst #render_flags.y_flip,render_flags(a0)
+    beq.s .turretY
+    neg.w d1
+.turretY:
+    add.w d1,d5
+.spawn:
+    bsr.w SCZ2InitActor16YS
+    move.w (Sidekick+x_pos).w,d1
+    subi.w #36,d1
+    sub.w x_pos(a1),d1
+    move.w (Sidekick+y_pos).w,d2
+    sub.w y_pos(a1),d2
+    jsr (CalcAngle).l
+    jsr (CalcSine).l
+    ; 16YW: 3 pixels/frame, signed 8.8 fixed point.
+    move.w d0,d2
+    add.w d0,d0
+    add.w d2,d0
+    move.w d0,y_vel(a1)
+    move.w d1,d2
+    add.w d1,d1
+    add.w d2,d1
+    move.w d1,x_vel(a1)
+    move.w #SndID_PreArrowFiring,d0
+    jsr (PlaySound).l
+.done:
+    movem.l (sp)+,d0-d5/a1-a2
+    rts
+SCZ2TurretMuzzle16YU:
+    dc.b 0,24,-17,16,17,16
+    even
+
+SCZ2Actor16YQ:
+    bsr.w SCZ2IsFlight16YQ
+    bne.w .delete
+    cmpi.b #10,SCZ2ActorKind16YQ(a0)
+    beq.w SCZ2RocketActor16YX
+    cmpi.w #7200,(SCZ2Clock16YQ).w
+    bhs.w .delete ; remove only private lower-screen actors
+    tst.w (SCZ2Freeze16YQ).w
+    bne.w .display
+    tst.b (Life_count_2P).w
+    beq.w .display
+    tst.b (GameOver_GameText+id).w
+    bne.w .display
+    cmpi.b #4,SCZ2ActorKind16YQ(a0)
+    beq.w .explosion
+    cmpi.b #8,SCZ2ActorKind16YQ(a0)
+    bhs.s .moveShot16YT
+    subq.w #3,x_pos(a0)
+    tst.b SCZ2ActorKind16YQ(a0)
+    bne.s .bound
+    subq.w #1,x_pos(a0) ; 16YZ: Balkiry 4 px/frame instead of 5
+    bra.s .bound
+.moveShot16YT:
+    ; Private shots use both velocity axes; no additional scroll drift.
+    jsr (ObjectMove).l
+    cmpi.w #SCZ2CamX16YQ+$170,x_pos(a0)
+    bhi.w .delete
+    cmpi.w #SCZ2CamY16YQ-$30,y_pos(a0)
+    blo.w .delete
+    cmpi.w #SCZ2CamY16YQ+$110,y_pos(a0)
+    bhi.w .delete
+.bound:
+    cmpi.w #SCZ2CamX16YQ-$30,x_pos(a0)
+    blo.w .delete
+    cmpi.b #1,SCZ2ActorKind16YQ(a0)
+    bne.s .enemyAnim
+    move.b (Rings_anim_frame).w,mapping_frame(a0)
+    bra.s .distance
+.enemyAnim:
+    cmpi.b #5,SCZ2ActorKind16YQ(a0)
+    blo.s .distance
+    cmpi.b #8,SCZ2ActorKind16YQ(a0)
+    bhs.s .shotAge16ZF
+    cmpi.b #6,SCZ2ActorKind16YQ(a0)
+    beq.s .distance
+    ; 16ZF: start the 40-frame aiming countdown when the enemy centre
+    ; first crosses the right edge of the private 320-pixel viewport.
+    tst.w SCZ2ActorLife16YQ(a0)
+    bne.s .aimAge16ZF
+    cmpi.w #SCZ2CamX16YQ+screen_width,x_pos(a0)
+    bhs.s .distance
+.aimAge16ZF:
+    addq.w #1,SCZ2ActorLife16YQ(a0)
+    bsr.w SCZ2Aim16YU
+    cmpi.w #40,SCZ2ActorLife16YQ(a0)
+    bne.s .distance
+    bsr.w SCZ2Fire16YS
+    bra.s .distance
+.shotAge16ZF:
+    addq.w #1,SCZ2ActorLife16YQ(a0)
+.shotAnim:
+    move.w SCZ2ActorLife16YQ(a0),d0
+    lsr.w #2,d0
+    cmpi.b #9,SCZ2ActorKind16YQ(a0)
+    beq.s .turretAnim
+    andi.w #7,d0
+    addi.w #$D,d0
+    bra.s .shotFrame
+.turretAnim:
+    andi.w #1,d0
+    addq.w #3,d0
+.shotFrame:
+    move.b d0,mapping_frame(a0)
+.distance:
+    ; dx/dy to the plane origin. Cockpit x=-36,y=0; propeller x=20,y=20.
+    move.w x_pos(a0),d2
+    sub.w (Sidekick+x_pos).w,d2
+    move.w y_pos(a0),d3
+    sub.w (Sidekick+y_pos).w,d3
+    move.w d2,d0
+    subi.w #20,d0
+    addi.w #20,d0
+    cmpi.w #40,d0
+    bhs.s .cockpit
+    move.w d3,d0
+    subi.w #20,d0
+    addi.w #24,d0
+    cmpi.w #48,d0
+    bhs.s .cockpit
+    ; 16YZ: enemies and shots cannot be destroyed by the propeller.
+    ; Still check the cockpit in case the two collision regions overlap.
+    tst.b SCZ2ActorKind16YQ(a0)
+    beq.w .cockpit
+    cmpi.b #8,SCZ2ActorKind16YQ(a0)
+    bhs.w .cockpit
+    cmpi.b #5,SCZ2ActorKind16YQ(a0)
+    bhs.w .cockpit
+    bra.w .pickup
+.cockpit:
+    ; 16ZF: preserve existing ring pickup range, reduce only damage.
+    cmpi.b #1,SCZ2ActorKind16YQ(a0)
+    beq.s .cockpitRing16ZF
+    addi.w #36+8,d2
+    cmpi.w #16,d2
+    bhs.w .display
+    addi.w #8,d3
+    cmpi.w #16,d3
+    bhs.w .display
+    tst.b SCZ2ActorKind16YQ(a0)
+    beq.s .hurt
+    cmpi.b #5,SCZ2ActorKind16YQ(a0)
+    blo.w .display
+.hurt:
+    tst.w (SCZ2Grace16YQ).w
+    bne.w .display
+    bsr.w SCZ2Damage16YQ
+    bra.w .display ; 16YZ: the damaging enemy/shot survives cockpit contact
+.cockpitRing16ZF:
+    addi.w #36+20,d2
+    cmpi.w #40,d2
+    bhs.w .display
+    addi.w #20,d3
+    cmpi.w #40,d3
+    bhs.w .display
+.pickup:
+    cmpi.b #1,SCZ2ActorKind16YQ(a0)
+    bne.s .monitorHit
+    jsr (CollectRing_Tails).l
+    bra.w .delete
+.monitorHit:
+    addq.w #1,(Monitors_Broken_2P).w
+    cmpi.b #3,SCZ2ActorKind16YQ(a0)
+    beq.s .life
+    ; 10-ring reward using the original monitor implementation.
+    lea (Sidekick).w,a1
+    lea (Monitors_Broken_2P).w,a2
+    subq.w #1,(a2) ; super_ring already increments this counter
+    jsr (super_ring).l
+    bra.s .burst
+.life:
+    subq.w #1,(Monitors_Broken_2P).w
+    jsr (tails_1up).l
+    bra.s .burst
+.killEnemy: ; unreachable since 16YZ; retain size to preserve ROM addresses
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+.burst:
+    move.w #SndID_Explosion,d0
+    jsr (PlaySound).l
+    move.b #4,SCZ2ActorKind16YQ(a0)
+    move.l #Obj27_MapUnc_21120,mappings(a0)
+    clr.w art_tile(a0)
+    clr.b mapping_frame(a0)
+    clr.w SCZ2ActorLife16YQ(a0)
+    bra.w .display
+.explosion:
+    subq.w #3,x_pos(a0)
+    addq.w #1,SCZ2ActorLife16YQ(a0)
+    move.w SCZ2ActorLife16YQ(a0),d0
+    lsr.w #2,d0
+    cmpi.w #5,d0
+    bhs.w .delete
+    move.b d0,mapping_frame(a0)
+    bra.w .display
+
+    ; Long jumps to the original object functions.
+.delete:
+    jmp (DeleteObject).l
+.display:
+    jmp (DisplaySprite).l
+
+SCZ2Damage16YQ:
+    tst.w (Ring_count_2P).w
+    beq.s .death
+    move.w (Ring_count_2P).w,d0
+    subi.w #10,d0
+    bcc.s .store
+    moveq #0,d0
+.store:
+    move.w d0,(Ring_count_2P).w
+    move.b #1,(Update_HUD_rings_2P).w
+    move.w #120,(SCZ2Grace16YQ).w ; normal damage duration; flicker whole aircraft
+    move.w #SndID_RingSpill,d0
+    jmp (PlaySound).l ; no Obj37 scattered rings
+.death:
+    move.w #SndID_Hurt,d0
+    jsr (PlaySound).l
+    tst.b (Life_count_2P).w
+    beq.s .done
+    subq.b #1,(Life_count_2P).w
+    move.b #1,(Update_HUD_lives_2P).w
+    tst.b (Life_count_2P).w
+    beq.s .gameover
+    move.w #120,(SCZ2Freeze16YQ).w
+    rts
+.gameover:
+    ; Standard cooperative Game Over / Continue path, never VS menu.
+    movem.l a0,-(sp)
+    lea (Sidekick).w,a0
+    move.b #ObjID_GameOver,(GameOver_GameText+id).w
+    move.b #ObjID_GameOver,(GameOver_OverText+id).w
+    move.b #1,(GameOver_OverText+mapping_frame).w
+    move.w a0,(GameOver_GameText+parent).w
+    clr.b (Time_Over_flag_2P).w
+    st (Control_Locked).w
+    clr.w (Ctrl_1_Logical).w
+    jsr (Obj02_Finished).l
+    movem.l (sp)+,a0
+.done:
+    rts
+    even
+
+; 16YX: automatic rocket pickup. State stays in unused Sidekick OST.
+SCZ2Ending16YX:
+    movem.l d0-d7/a1-a3,-(sp)
+    moveq #0,d0
+    move.b (SCZ2EndState16YX).w,d0
+    beq.s .centreInit
+    cmpi.b #1,d0
+    beq.s .centre
+    cmpi.b #2,d0
+    beq.w .spawn
+    cmpi.b #3,d0
+    beq.w .approach
+    cmpi.b #4,d0
+    beq.w .exit
+    bra.w .done
+.centreInit:
+    bsr.w SCZ2RocketMarker16ZA
+    move.b #1,(SCZ2EndState16YX).w
+.centre:
+    ; One pixel per frame per axis, exact clamp to the middle of the lane.
+    move.w #SCZ2CamX16YQ+$A0,d0
+    cmp.w x_pos(a0),d0
+    beq.s .centreY
+    bhi.s .centreRight
+    subq.w #1,x_pos(a0)
+    bra.s .centreY
+.centreRight:
+    addq.w #1,x_pos(a0)
+.centreY:
+    move.w y_vel(a0),d0
+    cmp.w y_pos(a0),d0
+    beq.s .centreCheck
+    bhi.s .centreDown
+    subq.w #1,y_pos(a0)
+    bra.s .centreCheck
+.centreDown:
+    addq.w #1,y_pos(a0)
+.centreCheck:
+    bsr.w .cloud
+    cmpi.w #SCZ2CamX16YQ+$A0,x_pos(a0)
+    bne.w .done
+    move.w y_vel(a0),d0
+    cmp.w y_pos(a0),d0
+    bne.w .done
+    ; 5 pairs in the unused aquatic bubble bank; 2 pairs after HScroll.
+    ; Both transfers must fit the queue before proceeding. No terrain rewrite.
+    cmpi.l #VDP_Command_Buffer_Slot-28,(VDP_Command_Buffer_Slot).w
+    bhi.w .done
+    move.l #SCZ2RocketArt16YX,d1
+    move.w #$BD00,d2
+    move.w #$A0,d3
+    jsr (QueueDMATransfer).l
+    move.l #SCZ2RocketArt16YX+$140,d1
+    move.w #$FF80,d2
+    move.w #$40,d3
+    jsr (QueueDMATransfer).l
+    move.b #2,(SCZ2EndState16YX).w
+    bra.s .done
+.spawn:
+    ; A VBlank has elapsed since the art was queued. Retry if slots are full.
+    bsr.w .cloud
+    bsr.w SCZ2Alloc16YS
+    bne.s .done
+    moveq #10,d4
+    move.w x_vel(a0),d2
+    move.w y_vel(a0),d5
+    subi.w #SCZ2CamY16YQ-$14,d5
+    bsr.w SCZ2InitActor16YS
+    move.l #SCZ2RocketMap16YX,mappings(a1)
+    clr.b mapping_frame(a1)
+    move.b #$20,width_pixels(a1)
+    move.b #3,(SCZ2EndState16YX).w
+    bra.s .done
+.approach:
+    bsr.s .cloud
+    addq.w #1,x_pos(a0)
+    bra.s .done
+.exit:
+    ; Freeze cloud scroll; leave the viewport fully to the right.
+    addq.w #3,x_pos(a0)
+    cmpi.w #SCZ2CamX16YQ+$1B0,x_pos(a0)
+    blo.s .done
+    move.b #5,(SCZ2EndState16YX).w
+    bra.s .done
+.cloud:
+    addq.w #1,(SCZ2Cloud16YQ).w
+    andi.w #$3FF,(SCZ2Cloud16YQ).w
+    rts
+.done:
+    movem.l (sp)+,d0-d7/a1-a3
+    rts
+
+; Marker F0 is a private ending prop, never a normal enemy.
+; X is relative to the end of the 7200-frame route ($3920), Y is rocket centre.
+; Clamp the editable offsets to keep the cinematic inside the viewport.
+SCZ2RocketMarker16ZA:
+    move.w #SCZ2CamX16YQ+$160,x_vel(a0)
+    move.w #SCZ2CamY16YQ+$70,y_vel(a0)
+    lea (SCZ2Objects16YS).l,a2
+.scan:
+    cmpa.l #SCZ2ObjectsEnd16YS,a2
+    bhs.s .done
+    move.w (a2),d2
+    bmi.s .done
+    cmpi.b #$F0,4(a2)
+    beq.s .found
+    addq.l #6,a2
+    bra.s .scan
+.found:
+    subi.w #$3920,d2
+    move.w d2,d0
+    asr.w #1,d0
+    add.w d0,d2
+    addi.w #$160,d2
+    cmpi.w #$150,d2
+    bge.s .xmin
+    move.w #$150,d2
+.xmin:
+    cmpi.w #$200,d2
+    ble.s .xmax
+    move.w #$200,d2
+.xmax:
+    addi.w #SCZ2CamX16YQ,d2
+    move.w d2,x_vel(a0)
+    move.w 2(a2),d0
+    andi.w #$FFF,d0
+    cmpi.w #$48,d0
+    bhs.s .ymin
+    move.w #$48,d0
+.ymin:
+    cmpi.w #$9C,d0
+    bls.s .ymax
+    move.w #$9C,d0
+.ymax:
+    addi.w #SCZ2CamY16YQ-$14,d0
+    move.w d0,y_vel(a0)
+.done:
+    rts
+    even
+
+SCZ2RocketActor16YX:
+    cmpi.b #3,(SCZ2EndState16YX).w
+    beq.s .approach
+    ; 16ZB: rocket and base are a single prop. Remove both on pickup.
+    bra.s .delete
+.approach:
+    subq.w #2,x_pos(a0)
+    ; Nose +28 meets rocket's left edge (-28). Both on the same Y lane.
+    move.w x_pos(a0),d0
+    sub.w (Sidekick+x_pos).w,d0
+    cmpi.w #56,d0
+    bgt.s .draw
+    move.b #4,(SCZ2EndState16YX).w
+    move.w #SndID_EnterGiantRing,d0
+    jsr (PlaySound).l
+.delete:
+    jmp (DeleteObject).l
+.draw:
+    jmp (DisplaySprite).l
+    even
+; Original ObjB2_b frame 0, split into 3+2+2 columns for disjoint free VRAM.
+; Palette 1; the native interlace SAT routine reads the absolute pair word.
+SCZ2RocketMap16YX:
+    dc.w .frame-SCZ2RocketMap16YX,.base-SCZ2RocketMap16YX
+.frame:
+    dc.w 5
+    dc.b -8,9
+    dc.w 0,$22F4,-28
+    dc.b -8,5
+    dc.w 0,$22F7,-4
+    dc.b -8,5
+    dc.w 0,$23FE,12
+    ; Clucker Base frame $C: original converted pairs, 16 pixels below rocket.
+    dc.b 8,9
+    dc.w 0,$61AB,-24
+    dc.b 8,9
+    dc.w 0,$69AB,0
+.base:
+    dc.w 2
+    dc.b 8,9
+    dc.w 0,$61AB,-24
+    dc.b 8,9
+    dc.w 0,$69AB,0
+    even
+    cnop 0,$200
+SCZ2RocketArt16YX:
+    BINCLUDE "art/uncompressed/SCZ_2P_Rocket16YX.bin"
+    even
+SCZ2Objects16YS: BINCLUDE "level/objects/SCZ_2_2P.bin"
+SCZ2ObjectsEnd16YS:
+    even
+SCZ2Rings16YS: BINCLUDE "level/rings/SCZ_2_2P.bin"
+SCZ2RingsEnd16YS:
+    even
+    cnop 0,$800
+SCZ2BlankPNT16YQ:
+    ; 16YR: tile $15C is transparent in the fixed WFZ 2P atlas ($5700).
+    ; Tile zero is metallic art, not blank. Keep the shared Plane B visible.
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+    dc.w $215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C,$215C
+
+    even
+
+
+; 16ZH: cooperative act Results uses exact zone+act ID, not legacy VS index.
+; Keep original fallback for non-campaign IDs. Death Egg epilogue flag wins
+; even if the ending/credits changed Current_ZoneAndAct.
+WFZResultHeader16ZG:
+    cmpi.b #2,(DEZCoopState16YO).w
+    bne.s .lookup
+    lea (ZHResultName_death_egg1).l,a1
+    bra.s .draw
+.lookup:
+    move.w (Current_ZoneAndAct).w,d0
+    lea (ZHResultTable).l,a1
+    moveq #(ZHResultTableEnd-ZHResultTable)/4-1,d7
+.search:
+    cmp.w (a1),d0
+    beq.s .found
+    addq.l #4,a1
+    dbf d7,.search
+    bra.s .stock
+.found:
+    move.w 2(a1),d1
+    lea (ZHResultTable).l,a1
+    adda.w d1,a1
+.draw:
+    lea (Chunk_Table+$1E0).l,a2
+    jsr (CoopClearResultRow).l
+    ; Menu text count byte is length-1. Center in the 40-tile row.
+    moveq #0,d1
+    move.b (a1),d1
+    addq.w #1,d1
+    move.w #40,d2
+    sub.w d1,d2
+    andi.w #$FFFE,d2
+    addi.w #$1E0,d2
+    moveq #0,d0
+    jmp (loc_8698).l
+.stock:
+    move.w #$1F2,d2
+    moveq #0,d0
+    jsr (sub_8672).l
+    move.w #$216,d2
+    moveq #0,d1
+    move.b (Current_Act_2P).w,d1
+    addq.b #1,d1
+    jmp (sub_86B0).l
+    even
+ZHResultTable:
+    dc.w emerald_hill_zone_act_1,ZHResultName_emerald_hill1-ZHResultTable
+    dc.w emerald_hill_zone_act_2,ZHResultName_emerald_hill2-ZHResultTable
+    dc.w chemical_plant_zone_act_1,ZHResultName_chemical_plant1-ZHResultTable
+    dc.w chemical_plant_zone_act_2,ZHResultName_chemical_plant2-ZHResultTable
+    dc.w aquatic_ruin_zone_act_1,ZHResultName_aquatic_ruin1-ZHResultTable
+    dc.w aquatic_ruin_zone_act_2,ZHResultName_aquatic_ruin2-ZHResultTable
+    dc.w casino_night_zone_act_1,ZHResultName_casino_night1-ZHResultTable
+    dc.w casino_night_zone_act_2,ZHResultName_casino_night2-ZHResultTable
+    dc.w hill_top_zone_act_1,ZHResultName_hill_top1-ZHResultTable
+    dc.w hill_top_zone_act_2,ZHResultName_hill_top2-ZHResultTable
+    dc.w mystic_cave_zone_act_1,ZHResultName_mystic_cave1-ZHResultTable
+    dc.w mystic_cave_zone_act_2,ZHResultName_mystic_cave2-ZHResultTable
+    dc.w oil_ocean_zone_act_1,ZHResultName_oil_ocean1-ZHResultTable
+    dc.w oil_ocean_zone_act_2,ZHResultName_oil_ocean2-ZHResultTable
+    dc.w metropolis_zone_act_1,ZHResultName_metropolis1-ZHResultTable
+    dc.w metropolis_zone_act_2,ZHResultName_metropolis2-ZHResultTable
+    dc.w metropolis_zone_act_3,ZHResultName_metropolis3-ZHResultTable
+    dc.w sky_chase_zone_act_1,ZHResultName_sky_chase1-ZHResultTable
+    dc.w wing_fortress_zone_act_1,ZHResultName_wing_fortress1-ZHResultTable
+    dc.w death_egg_zone_act_1,ZHResultName_death_egg1-ZHResultTable
+ZHResultTableEnd:
+ZHResultName_emerald_hill1: ; EMERALD HILL ZONE * 1 *
+    dc.b $16,$22,$2A,$22,$2F,$1E,$29,$21,$00,$25,$26,$29,$29,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_emerald_hill2: ; EMERALD HILL ZONE * 2 *
+    dc.b $16,$22,$2A,$22,$2F,$1E,$29,$21,$00,$25,$26,$29,$29,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_chemical_plant1: ; CHEMICAL PLANT ZONE * 1 *
+    dc.b $18,$20,$25,$22,$2A,$26,$20,$1E,$29,$00,$2D,$29,$1E,$2B,$31,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_chemical_plant2: ; CHEMICAL PLANT ZONE * 2 *
+    dc.b $18,$20,$25,$22,$2A,$26,$20,$1E,$29,$00,$2D,$29,$1E,$2B,$31,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_aquatic_ruin1: ; AQUATIC RUIN ZONE * 1 *
+    dc.b $16,$1E,$2E,$32,$1E,$31,$26,$20,$00,$2F,$32,$26,$2B,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_aquatic_ruin2: ; AQUATIC RUIN ZONE * 2 *
+    dc.b $16,$1E,$2E,$32,$1E,$31,$26,$20,$00,$2F,$32,$26,$2B,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_casino_night1: ; CASINO NIGHT ZONE * 1 *
+    dc.b $16,$20,$1E,$30,$26,$2B,$2C,$00,$2B,$26,$24,$25,$31,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_casino_night2: ; CASINO NIGHT ZONE * 2 *
+    dc.b $16,$20,$1E,$30,$26,$2B,$2C,$00,$2B,$26,$24,$25,$31,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_hill_top1: ; HILL TOP ZONE * 1 *
+    dc.b $12,$25,$26,$29,$29,$00,$31,$2C,$2D,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_hill_top2: ; HILL TOP ZONE * 2 *
+    dc.b $12,$25,$26,$29,$29,$00,$31,$2C,$2D,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_mystic_cave1: ; MYSTIC CAVE ZONE * 1 *
+    dc.b $15,$2A,$36,$30,$31,$26,$20,$00,$20,$1E,$33,$22,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_mystic_cave2: ; MYSTIC CAVE ZONE * 2 *
+    dc.b $15,$2A,$36,$30,$31,$26,$20,$00,$20,$1E,$33,$22,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_oil_ocean1: ; OIL OCEAN ZONE * 1 *
+    dc.b $13,$2C,$26,$29,$00,$2C,$20,$22,$1E,$2B,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_oil_ocean2: ; OIL OCEAN ZONE * 2 *
+    dc.b $13,$2C,$26,$29,$00,$2C,$20,$22,$1E,$2B,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_metropolis1: ; METROPOLIS ZONE * 1 *
+    dc.b $14,$2A,$22,$31,$2F,$2C,$2D,$2C,$29,$26,$30,$00,$37,$2C,$2B,$22,$00,$1A,$00,$11,$00,$1A
+ZHResultName_metropolis2: ; METROPOLIS ZONE * 2 *
+    dc.b $14,$2A,$22,$31,$2F,$2C,$2D,$2C,$29,$26,$30,$00,$37,$2C,$2B,$22,$00,$1A,$00,$12,$00,$1A
+ZHResultName_metropolis3: ; METROPOLIS ZONE * 3 *
+    dc.b $14,$2A,$22,$31,$2F,$2C,$2D,$2C,$29,$26,$30,$00,$37,$2C,$2B,$22,$00,$1A,$00,$13,$00,$1A
+ZHResultName_sky_chase1: ; SKY CHASE ZONE (16ZJ: no act number)
+    dc.b $0D,$30,$28,$36,$00,$20,$25,$1E,$30,$22,$00,$37,$2C,$2B,$22
+    dc.b 0,0,0,0,0,0 ; retain subsequent header addresses
+ZHResultName_wing_fortress1: ; WING FORTRESS ZONE
+    dc.b $11,$34,$26,$2B,$24,$00,$23,$2C,$2F,$31,$2F,$22,$30,$30,$00,$37,$2C,$2B,$22
+ZHResultName_death_egg1: ; DEATH EGG ZONE
+    dc.b $0D,$21,$22,$1E,$31,$25,$00,$22,$24,$24,$00,$37,$2C,$2B,$22
+    even
+
+ ; 16ZJ: final act screen pass after the Sonic/Tails column labels.
+; DEZ (including post-credits) and SCZ have no act suffix in Results.
+; Called in place of BSR.W loc_8698 / RTS; original label draw is retained.
+ZIFinalResultHeader:
+    jsr (loc_8698).l
+    cmpi.b #2,(DEZCoopState16YO).w
+    beq.s .deathEgg
+    cmpi.b #death_egg_zone,(Current_Zone).w
+    beq.s .deathEgg
+    cmpi.b #sky_chase_zone,(Current_Zone).w
+    bne.s .done
+    lea (ZHResultName_sky_chase1).l,a1
+    bra.s .draw
+.deathEgg:
+    lea (ZHResultName_death_egg1).l,a1
+.draw:
+    lea (Chunk_Table+$1E0).l,a2
+    jsr (CoopClearResultRow).l
+    move.w #$1FA,d2 ; row 6, column 13 (14 characters centered)
+    moveq #0,d0
+    jmp (loc_8698).l
+.done:
+    rts
     even
 
 ; end of 'ROM'  
