@@ -2387,7 +2387,7 @@ ProcessDPLC2:
 
 ; loc_1714:
 ProcessDPLC_Main:
-	lea	(VDP_control_port).l,a4
+	jsr	(CoopHudPLCWrite16ZY).l
 	lsl.l	#2,d0		; set up target VRAM address
 	lsr.w	#2,d0
 	ori.w	#vdpComm($0000,VRAM,WRITE)>>16,d0
@@ -4852,7 +4852,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(MTZ2P_Title16WU).l
+	jsr	(CoopTitleCPZWater16ZY).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -5439,7 +5439,7 @@ Level_ClrHUD:
 	move.b	d0,(Extra_life_flags_2P).w			; and ditto
 ; loc_41E4:
 Level_FromCheckpoint:
-	jsr	(CoopSuperGateReset16ZN).l	; 16ZN: reset per-act gate flags, preserve original restore
+	jsr	(CoopSuperHudReset16ZX).l	; 16ZX: invalidate HUD art, then original 16ZN reset
 	move.b	d0,(Time_Over_flag).w				; clear time over flag
 	move.b	d0,(Time_Over_flag_2P).w			; ditto for player 2
 	move.b	d0,(SlotMachine_Routine).w			; clear CNZ slots routine
@@ -36486,7 +36486,7 @@ BuildSprites_P1_NextObj:
 BuildSprites_P1_NextLevel:
 	lea	object_display_list_size(a4),a4
 	dbf	d7,BuildSprites_P1_LevelLoop
-	jsr	(CoopAirSatP1_16WS).l
+	jsr	(CoopSuperHudLast16ZX).l
 	; Terminate the sprite list.
 	; If the sprite list is full, then set the link field of the last
 	; entry to 0. Otherwise, push the next sprite offscreen and set its
@@ -43362,6 +43362,7 @@ Sonic_Jump:
 	move.b	#AniIDSonAni_Roll,anim(a0)	; use "jumping" animation
 	bset	#status.player.rolling,status(a0)
 	addq.w	#5,y_pos(a0)
+	jmp	(CoopSuperJump16ZS).l
 
 return_1AAE6:
 	rts
@@ -43369,7 +43370,7 @@ return_1AAE6:
 ; loc_1AAE8:
 Sonic_RollJump:
 	bset	#status.player.rolljumping,status(a0)	; set the rolling+jumping flag
-	rts
+	jmp	(CoopSuperJump16ZS).l
 ; End of function Sonic_Jump
 
 
@@ -43399,7 +43400,11 @@ Sonic_JumpHeight:
 	move.w	d1,y_vel(a0)	; immediately reduce Sonic's upward speed to d1
 +
 	tst.b	y_vel(a0)		; is Sonic exactly at the height of his jump?
-	beq.s	Sonic_CheckGoSuper	; if yes, test for turning into Super Sonic
+	bne.s	.noPeak16ZS
+	jmp	(CoopSuperPeak16ZS).l
+	nop	; retain 16ZR ROM addresses
+	nop
+.noPeak16ZS:
 	rts
 ; ---------------------------------------------------------------------------
 ; loc_1AB22:
@@ -60428,7 +60433,7 @@ loc_26C1C:
 	jsr	(MTZ2P_PlatformSolid16WZ).l
 	move.w	objoff_34(a0),d0
 	andi.w	#$FF80,d0
-	jsr	(MTZ2P_PlatformRange16WZ).l
+	jsr	(MTZPlatformRange17E).l
 	bhi.s	loc_26C66
 	jmp	(DisplaySprite).l
 ; ===========================================================================
@@ -60644,8 +60649,8 @@ loc_26E3C:
 ; ===========================================================================
 
 loc_26E4A:
-	tst.b	objoff_38(a0)
-	bne.s	loc_26E84
+	jmp	(MTZPlatformTravel17E).l
+MTZPlatformNativeForward17E:
 	addq.w	#2,x_pos(a0)
 	cmpi.b	#metropolis_zone_2,(Current_Zone).w
 	bne.s	loc_26E74
@@ -71390,7 +71395,7 @@ Obj56_Init:
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_chop_1
-	move.w	#make_art_tile($5EA,1,0),art_tile(a1)
+	move.w	#make_art_tile($5EC,1,0),art_tile(a1)
 .bossTileOriginal_chop_1:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
@@ -71651,7 +71656,7 @@ loc_2F3A2:	; Obj56_VehicleMain_SubA_0:
 	move.w	#make_art_tile(ArtTile_ArtNem_EggChoppers,1,0),art_tile(a1)
 	tst.w	(Two_player_mode).w
 	beq.s	.bossTileOriginal_chop_0
-	move.w	#make_art_tile($5EA,1,0),art_tile(a1)
+	move.w	#make_art_tile($5EC,1,0),art_tile(a1)
 .bossTileOriginal_chop_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
@@ -97067,7 +97072,7 @@ BuildHUD_P1_Continued:
 	subq.w	#1,d1
 	jsrto	JmpTo_DrawSprite_2P_Loop
 	moveq	#0,d4
-	rts
+	jmp	(CoopSuperHudMark16ZZ).l	; 16ZZ: mark the end of the original HUD in the P1 SAT
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
 
@@ -100356,7 +100361,7 @@ PlrList_EhzBoss_End
 ;  B: $E000-$EFFF, B2P: $8000-$8FFF. Nunca escrever nesses mapas.
 ;  Eggpod: $7400-$7FFF (96 tiles, ja usado em 15C)
 ;  EHZBoss: $B000-$BFFF (128 tiles, area livre)
-;  EggChoppers: $BD40-$BFBF ($5EA-$5FD, 20 tiles, dentro do banco compactado)
+;  EggChoppers: $BD80-$BFFF ($5EC-$5FF, 20 tiles, dentro do banco compactado)
 ;  FieryExplosion: $9280-$9EFF (100 tiles, apenas sprites temporarios)
 ; 16GI: helice realocada fora da poeira Tails $48C, sem suprimir
 ; derrapagem. Explosao continua compartilhando $494-$4F7.
@@ -100364,7 +100369,7 @@ PlrList_EhzBoss_End
 PlrList_EhzBoss_Coop: plrlistheader
 	plreq ArtTile_ArtNem_Eggpod_1, ArtNem_Eggpod
 	plreq $580, ArtNem_EHZBoss_CoopCompact
-	plreq $5EA, ArtNem_EggChoppers
+	plreq $5EC, ArtNem_EggChoppers
 	plreq $494, ArtNem_FieryExplosion
 PlrList_EhzBoss_Coop_End
 ; TESTE 16CE - libertacao da capsula EHZ2 split sem sobrescrever a carcaca.
@@ -104270,7 +104275,7 @@ CPZ2P_TailsHurtWaterExit16IV:
 SonicHurtDMASafe16KQ:
 	; 16UI: six-byte fixed-size dispatch. Keeps every existing ROM
 	; offset and the original 16KQ hurt handling intact.
-	jmp	(ARZ2P_SonicRun30DMASafe16UI).l
+	jmp	(CoopSonicLoopDMASafe17B).l
 	cmpi.b	#$4E,d0
 	bne.s	.original
 	tst.w	(Two_player_mode_copy).w
@@ -105567,9 +105572,9 @@ ARZBossWallsAndOOZ16VO:
 .before:
     cmpi.b #4,(Dynamic_Resize_Routine).w
     blo.s .right
-    cmpi.w #$2A60,x_pos(a0)
+    cmpi.w #$2A58,x_pos(a0)
     bhs.s .right
-    move.w #$2A60,x_pos(a0)
+    move.w #$2A58,x_pos(a0)
     bra.s .stop
 .right:
     cmp.w x_pos(a0),d0
@@ -106516,6 +106521,7 @@ CoopAirShortcutStart16WS:
     cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
     bne.s .air16XR
     clr.b ($FFFFFF61).w
+    ; 17E: existing RIGHT+A+C+START is the platform test, checkpoint before X=$2640.
     move.w #$25C0,d1
     move.w #$04AD,d0
     move.w d1,(MainCharacter+x_pos).w
@@ -107134,7 +107140,7 @@ MTZ16WU_BuildSprites_P1_NextObj:
 MTZ16WU_BuildSprites_P1_NextLevel:
 	lea	object_display_list_size(a4),a4
 	dbf	d7,MTZ16WU_BuildSprites_P1_LevelLoop
-	jsr	(CoopAirSatP1_16WS).l
+	jsr	(CoopSuperHudLast16ZX).l
 	; Terminate the sprite list.
 	; If the sprite list is full, then set the link field of the last
 	; entry to 0. Otherwise, push the next sprite offscreen and set its
@@ -111315,6 +111321,417 @@ CoopSuperGateRefreshMusic16ZN:
     jmp (CoopRefreshActiveMusic16FV).l
 .done:
     rts
+    even
+
+
+; ===========================================================================
+; 16ZV - Revised B glyph only. B-jump apex trigger retained.
+; Existing HUD only: $6CC..$6D1 ($D980..$DA3F), former SCORE letters.
+; 2P interlace: three 8x16 cells, one SAT entry. 24x16 native interlace pixels; 24x8 logical scanlines.
+; No new objects, palette changes, PLCs or sprite art banks.
+; 1P and shared arenas remain untouched. Do not draw during Sky Chase.
+; ===========================================================================
+CoopSuperJump16ZS:
+    tst.w (Two_player_mode_copy).w
+    beq.s .done
+    btst #button_B,(Ctrl_1_Press_Logical).w
+    beq.s .done
+    bset #1,jumping(a0) ; latch B only after a successful normal jump
+.done:
+    rts
+
+CoopSuperPeak16ZS:
+    tst.w (Two_player_mode_copy).w
+    beq.s .activate
+    bclr #1,jumping(a0) ; consume B-jump latch at original apex
+    beq.s .done
+.activate:
+    jmp (Sonic_CheckGoSuper).l
+.done:
+    rts
+
+; d0 = 0 hidden, 1 dim, 2 ready. Mirror the existing Super eligibility
+; checks including separate finish gates and Sonic-only WFZ rings.
+CoopSuperHudState16ZS:
+    moveq #0,d0
+    tst.w (Two_player_mode_copy).w
+    beq.w .hidden
+    tst.w (Two_player_mode).w
+    beq.w .hidden
+    cmpi.b #GameModeID_Level,(Game_Mode).w
+    bne.w .hidden
+    cmpi.w #sky_chase_zone_act_1,(Current_ZoneAndAct).w
+    beq.w .hidden
+    tst.b (Super_Sonic_flag).w
+    bne.w .hidden
+    tst.b (Update_HUD_timer).w
+    beq.w .hidden
+    tst.b (Boss_defeated_flag).w
+    bne.w .hidden
+    jsr (WFZBossActive16YJ).l
+    beq.s .bossOk
+    tst.b (Current_Boss_ID).w
+    bne.w .hidden
+.bossOk:
+    cmpi.b #wing_fortress_zone,(Current_Zone).w
+    bne.s .normal
+    tst.b (WFZGateReached16YY).w
+    bne.s .hidden
+    bra.s .solo
+.normal:
+    btst #0,(CoopSuperGateFlags16ZN).w
+    bne.s .hidden
+    btst #1,(CoopSuperGateFlags16ZN).w
+    bne.s .solo
+    tst.b (Update_HUD_timer_2P).w
+    beq.s .solo
+    move.w (Ring_count).w,d0
+    add.w (Ring_count_2P).w,d0
+    bra.s .rings
+.solo:
+    move.w (Ring_count).w,d0
+.rings:
+    cmpi.b #7,(Emerald_count).w
+    bne.w .hidden
+    cmpi.w #50,d0
+    blo.s .dim
+    moveq #2,d0
+    rts
+.dim:
+    moveq #1,d0
+    rts
+.hidden:
+    moveq #0,d0
+    rts
+
+CoopSuperHud16ZS:
+    ; Use only one SAT entry, and give all other DMA callers four slots.
+    cmpi.b #79,d5
+    bhs.w .return
+    movem.l d0-d3/a1,-(sp)
+    bsr.w CoopSuperHudState16ZS
+    tst.b d0
+    beq.s .restore
+    movea.l (VDP_Command_Buffer_Slot).w,a1
+    cmpa.w #VDP_Command_Buffer_Slot-4*14,a1
+    bhs.s .restore
+    ; Skip when the queue is busy instead of drawing stale data.
+    move.l #CoopSuperHudDim16ZS,d1
+    cmpi.b #2,d0
+    bne.s .queue
+    move.l #CoopSuperHudReady16ZS,d1
+.queue:
+    move.w #$D980,d2
+    move.w #96,d3 ; 6 tiles * 16 words, 192 bytes
+    jsr (QueueDMATransfer).l
+    ; Upper right, 24 pixels wide, 8 visible scanlines (16 interlace rows).
+    move.w #spriteScreenPositionY2P(16),(a2)+
+    move.b #8,(a2)+ ; size 3x1 (8x16 cells)
+    addq.b #1,d5
+    move.b d5,(a2)+
+    move.w #make_art_tile_2p($6CC,1,1),(a2)+
+    move.w #spriteScreenPositionX(280),(a2)+
+.restore:
+    movem.l (sp)+,d0-d3/a1
+.return:
+    rts
+    even
+
+CoopSuperHudReady16ZS:
+    binclude "art/uncompressed/Coop Super HUD Ready 16ZV.bin"
+CoopSuperHudDim16ZS:
+    binclude "art/uncompressed/Coop Super HUD Dim 16ZV.bin"
+    even
+
+; ===========================================================================
+; 16ZX - cache the S+B graphics and append last to P1 SAT, after air digit.
+; F7A8 is unused in this disassembly (F7AA=Current_Boss_ID).
+; 0=invalid, $A1=dim, $A2=ready. One byte, no changes to RAM layout.
+; No changes to graphics, VRAM destination, Super activation or P2 SAT.
+; ===========================================================================
+CoopSuperHudCache16ZX = $FFFFF7A8
+CoopSuperHudReset16ZX:
+    clr.b (CoopSuperHudCache16ZX).w
+    jmp (CoopSuperGateReset16ZN).l
+
+CoopSuperHudLast16ZX:
+    jsr (CoopAirSatP1_16WS).l ; keep existing air digit and its priority
+    movem.l d0-d3/a1,-(sp)
+    tst.b (Level_started_flag).w
+    beq.w .invalidate
+    bsr.w CoopSuperHudState16ZS
+    tst.b d0
+    beq.w .invalidate
+    ; 16ZY: only defer for a PLC that intersects the HUD art range.
+    jsr (CoopHudPLCOverlap16ZY).l
+    bne.w .invalidate
+    nop
+    nop
+    nop
+    ; All original sprites have already been built. Keep the spare SAT entry.
+    cmpi.b #79,d5
+    bhs.w .restore
+    ori.b #$A0,d0
+    cmp.b (CoopSuperHudCache16ZX).w,d0
+    beq.s .draw
+    ; Only a changed state needs DMA. Leave four slots for other callers.
+    movea.l (VDP_Command_Buffer_Slot).w,a1
+    cmpa.w #VDP_Command_Buffer_Slot-4*14,a1
+    bhs.s .restore
+    move.l #CoopSuperHudDim16ZS,d1
+    cmpi.b #$A2,d0
+    bne.s .queue
+    move.l #CoopSuperHudReady16ZS,d1
+.queue:
+    move.b d0,(CoopSuperHudCache16ZX).w
+    move.w #$D980,d2
+    move.w #96,d3
+    jsr (QueueDMATransfer).l
+.draw:
+    jsr (CoopSuperHudDraw16ZZ).l
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    bra.s .restore
+.invalidate:
+    clr.b (CoopSuperHudCache16ZX).w
+.restore:
+    movem.l (sp)+,d0-d3/a1
+    move.b d5,(Sprite_count).w
+    cmpi.b #80,d5 ; original SAT termination relies on carry
+    rts
+    even
+
+; 16ZY: exact new menu chord, no vertical directions; reuse the existing
+; CPZ2 underwater start flag (9), coordinates and camera setup unchanged.
+CoopTitleCPZWater16ZY:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_A_mask|button_B_mask,d0
+    bne.s .stock
+    move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    move.b #1,(Current_Act_2P).w
+    move.b #9,($FFFFFF61).w
+    rts
+.stock:
+    jmp (MTZ2P_Title16WU).l
+
+; d1 = zero-extended byte destination; d2 = zero-extended Nemesis
+; pattern count. Z=1 if no intersection with [$D980,$DA40).
+; No VDP access; leaves d1 unchanged. d2 is scratch.
+CoopHudPLCRange16ZY:
+    tst.l d2
+    beq.s .no
+    cmpi.l #$DA40,d1
+    bhs.s .no
+    lsl.l #5,d2
+    add.l d1,d2
+    cmpi.l #$D980,d2
+    bhi.s .yes
+.no:
+    moveq #0,d2
+    rts
+.yes:
+    moveq #1,d2
+    rts
+
+; Check both the currently decoded entry (its pointer no longer points to
+; the Nemesis header) and the pending entries, bounded by the queue size.
+; Preserve registers including d0 (desired HUD state), and return Z.
+CoopHudPLCOverlap16ZY:
+    movem.l d1-d3/a0-a1,-(sp)
+    lea (Plc_Buffer).w,a1
+    moveq #15,d3
+    moveq #0,d2
+    move.w (Plc_PatternsLeft).w,d2
+    beq.s .pending
+    moveq #0,d1
+    move.w 4(a1),d1
+    bsr.w CoopHudPLCRange16ZY
+    bne.s .hit
+    addq.w #6,a1
+    subq.w #1,d3
+.pending:
+    tst.l (a1)
+    beq.s .clear
+    movea.l (a1),a0
+    moveq #0,d2
+    move.w (a0),d2
+    andi.w #$7FFF,d2
+    moveq #0,d1
+    move.w 4(a1),d1
+    bsr.w CoopHudPLCRange16ZY
+    bne.s .hit
+    addq.w #6,a1
+    dbf d3,.pending
+.clear:
+    moveq #0,d2
+    bra.s .return
+.hit:
+    moveq #1,d2
+.return:
+    movem.l (sp)+,d1-d3/a0-a1
+    rts
+
+; Catch an actual PLC write even if queued after the HUD SAT was built.
+; d0 is the original zero-extended destination at ProcessDPLC_Main.
+; Restore the displaced LEA and all data registers; following LSL sets CCR.
+CoopHudPLCWrite16ZY:
+    tst.w (Two_player_mode).w
+    beq.s .done
+    movem.l d1-d2,-(sp)
+    move.l d0,d1
+    moveq #0,d2
+    move.w (Plc_PatternsLeft).w,d2
+    bsr.w CoopHudPLCRange16ZY
+    beq.s .restore
+    clr.b (CoopSuperHudCache16ZX).w
+.restore:
+    movem.l (sp)+,d1-d2
+.done:
+    lea (VDP_control_port).l,a4
+    rts
+    even
+
+; 16ZZ: keep the late DMA reservation and the original SAT capacity guard.
+; The VDP traverses links, not physical index order. Splice the appended
+; indicator after the original HUD, before rings/world objects, preserving
+; their relative order. Keep the original end sentinel and the mask entries.
+; F7A9 is the other unused byte next to the existing F7A8 HUD art cache.
+CoopSuperHudEnd16ZZ = $FFFFF7A9
+CoopSuperHudMark16ZZ:
+    move.b d5,(CoopSuperHudEnd16ZZ).w
+    rts
+
+; Same clobbers as the old draw code (d1-d2/a1 also saved by the caller).
+; a2 points to the next free SAT entry, d5 is its index; d5 < 79.
+CoopSuperHudDraw16ZZ:
+    moveq #0,d1
+    move.b (CoopSuperHudEnd16ZZ).w,d1
+    cmpi.b #2,d1
+    blo.s .linear
+    cmp.b d5,d1
+    bhs.s .linear
+    moveq #0,d2
+    move.b d5,d2
+    sub.w d1,d2
+    lsl.w #3,d2
+    movea.l a2,a1
+    suba.w d2,a1
+    move.b d5,-5(a1) ; last HUD entry -> appended S+B index
+    move.b d5,d2
+    addq.b #1,d2
+    move.b d2,-5(a2) ; last original world entry -> end sentinel
+    bra.s .emit
+.linear:
+    move.b d5,d1
+    addq.b #1,d1 ; no world sprites or invalid boundary: ordinary append
+.emit:
+    move.w #spriteScreenPositionY2P(16),(a2)+
+    move.b #8,(a2)+
+    addq.b #1,d5
+    move.b d1,(a2)+ ; S+B -> first world entry (or sentinel)
+    move.w #make_art_tile_2p($6CC,1,1),(a2)+
+    move.w #spriteScreenPositionX(280),(a2)+
+    rts
+    even
+
+; 17B: preserve original Sonic loop frames $39 and $3B in 2P.
+; Their DPLC entry crosses ROM $60000. Copy the original DPLC tiles
+; into a contiguous ROM range and use the existing Sonic VRAM slot.
+; Other frames (including all 1P frames) use the previous dispatcher.
+CoopSonicLoopDMASafe17B:
+    tst.w (Two_player_mode).w
+    beq.s .native
+    cmpi.b #$39,d0
+    beq.s .frame39
+    cmpi.b #$3B,d0
+    bne.s .native
+    move.l #CoopSonicLoopArt3B17B,d1
+    bra.s .common
+.frame39:
+    move.l #CoopSonicLoopArt3917B,d1
+.common:
+    cmp.b (Sonic_LastLoadedDPLC).w,d0
+    beq.s .done
+    move.b d0,(Sonic_LastLoadedDPLC).w
+    move.w #tiles_to_bytes(ArtTile_ArtUnc_Sonic),d2
+    move.w #tiles_to_words(22),d3
+    jmp (QueueDMATransfer).l
+.done:
+    rts
+.native:
+    jmp (ARZ2P_SonicRun30DMASafe16UI).l
+    even
+CoopSonicLoopArt3917B:
+    BINCLUDE "art/uncompressed/Sonic_Loop_Frame39_Coop17B.bin"
+CoopSonicLoopArt3B17B:
+    BINCLUDE "art/uncompressed/Sonic_Loop_Frame3B_Coop17B.bin"
+    even
+
+; 17E: MTZ3 2P long platforms (layout subtype 04) only.
+; Preserve stock paths elsewhere. State $38: 0=outbound, 2=wait, 1=return.
+; Layout origins $19C0/$2640; stock destinations $1CC0/$2940.
+MTZPlatformTravel17E:
+    tst.w (Two_player_mode).w
+    beq.s .native
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    beq.s .coop
+.native:
+    tst.b objoff_38(a0)
+    bne.s .nativeBack
+    jmp (MTZPlatformNativeForward17E).l
+.nativeBack:
+    jmp (loc_26E84).l
+.coop:
+    tst.b objoff_38(a0)
+    beq.s .out
+    cmpi.b #2,objoff_38(a0)
+    bne.s .back
+    move.b status(a0),d0
+    andi.b #standing_mask,d0
+    bne.s .update
+    move.b #1,objoff_38(a0)
+    bra.s .back
+.out:
+    addq.w #2,x_pos(a0)
+    cmpi.w #$1CC0,x_pos(a0)
+    beq.s .arrive
+    cmpi.w #$2940,x_pos(a0)
+    bne.s .update
+.arrive:
+    move.b #2,objoff_38(a0)
+    bra.s .update
+.back:
+    subq.w #2,x_pos(a0)
+    cmpi.w #$19C0,x_pos(a0)
+    beq.s .home
+    cmpi.w #$2640,x_pos(a0)
+    bne.s .update
+.home:
+    clr.b objoff_38(a0)
+    move.b #4,subtype(a0)
+.update:
+    jmp (loc_26E96).l
+
+; Keep the active platform alive even during a riderless trip. At the
+; origin (subtype 4), use the exact original 16WZ range logic again.
+MTZPlatformRange17E:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    bne.s .stock
+    cmpi.b #5,subtype(a0)
+    bne.s .stock
+    cmp.w d0,d0
+    rts
+.stock:
+    jmp (MTZ2P_PlatformRange16WZ).l
     even
 
 ; end of 'ROM'  

@@ -1,5 +1,6 @@
 ; 16GJ - EHZ Boss 2P compact mapped art; 1P mappings untouched
-; 106 tiles at $580-$5E9; chopper 20 tiles at $5EA-$5FD
+; 16ZW: 108 tiles at $580-$5EB; chopper 20 tiles at $5EC-$5FF
+; Wheel frames use aligned 8x16 tile pairs, with original vertical flips.
 Map_obj56_b_coop: mappingsTable
 	mappingsTableEntry.w	Map_obj56_b_coop_0
 	mappingsTableEntry.w	Map_obj56_b_coop_1
@@ -33,30 +34,30 @@ Map_obj56_b_coop_3_End
 
 Map_obj56_b_coop_4:	spriteHeader
 	spritePiece	-$10, -$10, 1, 4, $54, 0, 0, 0, 0
-	spritePiece	-$8, -$10, 3, 1, $58, 0, 0, 0, 0
-	spritePiece	-$8, -$8, 3, 2, $5E, 0, 0, 0, 0
-	spritePiece	-$8, $8, 3, 1, $5B, 0, 0, 0, 0
+	spritePiece	-$8, -$10, 1, 4, $58, 0, 0, 0, 0
+	spritePiece	0, -$10, 1, 4, $5C, 0, 0, 0, 0
+	spritePiece	$8, -$10, 1, 4, $60, 0, 0, 0, 0
 Map_obj56_b_coop_4_End
 
 Map_obj56_b_coop_5:	spriteHeader
 	spritePiece	-$10, -$10, 1, 4, $54, 0, 1, 0, 0
-	spritePiece	-$8, $8, 3, 1, $58, 0, 1, 0, 0
-	spritePiece	-$8, -$8, 3, 2, $5E, 0, 1, 0, 0
-	spritePiece	-$8, -$10, 3, 1, $5B, 0, 1, 0, 0
+	spritePiece	-$8, -$10, 1, 4, $58, 0, 1, 0, 0
+	spritePiece	0, -$10, 1, 4, $5C, 0, 1, 0, 0
+	spritePiece	$8, -$10, 1, 4, $60, 0, 1, 0, 0
 Map_obj56_b_coop_5_End
 
 Map_obj56_b_coop_6:	spriteHeader
 	spritePiece	-$10, -$10, 1, 4, $54, 0, 0, 0, 0
-	spritePiece	-$8, -$10, 3, 1, $58, 0, 0, 0, 0
-	spritePiece	-$8, -$8, 3, 2, $64, 0, 0, 0, 0
-	spritePiece	-$8, $8, 3, 1, $5B, 0, 0, 0, 0
+	spritePiece	-$8, -$10, 1, 4, $64, 0, 0, 0, 0
+	spritePiece	0, -$10, 2, 2, $68, 0, 0, 0, 0
+	spritePiece	0, 0, 2, 2, $68, 0, 1, 0, 0
 Map_obj56_b_coop_6_End
 
 Map_obj56_b_coop_7:	spriteHeader
 	spritePiece	-$10, -$10, 1, 4, $54, 0, 1, 0, 0
-	spritePiece	-$8, $8, 3, 1, $58, 0, 1, 0, 0
-	spritePiece	-$8, -$8, 3, 2, $64, 0, 1, 0, 0
-	spritePiece	-$8, -$10, 3, 1, $5B, 0, 1, 0, 0
+	spritePiece	-$8, -$10, 1, 4, $64, 0, 1, 0, 0
+	spritePiece	0, -$10, 2, 2, $68, 0, 0, 0, 0
+	spritePiece	0, 0, 2, 2, $68, 0, 1, 0, 0
 Map_obj56_b_coop_7_End
 
 	even
