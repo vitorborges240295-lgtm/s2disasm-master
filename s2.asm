@@ -1892,17 +1892,20 @@ QueueDMATransfer:
 	move.w	d0,(a1)+ ; store command
 
 	move.w	#$9600,d0 ; command to specify source address & $01FE00
-	lsr.l	#8,d1
+	lsr.w	#8,d1	; 17J: only this byte is needed; preserve upper word
 	move.b	d1,d0
 	move.w	d0,(a1)+ ; store command
 
 	move.w	#$9700,d0 ; command to specify source address & $FE0000
-	lsr.l	#8,d1
+	clr.w	d1	; 17J: extract original upper word, equivalent to source >> 17
+	swap	d1
 	;andi.b	#$7F,d1		; this instruction safely allows source to be in RAM; S3K added this
 	move.b	d1,d0
 	move.w	d0,(a1)+ ; store command
 
-	andi.l	#$FFFF,d2 ; command to specify destination address and begin DMA
+	swap	d2	; 17J: clear upper word of destination, same size
+	clr.w	d2
+	swap	d2
 	lsl.l	#2,d2
 	lsr.w	#2,d2
 	swap	d2
@@ -1912,7 +1915,7 @@ QueueDMATransfer:
 	move.l	a1,(VDP_Command_Buffer_Slot).w ; set the next free slot address
 	cmpa.w	#VDP_Command_Buffer_Slot,a1
 	beq.s	.return ; return if there's no more room in the buffer
-	move.w	#0,(a1) ; put a stop token at the end of the used part of the buffer
+	clr.w	(a1) ; put the same stop token in RAM
 ; return_14AA: QueueDMATransfer_Done:
 .return:
 	rts
@@ -1937,12 +1940,9 @@ ProcessDMAQueue:
 	beq.s	.done ; branch if we reached a stop token
 	; issue a set of VDP commands...
 	move.w	d0,(a5)		; transfer length
-	move.w	(a1)+,(a5)	; transfer length
-	move.w	(a1)+,(a5)	; source address
-	move.w	(a1)+,(a5)	; source address
-	move.w	(a1)+,(a5)	; source address
-	move.w	(a1)+,(a5)	; destination
-	move.w	(a1)+,(a5)	; destination
+	move.l	(a1)+,(a5)	; 17J: length high, source low
+	move.l	(a1)+,(a5)	; source middle, source high
+	move.l	(a1)+,(a5)	; destination high then low (DMA trigger)
 	cmpa.w	#VDP_Command_Buffer_Slot,a1
 	bne.s	.loop ; loop if we haven't reached the end of the buffer
 ; loc_14CE: ProcessDMAQueue_Done:
@@ -1950,6 +1950,9 @@ ProcessDMAQueue:
 	move.w	#0,(VDP_Command_Buffer).w
 	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
 	rts
+	nop	; 17J: keep following code at original addresses
+	nop
+	nop
 ; End of function ProcessDMAQueue
 
 
@@ -2279,16 +2282,8 @@ RunPLC_RAM:
 	adda.w	#NemDec_WriteAndStay_XOR-NemDec_WriteAndStay,a3
 +
 	andi.w	#$7FFF,d2
-    if ~~fixBugs
-	; This is done too early: this variable is used to determine when
-	; there are PLCs to process, which means that as soon as this
-	; variable is set, PLC processing will occur during V-Int. If an
-	; interrupt occurs between here and the end of this function, then
-	; the PLC processor will begin despite it not being fully
-	; initialised yet, causing a crash. S3K fixes this bug by moving this
-	; instruction to the end of the function.
-	move.w	d2,(Plc_PatternsLeft).w
-    endif
+	; 17L: leave Plc_PatternsLeft zero until the decoder state is ready.
+
 
 	bsr.w	NemDecPrepare
 	move.b	(a0)+,d5
@@ -2303,10 +2298,8 @@ RunPLC_RAM:
 	move.l	d0,(Plc_PreviousRow).w
 	move.l	d5,(Plc_DataWord).w
 	move.l	d6,(Plc_ShiftValue).w
-    if fixBugs
-	; See above.
+	; 17L: publish last, exactly as S3K does. V-int can now safely decode.
 	move.w	d2,(Plc_PatternsLeft).w
-    endif
 
 .return:
 	rts
@@ -17345,8 +17338,7 @@ SwScrl_HTZ_2P:
 	move.w	(Camera_BG_X_pos).w,d0
 	neg.w	d0
 
--	move.l	d0,(a1)+
-	dbf	d1,-
+	jsr	(FlatScroll112_17K).l
 
 	; Update 'Camera_BG_X_pos_P2'.
 	move.w	(Camera_X_pos_diff_P2).w,d4
@@ -17378,8 +17370,7 @@ SwScrl_HTZ_2P:
 	move.w	(Camera_BG_X_pos_P2).w,d0
 	neg.w	d0
 
--	move.l	d0,(a1)+
-	dbf	d1,-
+	jsr	(FlatScroll116_17K).l
 
 	rts
 ; ===========================================================================
@@ -18798,10 +18789,7 @@ SwScrl_CPZ_2P_16GA:
 ; The 512-pixel Plane B wraps after 256 interlaced line pairs.
 CPZ2P_FillScroll16GA:
 .nextLine16GA:
-	move.w	d1,d6
-	; 16GC: Plane B 2P is 512px high = 256 interlaced line pairs.
-	; A CPZ section is 16px high = 8 pairs. Wrap at 512px.
-	andi.w	#$FF,d6
+	jmp	(CPZScrollTop17K).l	; 17K: identical scroll values, fill by band
 	lsr.w	#3,d6
 	cmpi.w	#18,d6
 	; 16GB: the 2P ripple line in the heat region causes visible distortion.
@@ -18835,8 +18823,7 @@ CPZ2P_FillScroll16GA:
 ; This version also avoids wrapping negative Y values at stage start.
 CPZ2P_FillScrollP2_16IX:
 .nextLine16IX:
-	move.w	d1,d6
-	andi.w	#$FF,d6
+	jmp	(CPZScrollBottom17K).l	; 17K: identical scroll values, fill by band
 	; BG1 covers BG rows 0-18 (19*8 interlace line pairs).
 	; P2's four pre-roll entries require a threshold of 19*8+4.
 	cmpi.w	#(19*8)+4,d6
@@ -19599,9 +19586,7 @@ ARZ2P_FillRows_16RW:
 	addq.w	#2,a2
 	bra.s	.moveToRow16RW
 .foundRow16RW:
-	neg.w	d1	; number of entries remaining in current row
-	move.w	(a2)+,d0
-	neg.w	d0
+	jmp	(ARZScrollBands17K).l	; 17K: same row boundaries and lookahead
 .nextEntry16RW:
 	move.l	d0,(a1)+
 	subq.w	#1,d1
@@ -36398,8 +36383,8 @@ BuildSprites_P1_DrawSprite:
 ; loc_16A50:
 BuildSprites_P1_NextObj:
 	addq.w	#2,d6
-	subq.w	#2,(sp)
-	bne.w	BuildSprites_P1_ObjLoop
+	cmp.w	(sp),d6	; 17K: immutable list end, same traversal
+	bls.w	BuildSprites_P1_ObjLoop
 	addq.w	#2,sp
 ; loc_16A5A:
 BuildSprites_P1_NextLevel:
@@ -36606,8 +36591,8 @@ BuildSprites_P2_DrawSprite:
 ; loc_16B64:
 BuildSprites_P2_NextObj:
 	addq.w	#2,d6
-	subq.w	#2,(sp)
-	bne.w	BuildSprites_P2_ObjLoop
+	cmp.w	(sp),d6	; 17K: immutable list end, same traversal
+	bls.w	BuildSprites_P2_ObjLoop
 	addq.w	#2,sp
 	tst.b	(Teleport_flag).w
 	bne.s	BuildSprites_P2_NextLevel
@@ -94460,8 +94445,8 @@ Touch_Loop:
 	; This is because only one object can be collided with in a single frame.
 	; If 'Touch_CheckCollision' determines that the character isn't colliding with the
 	; object, then it manually branches back to 'Touch_NextObj' to try the next one.
-	move.b	collision_flags(a1),d0
-	bne.w	Touch_CheckCollision
+	jmp	(TouchScan17J).l
+	nop	; 17J: preserve Touch_NextObj address
 ; loc_3F5A8:
 Touch_NextObj:
 	lea	next_object(a1),a1 ; load obj address ; goto next object
@@ -94609,8 +94594,7 @@ Touch_Boss_Loop:
 	; This is because only one object can be collided with in a single frame.
 	; If 'Touch_Boss_CheckCollision' determines that the character isn't colliding with the
 	; object, then it manually branches back to 'Touch_Boss_NextObj' to try the next one.
-	move.b	collision_flags(a1),d0
-	bne.s	Touch_Boss_CheckCollision
+	jmp	(TouchBossScan17J).l
 ; loc_3F6A2:
 Touch_Boss_NextObj:
 	lea	next_object(a1),a1 ; a1=object
@@ -106743,8 +106727,7 @@ MTZ2P_Scroll16WU:
     lea (Horiz_Scroll_Buf).w,a1
     move.w #111,d1
 .p1:
-    move.l d0,(a1)+
-    dbf d1,.p1
+    jsr (FlatScroll112_17K).l
     andi.l #$FFFEFFFE,(Vscroll_Factor).w
     move.w (Camera_Y_pos_P2).w,d4
     asr.w #2,d4
@@ -106765,8 +106748,7 @@ MTZ2P_Scroll16WU:
     lea (Horiz_Scroll_Buf+(112-4)*4).w,a1
     move.w #115,d1
 .p2:
-    move.l d0,(a1)+
-    dbf d1,.p2
+    jsr (FlatScroll116_17K).l
     clr.w (Scroll_flags_BG).w
     clr.w (Scroll_flags_BG_P2).w
     rts
@@ -107040,8 +107022,8 @@ MTZ16WU_BuildSprites_P1_DrawSprite:
 ; loc_16A50:
 MTZ16WU_BuildSprites_P1_NextObj:
 	addq.w	#2,d6
-	subq.w	#2,(sp)
-	bne.w	MTZ16WU_BuildSprites_P1_ObjLoop
+	cmp.w	(sp),d6	; 17K: immutable list end, same traversal
+	bls.w	MTZ16WU_BuildSprites_P1_ObjLoop
 	addq.w	#2,sp
 ; loc_16A5A:
 MTZ16WU_BuildSprites_P1_NextLevel:
@@ -107256,8 +107238,8 @@ MTZ16WU_BuildSprites_P2_DrawSprite:
 ; loc_16B64:
 MTZ16WU_BuildSprites_P2_NextObj:
 	addq.w	#2,d6
-	subq.w	#2,(sp)
-	bne.w	MTZ16WU_BuildSprites_P2_ObjLoop
+	cmp.w	(sp),d6	; 17K: immutable list end, same traversal
+	bls.w	MTZ16WU_BuildSprites_P2_ObjLoop
 	addq.w	#2,sp
 	tst.b	(Teleport_flag).w
 	bne.s	MTZ16WU_BuildSprites_P2_NextLevel
@@ -111419,7 +111401,7 @@ CoopSuperHudEarly17I:
 CoopTitleCPZWater16ZY:
     move.b (Ctrl_1_Held).w,d0
     andi.b #$7F,d0
-    cmpi.b #button_right_mask|button_A_mask|button_B_mask,d0
+    cmpi.b #button_left_mask|button_A_mask|button_B_mask,d0
     bne.s .stock
     move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
     clr.b (Current_Zone_2P).w
@@ -111427,7 +111409,7 @@ CoopTitleCPZWater16ZY:
     move.b #9,($FFFFFF61).w
     rts
 .stock:
-    jmp (MTZ2P_Title16WU).l
+    jmp (CPZTitleStart17L).l
 
 ; d1 = zero-extended byte destination; d2 = zero-extended Nemesis
 ; pattern count. Z=1 if no intersection with [$D980,$DA40).
@@ -111971,6 +111953,156 @@ ARZ1PBlocks17H: BINCLUDE "mappings/16x16/ARZ_1P_17H.kos"
 ARZColP17H: BINCLUDE "collision/ARZ_primary_17H.kos"
     even
 ARZColS17H: BINCLUDE "collision/ARZ_secondary_17H.kos"
+    even
+
+; 17J: same slot order, same count, same collision flags and result registers.
+; Bias the pointer to collision_flags so each empty slot uses 26 cycles.
+; DBNE falls through without decrementing the counter on a nonzero flag.
+TouchScan17J:
+    lea collision_flags(a1),a1
+.loop:
+    move.b (a1),d0
+    lea next_object(a1),a1
+    dbne d6,.loop
+    beq.s .none
+    lea -next_object-collision_flags(a1),a1
+    jmp (Touch_CheckCollision).l
+.none:
+    lea -collision_flags(a1),a1
+    moveq #0,d0
+    rts
+TouchBossScan17J:
+    lea collision_flags(a1),a1
+.loop:
+    move.b (a1),d0
+    lea next_object(a1),a1
+    dbne d6,.loop
+    beq.s .none
+    lea -next_object-collision_flags(a1),a1
+    jmp (Touch_Boss_CheckCollision).l
+.none:
+    lea -collision_flags(a1),a1
+    moveq #0,d0
+    rts
+    even
+
+; 17K: scroll buffer optimizations. No VRAM, DMA, water IRQ or camera changes.
+; CPZ callers always request 112/116 entries. Preserve d5/d7, upper words,
+; final d6, d0, d1, d2, a1 and the CCR from the original final ADDQ.
+CPZScrollTop17K:
+    movem.l d5/d7,-(sp)
+    move.w #152,d5
+    bra.s CPZScrollBands17K
+CPZScrollBottom17K:
+    movem.l d5/d7,-(sp)
+    move.w #156,d5
+CPZScrollBands17K:
+    moveq #0,d7
+    move.w d2,d7
+    addq.l #1,d7
+.next:
+    move.w d1,d6
+    andi.w #$FF,d6
+    cmp.w d5,d6
+    blo.s .bg1
+    move.w #256,d2
+    move.w d4,d0
+    bra.s .length
+.bg1:
+    move.w d5,d2
+    move.w d3,d0
+.length:
+    sub.w d6,d2
+    cmp.w d7,d2
+    bls.s .fill
+    move.w d7,d2
+.fill:
+    add.w d2,d1
+    sub.w d2,d7
+    subq.w #1,d2
+.write:
+    move.l d0,(a1)+
+    dbf d2,.write
+    tst.w d7
+    bne.s .next
+    move.w d1,d6
+    subq.w #1,d6
+    andi.w #$FF,d6
+    cmpi.w #152,d5
+    bne.s .finish
+    lsr.w #3,d6
+.finish:
+    subq.w #1,d1
+    addq.w #1,d1
+    movem.l (sp)+,d5/d7
+    rts
+
+; ARZ: preserve the original segment lookahead, including when the last
+; output entry ends exactly at a band boundary. Row heights are positive.
+ARZScrollBands17K:
+    neg.w d1
+    move.w (a2)+,d0
+    neg.w d0
+    movem.l d7,-(sp)
+    moveq #0,d7
+    move.w d2,d7
+    addq.l #1,d7
+.next:
+    cmp.w d7,d1
+    bhi.s .partial
+    sub.w d1,d7
+    move.w d1,d2
+    subq.w #1,d2
+.fullWrite:
+    move.l d0,(a1)+
+    dbf d2,.fullWrite
+    moveq #0,d1
+    move.b (a3)+,d1
+    move.w (a2)+,d0
+    tst.w d7
+    beq.s .boundary
+    neg.w d0
+    bra.s .next
+.boundary:
+    neg.w d0
+    movem.l (sp)+,d7
+    rts
+.partial:
+    move.w d7,d2
+    subq.w #1,d2
+.partialWrite:
+    move.l d0,(a1)+
+    dbf d2,.partialWrite
+    sub.w d7,d1
+    movem.l (sp)+,d7
+    rts
+
+FlatScroll112_17K:
+    move.w #27,d1
+    bra.s FlatScroll4_17K
+FlatScroll116_17K:
+    move.w #28,d1
+FlatScroll4_17K:
+    move.l d0,(a1)+
+    move.l d0,(a1)+
+    move.l d0,(a1)+
+    move.l d0,(a1)+
+    dbf d1,FlatScroll4_17K
+    rts
+    even
+
+; 17L: RIGHT+A+B+START -> CPZ2 normal spawn; LEFT+A+B+START -> old water test.
+; No emeralds or rings granted, as for the old water chord. Title already clears FF61.
+CPZTitleStart17L:
+    cmpi.b #button_right_mask|button_A_mask|button_B_mask,d0
+    bne.s .stock
+    move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    move.b #1,(Current_Act_2P).w
+    clr.b ($FFFFFF61).w
+    rts
+.stock:
+    jmp (MTZ2P_Title16WU).l
     even
 
 ; end of 'ROM'  
