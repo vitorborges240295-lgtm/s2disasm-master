@@ -26733,7 +26733,7 @@ LoadPLC_AnimalExplosion:
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
 	lea	(Animal_PLCTable).l,a2
-	jsr	(ARZ2P_AnimalLoad16VK).l
+	jsr	(CPZAnimalLoad17O).l
 	nop	; preserve following executable offsets
 	moveq	#PLCID_Explosion,d0
 	jsrto	JmpTo2_LoadPLC
@@ -29606,7 +29606,7 @@ Obj28_InitRandom:
 	move.w	(a1)+,animal_ground_x_vel(a0)
 	move.w	(a1)+,animal_ground_y_vel(a0)
 	move.l	(a1)+,mappings(a0)
-	jsr	(ARZ2P_AnimalMap16VK).l
+	jsr	(CPZAnimalMap17O).l
 	nop
 	nop	; original 4+6 bytes preserved
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
@@ -68608,9 +68608,9 @@ Obj4B_Flame:
 	; the explosion object. This defect causes the flame to linger for a
 	; while after the Buzzer is destroyed. A better way to do this check
 	; would be to check if the ID is equal to 'ObjID_Buzzer'.
-	tst.b	id(a1)
-	beq.w	JmpTo49_DeleteObject	; branch, if object slot is empty. This check is incomplete and very unreliable; check Obj50_Wing to see how it should be done
+	jmp	(BuzzerCheckParent17P).l
     endif
+BuzzerFlameContinue17P:
 	tst.w	Obj4B_turn_delay(a1)
 	bmi.s	+		; branch, if parent isn't currently turning around
 	rts
@@ -106260,7 +106260,7 @@ ARZCanopyAfterTitle16WI:
 .done:
     movem.l (sp)+,d0/a1
 .stock:
-    jmp (ARZ2P_AnimalLoad16VK).l
+    jmp (CPZAnimalLoad17O).l
     even
 BM16_ARZ_2P_Topo16WI: BINCLUDE "mappings/16x16/ARZ_2P_Topo16WI.kos"
     even
@@ -112811,6 +112811,76 @@ ArenaCPZGate17N:
     ori #1,ccr
     rts
     even
+
+; 17O: CPZ 2P Rabbit. Three original 16x24 frames padded per column
+; to 16x32, each still one hardware sprite. Absolute interlace indices.
+; B000-B1FF: two jumping frames; B280-B47F: unchanged Eagle;
+; 7B00-7BFF: spawn frame, in the gap between moving platform and tube spring.
+; CPZ2 boss borrows 7B00 only during its fight; the existing post-boss
+; LoadPLC_AnimalExplosion restores the animal bank before capsule release.
+; Do not touch explosion, bubble, stars, or 1P banks.
+CPZAnimalLoad17O:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    bne.s .stock
+    movem.l a1-a2,-(sp)
+    lea (CPZAnimalPLC17O).l,a1
+    moveq #2,d0
+    jmp (PLCBounded17F).l
+.stock:
+    jmp (ARZ2P_AnimalLoad16VK).l
+    even
+CPZAnimalPLC17O:
+    dc.l ArtNem_CPZRabbitMain17O
+    dc.w $B000
+    dc.l ArtNem_CPZRabbitExtra17O
+    dc.w $7B00
+    dc.l ArtNem_Eagle
+    dc.w $B280
+    even
+CPZAnimalMap17O:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    bne.s .stock
+    tst.b animal_ground_routine_base(a0)
+    bne.s .stock
+    move.l #Map_CPZRabbit17O,mappings(a0)
+    clr.w art_tile(a0)
+.stock:
+    jmp (ARZ2P_AnimalMap16VK).l
+    even
+Map_CPZRabbit17O: mappingsTable
+    mappingsTableEntry.w Map_CPZRabbit17O_f0
+    mappingsTableEntry.w Map_CPZRabbit17O_f1
+    mappingsTableEntry.w Map_CPZRabbit17O_f2
+Map_CPZRabbit17O_f0: spriteHeader
+    spritePiece2P -8,-12,2,4,0,0,0,0,0,$2C0,0,0,0,0
+Map_CPZRabbit17O_f0_End
+Map_CPZRabbit17O_f1: spriteHeader
+    spritePiece2P -8,-12,2,4,0,0,0,0,0,$2C4,0,0,0,0
+Map_CPZRabbit17O_f1_End
+Map_CPZRabbit17O_f2: spriteHeader
+    spritePiece2P -8,-12,2,4,0,0,0,0,0,$1EC,0,0,0,0
+Map_CPZRabbit17O_f2_End
+    even
+ArtNem_CPZRabbitMain17O: BINCLUDE "art/nemesis/CPZ_Rabbit_2P17O_Main.nem"
+    even
+ArtNem_CPZRabbitExtra17O: BINCLUDE "art/nemesis/CPZ_Rabbit_2P17O_Extra.nem"
+    even
+CPZAnimalEnd17O:
+
+; 17P: remove orphaned Buzzer flames when their parent becomes an explosion.
+; Keep the original six-byte hook and all existing ROM addresses.
+BuzzerCheckParent17P:
+    cmpi.b #ObjID_Buzzer,id(a1)
+    bne.s .delete
+    jmp (BuzzerFlameContinue17P).l
+.delete:
+    jmp (DeleteObject).l
+    even
+BuzzerCheckParentEnd17P:
 
 ; end of 'ROM'  
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
