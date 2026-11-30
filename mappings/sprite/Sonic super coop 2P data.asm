@@ -42,7 +42,7 @@ CoopSuper2P_ArtTable:
 	dc.w $01C0 ; 128, tamanho em words para DMA
 	dc.l CoopSuper2P_Art+$3F80
 	dc.w $01A0 ; 129, tamanho em words para DMA
-	dc.l CoopSuper2P_Art+$42C0
+	dc.l SuperFrame82Art17F
 	dc.w $01A0 ; 130, tamanho em words para DMA
 	dc.l CoopSuper2P_Art+$4600
 	dc.w $0180 ; 131, tamanho em words para DMA

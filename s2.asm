@@ -2219,33 +2219,8 @@ NemDecPrepare:
 
 ; sub_161E: PLCLoad: AddPLC:
 LoadPLC:
-	movem.l	a1-a2,-(sp)
-	lea	(ArtLoadCues).l,a1
-	add.w	d0,d0
-	move.w	(a1,d0.w),d0
-	lea	(a1,d0.w),a1	; jump to relevant PLC
-	lea	(Plc_Buffer).w,a2
-
-	; exit this loop when we find space available in RAM
-.findFreeSpaceLoop:
-	tst.l	(a2)	; is space available in RAM ?
-	beq.s	.foundFreeSpace ; if it's zero, exit this loop
-	addq.w	#6,a2	; try next space
-	bra.s	.findFreeSpaceLoop
-
-	; the PLC is only copied to RAM if it has a positive length
-.foundFreeSpace:
-	move.w	(a1)+,d0	; get PLC length
-	bmi.s	.return ; if it's negative, skip the next loop
-
-.copyPLCLoop:
-	move.l	(a1)+,(a2)+
-	move.w	(a1)+,(a2)+	; copy PLC to RAM
-	dbf	d0,.copyPLCLoop	; repeat for the whole length of the PLC
-
-.return:
-	movem.l	(sp)+,a1-a2 ; a1=object
-	rts
+	jmp (PLCAppend17F).l
+	dc.w $4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71
 ; End of function LoadPLC
 
 
@@ -2262,26 +2237,8 @@ LoadPLC:
 ;         (or if you change the size of Plc_Buffer, the limit becomes (Plc_Buffer_Only_End-Plc_Buffer)/6)
 ; sub_1650:
 LoadPLC2:
-	movem.l	a1-a2,-(sp)
-	lea	(ArtLoadCues).l,a1
-	add.w	d0,d0
-	move.w	(a1,d0.w),d0
-	lea	(a1,d0.w),a1	; jump to relevant PLC
-	bsr.s	ClearPLC	; erase any data in PLC buffer space
-	lea	(Plc_Buffer).w,a2
-
-	; the PLC is only copied to RAM if it has a positive length
-	move.w	(a1)+,d0	; get PLC length
-	bmi.s	.return ; if it's negative, skip the next loop
-
-.copyPLCLoop:
-	move.l	(a1)+,(a2)+
-	move.w	(a1)+,(a2)+
-	dbf	d0,.copyPLCLoop
-
-.return:
-	movem.l	(sp)+,a1-a2
-	rts
+	jmp (PLCReplace17F).l
+	dc.w $4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71
 ; End of function LoadPLC2
 
 
@@ -2425,28 +2382,8 @@ ProcessDPLC_Main:
 
 ; loc_177A:
 ProcessDPLC_Pop:
-	lea	(Plc_Buffer).w,a0
-	moveq	#bytesToLcnt(Plc_Buffer_Only_End-Plc_Buffer-6),d0
--	move.l	6(a0),(a0)+
-	dbf	d0,-
-
-    if fixBugs
-	; The above code does not properly 'pop' the 16th PLC entry.
-	; Because of this, occupying the 16th slot will cause it to
-	; be repeatedly decompressed infinitely.
-	; Granted, this could be conisdered more of an optimisation
-	; than a bug: treating the 16th entry as a dummy that
-	; should never be occupied makes this code unnecessary.
-	; Still, the overhead of this code is minimal.
-    if (Plc_Buffer_Only_End-Plc_Buffer-6)&2
-	move.w	6(a0),(a0)
-    endif
-
-	clr.l	(Plc_Buffer_Only_End-6).w
-    endif
-
-	rts
-
+	jmp (PLCPop17F).l
+	dc.w $4E71,$4E71,$4E71,$4E71,$4E71
 ; End of function ProcessDPLC
 
 
@@ -2490,24 +2427,8 @@ RunPLC_ROM:
  ; $B800-$BDFF is shared with the titlecard graphics while on screen.
  ; Art is queued only after Obj34_ZoneName has exited completely.
 CPZ2P_FastPreloadQueue16GH:
-	lea	(Plc_Buffer).w,a2
-.loop16GH:
-	tst.l	(a2)
-	beq.s	.finished16GH
-	movea.l	(a2)+,a0	; source (Nemesis, XOR mode supported)
-	moveq	#0,d0
-	move.w	(a2)+,d0	; VRAM destination in bytes
-	lsl.l	#2,d0
-	lsr.w	#2,d0
-	ori.w	#vdpComm($0000,VRAM,WRITE)>>16,d0
-	swap	d0
-	move.l	d0,(VDP_control_port).l
-	bsr.w	NemDec
-	bra.s	.loop16GH
-.finished16GH:
-	bsr.w	ClearPLC
-	clr.w	(Plc_PatternsLeft).w
-	rts
+	jmp (PLCFastPreload17F).l
+	dc.w $4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71
 
 ; ---------------------------------------------------------------------------
 ; Enigma Decompression Algorithm
@@ -45231,7 +45152,7 @@ LoadSonicDynPLC:
 LoadSonicDynPLC_Part2:
 	; 16KQ: replace exactly the original 6-byte cmp/beq with a 6-byte
 	; long jump. Everything after this is kept at the SAME ROM address.
-	jmp	(SonicHurtDMASafe16KQ).l
+	jmp	(SonicFrameGuard17F).l
 LoadSonicDynPLC_Part2_Continue16KQ:
 	move.b	d0,(Sonic_LastLoadedDPLC).w
 	; 16IS: Grabber's original Float frames ($54/$59) require scanline
@@ -45286,8 +45207,8 @@ return_1B89A:
 ; A tabela possui (dc.l endereco de arte, dc.w tamanho em words) por frame,
 ; do $6D ao $C8. Carrega no mesmo endereco VRAM original do Sonic.
 CoopSuper2P_LoadArt:
-	cmp.b	(Sonic_LastLoadedDPLC).w,d0
-	beq.s	CoopSuper2P_LoadArt_Done
+	jmp (SuperFrameGuard17F).l
+SuperFrameContinue17F:
 	move.b	d0,(Sonic_LastLoadedDPLC).w
 	subi.w	#$6D,d0
 	move.w	d0,d1
@@ -48323,8 +48244,8 @@ TailsAni_Fly:		dc.b   1,$5E,$5F,$FF
 LoadTailsTailsDynPLC:
 	moveq	#0,d0
 	move.b	mapping_frame(a0),d0
-	cmp.b	(TailsTails_LastLoadedDPLC).w,d0
-	beq.s	return_1D1FE
+	jmp (TailsExtraFrameGuard17F).l
+TailsExtraFrameContinue17F:
 	move.b	d0,(TailsTails_LastLoadedDPLC).w
 	lea	(MapRUnc_Tails).l,a2
 	add.w	d0,d0
@@ -48347,8 +48268,8 @@ LoadTailsDynPLC:
 	move.b	mapping_frame(a0),d0	; load frame number
 ; loc_1D1B2:
 LoadTailsDynPLC_Part2:
-	cmp.b	(Tails_LastLoadedDPLC).w,d0
-	beq.s	return_1D1FE
+	jmp (TailsFrameGuard17F).l
+TailsFrameContinue17F:
 	move.b	d0,(Tails_LastLoadedDPLC).w
 	lea	(MapRUnc_Tails).l,a2
 	add.w	d0,d0
@@ -60705,8 +60626,7 @@ byte_26EBA:
 ; ===========================================================================
 
 loc_26EC2:
-	move.w	(MTZ_Platform_Cog_X).w,d0
-	bra.s	loc_26EAC
+	jmp (MTZCogRead17F).l
 ; ===========================================================================
 ; ---------------------------------------------------------------------------
 ; sprite mappings
@@ -78061,9 +77981,8 @@ LoadSSSonicDynPLC:
 LoadSSPlayerDynPLC:
 	moveq	#0,d0
 	move.b	mapping_frame(a0),d0
-	cmp.b	(a4),d0
-	beq.s	return_33B3E
-	move.b	d0,(a4)
+	jmp (SSFrameGuard17F).l
+SSFrameContinue17F:
 	moveq	#0,d6
 	cmpi.b	#4,d0
 	blt.s	loc_33AFE
@@ -79439,8 +79358,8 @@ LoadSSTailsTailsDynPLC:
 	jsrto	JmpTo43_DisplaySprite
 	moveq	#0,d0
 	move.b	mapping_frame(a0),d0
-	cmp.b	(TailsTails_LastLoadedDPLC).w,d0
-	beq.s	return_34B1A
+	jmp (SSExtraFrameGuard17F).l
+SSExtraFrameContinue17F:
 	move.b	d0,(TailsTails_LastLoadedDPLC).w
 	moveq	#0,d6
 	cmpi.b	#7,d0
@@ -105119,20 +105038,8 @@ ARZ2P_AnimalLoad16VK:
 	; Copy exactly two PLC entries, same queue footprint as original ARZ PLC.
 	movem.l a1-a2,-(sp)
 	lea (ARZ2P_AnimalPLC16VK).l,a1
-	lea (Plc_Buffer).w,a2
-.find:
-	tst.l (a2)
-	beq.s .copy
-	addq.w #6,a2
-	bra.s .find
-.copy:
-	moveq #1,d0
-.loop:
-	move.l (a1)+,(a2)+
-	move.w (a1)+,(a2)+
-	dbf d0,.loop
-	movem.l (sp)+,a1-a2
-	rts
+	jmp (PLCAnimalAppend17F).l
+	dc.w $4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71
 .stock:
 	jmp (OOZ2P_LoadAnimalPLC16RQ).l
 	even
@@ -111717,7 +111624,7 @@ MTZPlatformTravel17E:
     clr.b objoff_38(a0)
     move.b #4,subtype(a0)
 .update:
-    jmp (loc_26E96).l
+    jmp (MTZCogWrite17F).l
 
 ; Keep the active platform alive even during a riderless trip. At the
 ; origin (subtype 4), use the exact original 16WZ range logic again.
@@ -111732,6 +111639,243 @@ MTZPlatformRange17E:
     rts
 .stock:
     jmp (MTZ2P_PlatformRange16WZ).l
+    even
+
+; 17F: bounded PLC, atomic frame admission, DMA-safe Sonic art and MTZ3 cogs.
+; Append helpers at end of used ROM. Keep all old ROM addresses intact.
+PLCAppend17F:
+    movem.l a1-a2,-(sp)
+    lea (ArtLoadCues).l,a1
+    add.w d0,d0
+    move.w (a1,d0.w),d0
+    lea (a1,d0.w),a1
+    move.w (a1)+,d0
+    bra.s PLCBounded17F
+PLCAnimalAppend17F:
+    moveq #1,d0
+PLCBounded17F:
+    tst.w d0
+    bmi.s .done
+    cmpi.w #15,d0
+    bhi.s .done
+    move.w sr,-(sp)
+    ori.w #$700,sr
+    move.l d1,-(sp)
+    lea (Plc_Buffer).w,a2
+    moveq #16,d1
+.scan:
+    tst.l (a2)
+    beq.s .found
+    addq.w #6,a2
+    subq.w #1,d1
+    bne.s .scan
+    bra.s .unlock
+.found:
+    cmp.w d0,d1
+    bls.s .unlock
+.copy:
+    move.l (a1)+,(a2)+
+    move.w (a1)+,(a2)+
+    dbf d0,.copy
+.unlock:
+    move.l (sp)+,d1
+    move.w (sp)+,sr
+.done:
+    movem.l (sp)+,a1-a2
+    rts
+PLCReplace17F:
+    movem.l a1-a2,-(sp)
+    lea (ArtLoadCues).l,a1
+    add.w d0,d0
+    move.w (a1,d0.w),d0
+    lea (a1,d0.w),a1
+    cmpi.w #15,(a1)
+    bgt.s .done
+    move.w sr,-(sp)
+    ori.w #$700,sr
+    jsr (ClearPLC).l
+    lea (Plc_Buffer).w,a2
+    move.w (a1)+,d0
+    bmi.s .unlock
+.copy:
+    move.l (a1)+,(a2)+
+    move.w (a1)+,(a2)+
+    dbf d0,.copy
+.unlock:
+    move.w (sp)+,sr
+.done:
+    movem.l (sp)+,a1-a2
+    rts
+PLCPop17F:
+    lea (Plc_Buffer).w,a0
+    moveq #21,d0
+.loop:
+    move.l 6(a0),(a0)+
+    dbf d0,.loop
+    move.w 6(a0),(a0)+
+    clr.l (a0)+
+    clr.w (a0)
+    rts
+PLCFastPreload17F:
+    lea (Plc_Buffer).w,a2
+.loop:
+    cmpa.w #Plc_Buffer_Only_End,a2
+    beq.s .done
+    tst.l (a2)
+    beq.s .done
+    movea.l (a2)+,a0
+    moveq #0,d0
+    move.w (a2)+,d0
+    lsl.l #2,d0
+    lsr.w #2,d0
+    ori.w #vdpComm($0000,VRAM,WRITE)>>16,d0
+    swap d0
+    move.l d0,(VDP_control_port).l
+    jsr (NemDec).l
+    bra.s .loop
+.done:
+    jsr (ClearPLC).l
+    clr.w (Plc_PatternsLeft).w
+    rts
+
+; d1.w = required queue entries. Return carry set if insufficient.
+; preserve d1,d2,a1 and d0 (frame id). Each queue record is 14 bytes.
+FrameSlots17F:
+    movem.l d1-d2/a1,-(sp)
+    mulu.w #14,d1
+    movea.l (VDP_Command_Buffer_Slot).w,a1
+    move.w #VDP_Command_Buffer_Slot,d2
+    sub.w a1,d2
+    cmp.w d1,d2
+    movem.l (sp)+,d1-d2/a1
+    rts
+; a2 = DPLC table, d0.w = frame. Preserve all scratch regs.
+FrameTableSlots17F:
+    movem.l d1/a2,-(sp)
+    move.w d0,d1
+    add.w d1,d1
+    adda.w (a2,d1.w),a2
+    moveq #0,d1
+    move.w (a2),d1
+    bne.s .check
+    moveq #1,d1
+.check:
+    bsr.w FrameSlots17F
+    movem.l (sp)+,d1/a2
+    rts
+SonicFrameGuard17F:
+    cmp.b (Sonic_LastLoadedDPLC).w,d0
+    beq.s .done
+    cmpi.b #$39,d0
+    beq.s .safeLoop
+    cmpi.b #$3B,d0
+    beq.s .safeLoop
+    move.l a2,-(sp)
+    lea (MapRUnc_Sonic).l,a2
+    bsr.w FrameTableSlots17F
+    movea.l (sp)+,a2
+    blo.s .done
+    jmp (SonicHurtDMASafe16KQ).l
+.safeLoop:
+    move.l d1,-(sp)
+    moveq #1,d1
+    bsr.w FrameSlots17F
+    movem.l (sp)+,d1
+    blo.s .done
+    move.l #CoopSonicLoopArt3917B,d1
+    cmpi.b #$39,d0
+    beq.s .load
+    move.l #CoopSonicLoopArt3B17B,d1
+.load:
+    move.b d0,(Sonic_LastLoadedDPLC).w
+    move.w #tiles_to_bytes(ArtTile_ArtUnc_Sonic),d2
+    move.w #tiles_to_words(22),d3
+    jmp (QueueDMATransfer).l
+.done:
+    rts
+SuperFrameGuard17F:
+    cmp.b (Sonic_LastLoadedDPLC).w,d0
+    beq.s .done
+    move.l d1,-(sp)
+    moveq #1,d1
+    bsr.w FrameSlots17F
+    movem.l (sp)+,d1
+    blo.s .done
+    jmp (SuperFrameContinue17F).l
+.done:
+    rts
+TailsFrameGuard17F:
+    cmp.b (Tails_LastLoadedDPLC).w,d0
+    beq.s .done
+    move.l a2,-(sp)
+    lea (MapRUnc_Tails).l,a2
+    bsr.w FrameTableSlots17F
+    movea.l (sp)+,a2
+    blo.s .done
+    jmp (TailsFrameContinue17F).l
+.done:
+    rts
+TailsExtraFrameGuard17F:
+    cmp.b (TailsTails_LastLoadedDPLC).w,d0
+    beq.s .done
+    move.l a2,-(sp)
+    lea (MapRUnc_Tails).l,a2
+    bsr.w FrameTableSlots17F
+    movea.l (sp)+,a2
+    blo.s .done
+    jmp (TailsExtraFrameContinue17F).l
+.done:
+    rts
+SSFrameGuard17F:
+    cmp.b (a4),d0
+    beq.s .done
+    movem.l d0/a2,-(sp)
+    add.w d1,d0
+    lea (Obj09_MapRUnc_345FA).l,a2
+    bsr.w FrameTableSlots17F
+    movem.l (sp)+,d0/a2
+    blo.s .done
+    move.b d0,(a4)
+    jmp (SSFrameContinue17F).l
+.done:
+    rts
+SSExtraFrameGuard17F:
+    cmp.b (TailsTails_LastLoadedDPLC).w,d0
+    beq.s .done
+    move.l d1,-(sp)
+    moveq #1,d1
+    bsr.w FrameSlots17F
+    movem.l (sp)+,d1
+    blo.s .done
+    jmp (SSExtraFrameContinue17F).l
+.done:
+    rts
+
+; MTZ3 2P only: independent gear phases in the two bytes of existing word.
+; Both paths are disjoint (split at X=$2000); all stock paths unchanged.
+MTZCogWrite17F:
+    move.w x_pos(a0),objoff_34(a0)
+    cmpi.w #$2000,x_pos(a0)
+    bhs.s .right
+    move.b x_pos+1(a0),(MTZ_Platform_Cog_X).w
+    rts
+.right:
+    move.b x_pos+1(a0),(MTZ_Platform_Cog_X+1).w
+    rts
+MTZCogRead17F:
+    move.w (MTZ_Platform_Cog_X).w,d0
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    bne.s .stock
+    cmpi.w #$2000,x_pos(a0)
+    bhs.s .stock
+    lsr.w #8,d0
+.stock:
+    jmp (loc_26EAC).l
+    even
+SuperFrame82Art17F:
+    BINCLUDE "art/uncompressed/Super_Frame82_Coop17F.bin"
     even
 
 ; end of 'ROM'  

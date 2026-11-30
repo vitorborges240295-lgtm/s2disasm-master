@@ -228,88 +228,88 @@ CoopSuper2P_Frame110: spriteHeader
 CoopSuper2P_Frame110_End
 
 CoopSuper2P_Frame111: spriteHeader
-	spritePiece2P -16,-28,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P 8,-4,1,1,9,0,0,0,0,6,0,0,0,0
-	spritePiece2P -16,-4,3,3,10,0,0,0,0,7,0,0,0,0
+	spritePiece2P -16,-28,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P 8,-4,1,2,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -16,-4,3,4,10,0,0,0,0,7,0,0,0,0
 CoopSuper2P_Frame111_End
 
 CoopSuper2P_Frame112: spriteHeader
-	spritePiece2P -16,-28,3,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -16,-28,3,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -16,-20,1,2,3,0,0,0,0,3,0,0,0,0
 	spritePiece2P -8,-20,2,2,5,0,0,0,0,4,0,0,0,0
-	spritePiece2P -16,-4,3,3,9,0,0,0,0,6,0,0,0,0
-	spritePiece2P 8,-3,1,1,18,0,0,0,0,12,0,0,0,0
+	spritePiece2P -16,-4,3,4,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P 8,-3,1,2,18,0,0,0,0,12,0,0,0,0
 CoopSuper2P_Frame112_End
 
 CoopSuper2P_Frame113: spriteHeader
-	spritePiece2P -16,-28,3,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -16,-28,3,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -16,-20,1,2,3,0,0,0,0,3,0,0,0,0
 	spritePiece2P -8,-20,2,2,5,0,0,0,0,4,0,0,0,0
-	spritePiece2P -16,-4,3,3,9,0,0,0,0,6,0,0,0,0
-	spritePiece2P 8,-3,1,1,18,0,0,0,0,12,0,0,0,0
+	spritePiece2P -16,-4,3,4,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P 8,-3,1,2,18,0,0,0,0,12,0,0,0,0
 CoopSuper2P_Frame113_End
 
 CoopSuper2P_Frame114: spriteHeader
-	spritePiece2P -15,-25,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -13,-1,3,3,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -15,-25,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -13,-1,3,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame114_End
 
 CoopSuper2P_Frame115: spriteHeader
-	spritePiece2P -15,-25,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -13,-1,3,3,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -15,-25,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -13,-1,3,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame115_End
 
 CoopSuper2P_Frame116: spriteHeader
-	spritePiece2P -15,-25,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -13,-1,3,3,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -15,-25,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -13,-1,3,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame116_End
 
 CoopSuper2P_Frame117: spriteHeader
-	spritePiece2P -18,-28,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-28,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,4,1,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -12,-4,3,4,14,0,0,0,0,9,0,0,0,0
 	spritePiece2P 12,4,1,2,26,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame117_End
 
 CoopSuper2P_Frame118: spriteHeader
-	spritePiece2P -18,-28,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-28,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,4,1,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -12,-4,3,4,14,0,0,0,0,9,0,0,0,0
 	spritePiece2P 12,4,1,2,26,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame118_End
 
 CoopSuper2P_Frame119: spriteHeader
-	spritePiece2P -19,-27,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-27,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -12,-3,3,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -9,13,2,2,18,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame119_End
 
 CoopSuper2P_Frame120: spriteHeader
-	spritePiece2P -12,-28,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -12,-28,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -18,-4,4,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame120_End
 
 CoopSuper2P_Frame121: spriteHeader
-	spritePiece2P -12,-29,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -12,-29,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -18,-5,4,4,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P 14,-5,1,2,25,0,0,0,0,14,0,0,0,0
 CoopSuper2P_Frame121_End
 
 CoopSuper2P_Frame122: spriteHeader
-	spritePiece2P -12,-28,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -12,-28,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,4,1,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -12,-4,3,4,11,0,0,0,0,7,0,0,0,0
 	spritePiece2P 12,4,1,2,23,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame122_End
 
 CoopSuper2P_Frame123: spriteHeader
-	spritePiece2P -19,-27,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-27,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -12,-3,3,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -9,13,2,2,18,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame123_End
 
 CoopSuper2P_Frame124: spriteHeader
-	spritePiece2P -18,-28,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-28,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -13,-4,3,4,12,0,0,0,0,8,0,0,0,0
 CoopSuper2P_Frame124_End
 
@@ -329,15 +329,15 @@ CoopSuper2P_Frame126: spriteHeader
 CoopSuper2P_Frame126_End
 
 CoopSuper2P_Frame127: spriteHeader
-	spritePiece2P -28,-19,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -28,-19,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -4,-19,1,4,9,0,0,0,0,6,0,0,0,0
-	spritePiece2P -12,5,1,1,13,0,0,0,0,8,0,0,0,0
+	spritePiece2P -12,5,1,2,13,0,0,0,0,8,0,0,0,0
 	spritePiece2P 4,-11,1,2,14,0,0,0,0,9,0,0,0,0
 	spritePiece2P 4,5,2,2,16,0,0,0,0,10,0,0,0,0
 CoopSuper2P_Frame127_End
 
 CoopSuper2P_Frame128: spriteHeader
-	spritePiece2P -15,-28,1,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -15,-28,1,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-20,4,2,1,0,0,0,0,1,0,0,0,0
 	spritePiece2P 3,-20,1,2,9,0,0,0,0,5,0,0,0,0
 	spritePiece2P -21,-4,2,2,11,0,0,0,0,6,0,0,0,0
@@ -345,7 +345,7 @@ CoopSuper2P_Frame128: spriteHeader
 CoopSuper2P_Frame128_End
 
 CoopSuper2P_Frame129: spriteHeader
-	spritePiece2P -16,-29,1,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -16,-29,1,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -30,-21,4,2,1,0,0,0,0,1,0,0,0,0
 	spritePiece2P 2,-21,1,2,9,0,0,0,0,5,0,0,0,0
 	spritePiece2P 10,-13,1,2,11,0,0,0,0,6,0,0,0,0
@@ -354,7 +354,7 @@ CoopSuper2P_Frame129: spriteHeader
 CoopSuper2P_Frame129_End
 
 CoopSuper2P_Frame130: spriteHeader
-	spritePiece2P -15,-28,1,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -15,-28,1,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-20,4,2,1,0,0,0,0,1,0,0,0,0
 	spritePiece2P 3,-20,1,2,9,0,0,0,0,5,0,0,0,0
 	spritePiece2P -21,-4,4,2,11,0,0,0,0,6,0,0,0,0
@@ -363,9 +363,9 @@ CoopSuper2P_Frame130: spriteHeader
 CoopSuper2P_Frame130_End
 
 CoopSuper2P_Frame131: spriteHeader
-	spritePiece2P -28,-19,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -28,-19,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -4,-19,1,4,9,0,0,0,0,6,0,0,0,0
-	spritePiece2P -12,5,1,1,13,0,0,0,0,8,0,0,0,0
+	spritePiece2P -12,5,1,2,13,0,0,0,0,8,0,0,0,0
 	spritePiece2P 4,-11,1,2,14,0,0,0,0,9,0,0,0,0
 	spritePiece2P 4,5,2,2,16,0,0,0,0,10,0,0,0,0
 CoopSuper2P_Frame131_End
@@ -374,7 +374,7 @@ CoopSuper2P_Frame132: spriteHeader
 	spritePiece2P -29,-20,4,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P 3,-12,1,2,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -21,-4,3,2,10,0,0,0,0,5,0,0,0,0
-	spritePiece2P -5,12,1,1,16,0,0,0,0,8,0,0,0,0
+	spritePiece2P -5,12,1,2,16,0,0,0,0,8,0,0,0,0
 	spritePiece2P 3,4,2,2,17,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame132_End
 
@@ -397,18 +397,18 @@ CoopSuper2P_Frame135: spriteHeader
 CoopSuper2P_Frame135_End
 
 CoopSuper2P_Frame136: spriteHeader
-	spritePiece2P -28,-12,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -28,-12,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -4,-14,3,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame136_End
 
 CoopSuper2P_Frame137: spriteHeader
-	spritePiece2P -29,-12,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -29,-12,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -5,-29,2,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -5,-13,3,4,13,0,0,0,0,8,0,0,0,0
 CoopSuper2P_Frame137_End
 
 CoopSuper2P_Frame138: spriteHeader
-	spritePiece2P -28,-12,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -28,-12,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -4,-20,3,4,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P 4,12,2,2,21,0,0,0,0,12,0,0,0,0
 CoopSuper2P_Frame138_End
@@ -428,7 +428,7 @@ CoopSuper2P_Frame141: spriteHeader
 	spritePiece2P -13,-18,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -21,-2,2,4,4,0,0,0,0,2,0,0,0,0
 	spritePiece2P -5,-2,4,2,12,0,0,0,0,6,0,0,0,0
-	spritePiece2P -5,14,1,1,20,0,0,0,0,10,0,0,0,0
+	spritePiece2P -5,14,1,2,20,0,0,0,0,10,0,0,0,0
 CoopSuper2P_Frame141_End
 
 CoopSuper2P_Frame142: spriteHeader
@@ -436,7 +436,7 @@ CoopSuper2P_Frame142: spriteHeader
 	spritePiece2P -12,-19,3,2,4,0,0,0,0,2,0,0,0,0
 	spritePiece2P -20,-3,2,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -4,-3,4,2,18,0,0,0,0,9,0,0,0,0
-	spritePiece2P -4,13,1,1,26,0,0,0,0,13,0,0,0,0
+	spritePiece2P -4,13,1,2,26,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame142_End
 
 CoopSuper2P_Frame143: spriteHeader
@@ -450,14 +450,14 @@ CoopSuper2P_Frame144: spriteHeader
 	spritePiece2P -12,-19,4,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -28,-3,3,4,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -4,-3,3,2,20,0,0,0,0,10,0,0,0,0
-	spritePiece2P -4,13,1,1,26,0,0,0,0,13,0,0,0,0
+	spritePiece2P -4,13,1,2,26,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame144_End
 
 CoopSuper2P_Frame145: spriteHeader
 	spritePiece2P -13,-18,3,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-2,3,4,6,0,0,0,0,3,0,0,0,0
 	spritePiece2P -5,-2,4,2,18,0,0,0,0,9,0,0,0,0
-	spritePiece2P -5,14,1,1,26,0,0,0,0,13,0,0,0,0
+	spritePiece2P -5,14,1,2,26,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame145_End
 
 CoopSuper2P_Frame146: spriteHeader
@@ -465,7 +465,7 @@ CoopSuper2P_Frame146: spriteHeader
 	spritePiece2P -12,-19,3,2,4,0,0,0,0,2,0,0,0,0
 	spritePiece2P -28,-3,3,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -4,-3,4,2,22,0,0,0,0,11,0,0,0,0
-	spritePiece2P -4,13,1,1,30,0,0,0,0,15,0,0,0,0
+	spritePiece2P -4,13,1,2,30,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame146_End
 
 CoopSuper2P_Frame147: spriteHeader
@@ -479,60 +479,60 @@ CoopSuper2P_Frame148: spriteHeader
 	spritePiece2P -12,-19,4,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,-3,2,4,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -4,-3,3,2,16,0,0,0,0,8,0,0,0,0
-	spritePiece2P -4,13,1,1,22,0,0,0,0,11,0,0,0,0
+	spritePiece2P -4,13,1,2,22,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame148_End
 
 CoopSuper2P_Frame149: spriteHeader
-	spritePiece2P -18,-28,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-28,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,4,1,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -12,-4,3,4,14,0,0,0,0,9,0,0,0,0
 	spritePiece2P 12,4,1,2,26,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame149_End
 
 CoopSuper2P_Frame150: spriteHeader
-	spritePiece2P -18,-28,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-28,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,4,1,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -12,-4,3,4,14,0,0,0,0,9,0,0,0,0
 	spritePiece2P 12,4,1,2,26,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame150_End
 
 CoopSuper2P_Frame151: spriteHeader
-	spritePiece2P -19,-27,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-27,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -12,-3,3,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -9,13,2,2,18,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame151_End
 
 CoopSuper2P_Frame152: spriteHeader
-	spritePiece2P -12,-28,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -12,-28,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -18,-4,4,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame152_End
 
 CoopSuper2P_Frame153: spriteHeader
-	spritePiece2P -12,-29,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -12,-29,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -18,-5,4,4,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P 14,-5,1,2,25,0,0,0,0,14,0,0,0,0
 CoopSuper2P_Frame153_End
 
 CoopSuper2P_Frame154: spriteHeader
-	spritePiece2P -12,-28,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -12,-28,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -20,4,1,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -12,-4,3,4,11,0,0,0,0,7,0,0,0,0
 	spritePiece2P 12,4,1,2,23,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame154_End
 
 CoopSuper2P_Frame155: spriteHeader
-	spritePiece2P -19,-27,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-27,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -12,-3,3,2,12,0,0,0,0,8,0,0,0,0
 	spritePiece2P -9,13,2,2,18,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame155_End
 
 CoopSuper2P_Frame156: spriteHeader
-	spritePiece2P -18,-28,4,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-28,4,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -13,-4,3,4,12,0,0,0,0,8,0,0,0,0
 CoopSuper2P_Frame156_End
 
 CoopSuper2P_Frame157: spriteHeader
-	spritePiece2P -22,-29,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -22,-29,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -30,-21,4,2,2,0,0,0,0,2,0,0,0,0
 	spritePiece2P -22,-5,3,2,10,0,0,0,0,6,0,0,0,0
 	spritePiece2P 2,-13,2,2,16,0,0,0,0,9,0,0,0,0
@@ -540,7 +540,7 @@ CoopSuper2P_Frame157: spriteHeader
 CoopSuper2P_Frame157_End
 
 CoopSuper2P_Frame158: spriteHeader
-	spritePiece2P -21,-28,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -21,-28,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-20,4,2,2,0,0,0,0,2,0,0,0,0
 	spritePiece2P 3,-20,1,2,10,0,0,0,0,6,0,0,0,0
 	spritePiece2P -21,-4,4,2,12,0,0,0,0,7,0,0,0,0
@@ -557,7 +557,7 @@ CoopSuper2P_Frame159: spriteHeader
 CoopSuper2P_Frame159_End
 
 CoopSuper2P_Frame160: spriteHeader
-	spritePiece2P -21,-28,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -21,-28,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-20,4,2,2,0,0,0,0,2,0,0,0,0
 	spritePiece2P 3,-20,1,2,10,0,0,0,0,6,0,0,0,0
 	spritePiece2P -21,-4,2,2,12,0,0,0,0,7,0,0,0,0
@@ -565,7 +565,7 @@ CoopSuper2P_Frame160: spriteHeader
 CoopSuper2P_Frame160_End
 
 CoopSuper2P_Frame161: spriteHeader
-	spritePiece2P -22,-29,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -22,-29,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -30,-21,4,2,2,0,0,0,0,2,0,0,0,0
 	spritePiece2P 2,-21,1,2,10,0,0,0,0,6,0,0,0,0
 	spritePiece2P 10,-13,1,2,12,0,0,0,0,7,0,0,0,0
@@ -574,7 +574,7 @@ CoopSuper2P_Frame161: spriteHeader
 CoopSuper2P_Frame161_End
 
 CoopSuper2P_Frame162: spriteHeader
-	spritePiece2P -21,-28,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -21,-28,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-20,4,2,2,0,0,0,0,2,0,0,0,0
 	spritePiece2P 3,-20,1,2,10,0,0,0,0,6,0,0,0,0
 	spritePiece2P -21,-4,4,2,12,0,0,0,0,7,0,0,0,0
@@ -591,7 +591,7 @@ CoopSuper2P_Frame163: spriteHeader
 CoopSuper2P_Frame163_End
 
 CoopSuper2P_Frame164: spriteHeader
-	spritePiece2P -21,-28,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -21,-28,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-20,4,2,2,0,0,0,0,2,0,0,0,0
 	spritePiece2P -21,-4,3,2,10,0,0,0,0,6,0,0,0,0
 	spritePiece2P 3,-12,1,2,16,0,0,0,0,9,0,0,0,0
@@ -618,18 +618,18 @@ CoopSuper2P_Frame167: spriteHeader
 CoopSuper2P_Frame167_End
 
 CoopSuper2P_Frame168: spriteHeader
-	spritePiece2P -28,-12,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -28,-12,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -4,-14,3,4,9,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame168_End
 
 CoopSuper2P_Frame169: spriteHeader
-	spritePiece2P -29,-12,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -29,-12,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -5,-29,2,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -5,-13,3,4,13,0,0,0,0,8,0,0,0,0
 CoopSuper2P_Frame169_End
 
 CoopSuper2P_Frame170: spriteHeader
-	spritePiece2P -28,-12,3,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -28,-12,3,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -4,-20,3,4,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P 4,12,2,2,21,0,0,0,0,12,0,0,0,0
 CoopSuper2P_Frame170_End
@@ -649,7 +649,7 @@ CoopSuper2P_Frame173: spriteHeader
 	spritePiece2P -13,-18,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-2,3,4,4,0,0,0,0,2,0,0,0,0
 	spritePiece2P -5,-2,4,2,16,0,0,0,0,8,0,0,0,0
-	spritePiece2P -5,14,1,1,24,0,0,0,0,12,0,0,0,0
+	spritePiece2P -5,14,1,2,24,0,0,0,0,12,0,0,0,0
 CoopSuper2P_Frame173_End
 
 CoopSuper2P_Frame174: spriteHeader
@@ -657,7 +657,7 @@ CoopSuper2P_Frame174: spriteHeader
 	spritePiece2P -12,-19,3,2,4,0,0,0,0,2,0,0,0,0
 	spritePiece2P -28,-3,3,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -4,-3,4,2,22,0,0,0,0,11,0,0,0,0
-	spritePiece2P -4,13,1,1,30,0,0,0,0,15,0,0,0,0
+	spritePiece2P -4,13,1,2,30,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame174_End
 
 CoopSuper2P_Frame175: spriteHeader
@@ -665,21 +665,21 @@ CoopSuper2P_Frame175: spriteHeader
 	spritePiece2P -27,4,1,2,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -19,-4,2,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -3,-4,2,2,18,0,0,0,0,9,0,0,0,0
-	spritePiece2P -3,12,1,1,22,0,0,0,0,11,0,0,0,0
+	spritePiece2P -3,12,1,2,22,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame175_End
 
 CoopSuper2P_Frame176: spriteHeader
 	spritePiece2P -12,-19,4,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -28,-3,3,4,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -4,-3,3,2,20,0,0,0,0,10,0,0,0,0
-	spritePiece2P -4,13,1,1,26,0,0,0,0,13,0,0,0,0
+	spritePiece2P -4,13,1,2,26,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame176_End
 
 CoopSuper2P_Frame177: spriteHeader
 	spritePiece2P -13,-18,3,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -29,-2,3,4,6,0,0,0,0,3,0,0,0,0
 	spritePiece2P -5,-2,4,2,18,0,0,0,0,9,0,0,0,0
-	spritePiece2P -5,14,1,1,26,0,0,0,0,13,0,0,0,0
+	spritePiece2P -5,14,1,2,26,0,0,0,0,13,0,0,0,0
 CoopSuper2P_Frame177_End
 
 CoopSuper2P_Frame178: spriteHeader
@@ -687,7 +687,7 @@ CoopSuper2P_Frame178: spriteHeader
 	spritePiece2P -12,-19,3,2,4,0,0,0,0,2,0,0,0,0
 	spritePiece2P -28,-3,3,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -4,-3,4,2,22,0,0,0,0,11,0,0,0,0
-	spritePiece2P -4,13,1,1,30,0,0,0,0,15,0,0,0,0
+	spritePiece2P -4,13,1,2,30,0,0,0,0,15,0,0,0,0
 CoopSuper2P_Frame178_End
 
 CoopSuper2P_Frame179: spriteHeader
@@ -695,7 +695,7 @@ CoopSuper2P_Frame179: spriteHeader
 	spritePiece2P -27,4,1,2,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -19,-4,2,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -3,-4,2,2,18,0,0,0,0,9,0,0,0,0
-	spritePiece2P -3,12,1,1,22,0,0,0,0,11,0,0,0,0
+	spritePiece2P -3,12,1,2,22,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame179_End
 
 CoopSuper2P_Frame180: spriteHeader
@@ -703,65 +703,65 @@ CoopSuper2P_Frame180: spriteHeader
 	spritePiece2P -28,5,1,2,8,0,0,0,0,4,0,0,0,0
 	spritePiece2P -20,-3,2,4,10,0,0,0,0,5,0,0,0,0
 	spritePiece2P -4,-3,3,2,18,0,0,0,0,9,0,0,0,0
-	spritePiece2P -4,13,1,1,24,0,0,0,0,12,0,0,0,0
+	spritePiece2P -4,13,1,2,24,0,0,0,0,12,0,0,0,0
 CoopSuper2P_Frame180_End
 
 CoopSuper2P_Frame181: spriteHeader
-	spritePiece2P -4,-16,3,1,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -4,-8,1,1,3,0,0,0,0,3,0,0,0,0
+	spritePiece2P -4,-16,3,2,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -4,-8,1,2,3,0,0,0,0,3,0,0,0,0
 	spritePiece2P 4,-8,2,2,4,0,0,0,0,4,0,0,0,0
 	spritePiece2P -20,0,3,2,8,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame181_End
 
 CoopSuper2P_Frame182: spriteHeader
-	spritePiece2P -6,-26,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -6,-26,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -14,-18,3,4,2,0,0,0,0,2,0,0,0,0
-	spritePiece2P 10,-18,1,3,14,0,0,0,0,8,0,0,0,0
-	spritePiece2P -6,14,2,1,17,0,0,0,0,10,0,0,0,0
+	spritePiece2P 10,-18,1,4,14,0,0,0,0,8,0,0,0,0
+	spritePiece2P -6,14,2,2,17,0,0,0,0,10,0,0,0,0
 CoopSuper2P_Frame182_End
 
 CoopSuper2P_Frame183: spriteHeader
-	spritePiece2P -16,-20,1,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -16,-20,1,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -8,-20,2,2,3,0,0,0,0,2,0,0,0,0
-	spritePiece2P -8,-4,3,1,7,0,0,0,0,4,0,0,0,0
+	spritePiece2P -8,-4,3,2,7,0,0,0,0,4,0,0,0,0
 	spritePiece2P 0,4,2,2,10,0,0,0,0,7,0,0,0,0
 CoopSuper2P_Frame183_End
 
 CoopSuper2P_Frame184: spriteHeader
-	spritePiece2P -18,-18,3,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-18,3,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -26,-10,4,2,3,0,0,0,0,3,0,0,0,0
 	spritePiece2P 6,-10,2,2,11,0,0,0,0,7,0,0,0,0
-	spritePiece2P -18,6,2,1,15,0,0,0,0,9,0,0,0,0
-	spritePiece2P 6,6,1,1,17,0,0,0,0,11,0,0,0,0
+	spritePiece2P -18,6,2,2,15,0,0,0,0,9,0,0,0,0
+	spritePiece2P 6,6,1,2,17,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame184_End
 
 CoopSuper2P_Frame185: spriteHeader
 	spritePiece2P -4,-24,3,2,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -4,-8,1,1,6,0,0,0,0,3,0,0,0,0
+	spritePiece2P -4,-8,1,2,6,0,0,0,0,3,0,0,0,0
 	spritePiece2P 4,-8,2,2,7,0,0,0,0,4,0,0,0,0
 	spritePiece2P -20,0,3,2,11,0,0,0,0,6,0,0,0,0
 CoopSuper2P_Frame185_End
 
 CoopSuper2P_Frame186: spriteHeader
-	spritePiece2P -6,-26,2,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -6,-26,2,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -14,-18,3,4,2,0,0,0,0,2,0,0,0,0
-	spritePiece2P 10,-18,1,3,14,0,0,0,0,8,0,0,0,0
-	spritePiece2P -6,14,1,1,17,0,0,0,0,10,0,0,0,0
+	spritePiece2P 10,-18,1,4,14,0,0,0,0,8,0,0,0,0
+	spritePiece2P -6,14,1,2,17,0,0,0,0,10,0,0,0,0
 CoopSuper2P_Frame186_End
 
 CoopSuper2P_Frame187: spriteHeader
-	spritePiece2P -24,-20,2,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -24,-20,2,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -8,-20,2,2,6,0,0,0,0,4,0,0,0,0
-	spritePiece2P -8,-4,1,1,10,0,0,0,0,6,0,0,0,0
-	spritePiece2P 0,-4,2,3,11,0,0,0,0,7,0,0,0,0
+	spritePiece2P -8,-4,1,2,10,0,0,0,0,6,0,0,0,0
+	spritePiece2P 0,-4,2,4,11,0,0,0,0,7,0,0,0,0
 CoopSuper2P_Frame187_End
 
 CoopSuper2P_Frame188: spriteHeader
-	spritePiece2P -18,-18,3,1,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -18,-18,3,2,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -26,-10,4,2,3,0,0,0,0,3,0,0,0,0
 	spritePiece2P 6,-10,2,2,11,0,0,0,0,7,0,0,0,0
-	spritePiece2P -18,6,2,1,15,0,0,0,0,9,0,0,0,0
-	spritePiece2P 6,6,1,1,17,0,0,0,0,11,0,0,0,0
+	spritePiece2P -18,6,2,2,15,0,0,0,0,9,0,0,0,0
+	spritePiece2P 6,6,1,2,17,0,0,0,0,11,0,0,0,0
 CoopSuper2P_Frame188_End
 
 CoopSuper2P_Frame189: spriteHeader
@@ -793,43 +793,43 @@ CoopSuper2P_Frame192: spriteHeader
 CoopSuper2P_Frame192_End
 
 CoopSuper2P_Frame193: spriteHeader
-	spritePiece2P -16,-4,1,3,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -16,-4,1,4,0,0,0,0,0,0,0,0,0,0
 	spritePiece2P -8,-12,3,4,3,0,0,0,0,2,0,0,0,0
 CoopSuper2P_Frame193_End
 
 CoopSuper2P_Frame194: spriteHeader
-	spritePiece2P -20,-28,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -20,-4,3,1,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -20,-28,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -20,-4,3,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -15,4,2,2,12,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame194_End
 
 CoopSuper2P_Frame195: spriteHeader
-	spritePiece2P -20,-28,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -20,-4,3,1,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -20,-28,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -20,-4,3,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -15,4,2,2,12,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame195_End
 
 CoopSuper2P_Frame196: spriteHeader
-	spritePiece2P -20,-28,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -20,-4,3,1,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -20,-28,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -20,-4,3,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -15,4,2,2,12,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame196_End
 
 CoopSuper2P_Frame197: spriteHeader
-	spritePiece2P -19,-27,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -19,-3,3,1,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -19,-27,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-3,3,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -15,5,2,2,12,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame197_End
 
 CoopSuper2P_Frame198: spriteHeader
-	spritePiece2P -19,-27,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -19,-3,3,1,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -19,-27,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-3,3,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -15,5,2,2,12,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame198_End
 
 CoopSuper2P_Frame199: spriteHeader
-	spritePiece2P -19,-27,3,3,0,0,0,0,0,0,0,0,0,0
-	spritePiece2P -19,-3,3,1,9,0,0,0,0,6,0,0,0,0
+	spritePiece2P -19,-27,3,4,0,0,0,0,0,0,0,0,0,0
+	spritePiece2P -19,-3,3,2,9,0,0,0,0,6,0,0,0,0
 	spritePiece2P -15,5,2,2,12,0,0,0,0,9,0,0,0,0
 CoopSuper2P_Frame199_End
 
