@@ -6435,7 +6435,7 @@ Off_ColP: zoneOrderedTable 4,1
 	zoneTableEntry.l ColP_CNZ	; CNZ
 	zoneTableEntry.l ColP_CPZDEZ	; CPZ
 	zoneTableEntry.l ColP_CPZDEZ	; DEZ
-	zoneTableEntry.l ColP_ARZ	; ARZ
+	zoneTableEntry.l ARZColP17H	; ARZ
 	zoneTableEntry.l ColP_WFZSCZ	; SCZ
     zoneTableEnd
 
@@ -6462,7 +6462,7 @@ Off_ColS: zoneOrderedTable 4,1
 	zoneTableEntry.l ColS_CNZ	; CNZ
 	zoneTableEntry.l ColS_CPZDEZ	; CPZ
 	zoneTableEntry.l ColS_CPZDEZ	; DEZ
-	zoneTableEntry.l ColS_ARZ	; ARZ
+	zoneTableEntry.l ARZColS17H	; ARZ
 	zoneTableEntry.l ColS_WFZSCZ	; SCZ
     zoneTableEnd
 
@@ -35869,8 +35869,7 @@ BuildSprites_DrawSprite:
 	btst	#render_flags.static_mappings,d4	; is the static mappings flag set?
 	bne.s	+	; if it is, branch
 	move.b	mapping_frame(a0),d1
-	add.w	d1,d1
-	adda.w	(a1,d1.w),a1
+	jsr	(RenderFrame17H).l
 	move.w	(a1)+,d1
 	subq.w	#1,d1	; get number of pieces
 	bmi.s	++	; if there are 0 pieces, branch
@@ -36388,8 +36387,7 @@ BuildSprites_P1_DrawSprite:
 .oneup_show:
 	moveq	#2,d1
 .oneup_done:
-	add.w	d1,d1
-	adda.w	(a1,d1.w),a1
+	jsr	(RenderFrame17H).l
 	move.w	(a1)+,d1
 	subq.w	#1,d1
 	bmi.s	++
@@ -36589,8 +36587,7 @@ BuildSprites_P2_DrawSprite:
 .oneup_show:
 	moveq	#3,d1
 .oneup_done:
-	add.w	d1,d1
-	adda.w	(a1,d1.w),a1
+	jsr	(RenderFrame17H).l
 	cmpa.w	#TitleCard_ZoneName,a0
 	bne.s	.wfzNameDone16XV
 	cmpi.b	#wing_fortress_zone,(Current_Zone).w
@@ -38560,7 +38557,11 @@ ObjectsManager_Init:
 	move.w	#bytesToWcnt(Obj_respawn_data_End-Obj_respawn_data),d0 ; set loop counter
     endif
 
--	clr.l	(a2)+		; loop clears all other respawn values
+-	if fixBugs
+	clr.l	(a2)+
+	else
+	clr.w	(a2)+		; 17H: word count, exactly $BE bytes
+	endif
 	dbf	d0,-
 
     if fixBugs
@@ -96260,14 +96261,14 @@ LoadLevelBlocks_2P:
 	or.w	d2,d0			; put them back together
     else
 	; 'd1', the loop counter, is overwritten with VRAM data.
-	move.w	d0,d1
-	andi.w	#nontile_mask,d0	; d0 holds the preserved non-tile data
-	andi.w	#tile_mask,d1		; d1 holds the tile index (overwrites loop counter!)
-	lsr.w	#1,d1			; half tile index
-	or.w	d1,d0			; put them back together
+	move.w	d0,d2
+	andi.w	#nontile_mask,d0	; preserve flags
+	andi.w	#tile_mask,d2		; 17H: keep d1 as loop counter
+	lsr.w	#1,d2
+	or.w	d2,d0
     endif
 	move.w	d0,(a1)+
-	dbf	d1,LoadLevelBlocks_2P	; loop using d1, which we just overwrote
+	dbf	d1,LoadLevelBlocks_2P	; 17H: d1 is preserved
 	rts
 ; ===========================================================================
 
@@ -99589,7 +99590,7 @@ LevelArtPointers:
 	levartptrs PLCID_Cnz1,        PLCID_Cnz2,      PalID_CNZ,  ArtKos_CNZ, BM16_CNZ, BM128_CNZ ; CNZ    ; CASINO NIGHT ZONE
 	levartptrs PLCID_Cpz1,        PLCID_Cpz2,      PalID_CPZ,  ArtKos_CPZ, BM16_CPZ, BM128_CPZ ; CPZ    ; CHEMICAL PLANT ZONE
 	levartptrs PLCID_Dez1,        PLCID_Dez2,      PalID_DEZ,  ArtKos_CPZ, BM16_CPZ, BM128_CPZ ; DEZ    ; DEATH EGG ZONE
-	levartptrs PLCID_Arz1,        PLCID_Arz2,      PalID_ARZ,  ArtKos_ARZ, BM16_ARZ, BM128_ARZ ; ARZ    ; AQUATIC RUIN ZONE
+	levartptrs PLCID_Arz1,        PLCID_Arz2,      PalID_ARZ,  ArtKos_ARZ, ARZ1PBlocks17H, BM128_ARZ ; ARZ    ; AQUATIC RUIN ZONE
 	levartptrs PLCID_Scz1,        PLCID_Scz2,      PalID_SCZ,  ArtKos_SCZ, BM16_WFZ, BM128_WFZ ; SCZ    ; SKY CHASE ZONE
 
     if (cur_zone_id<>no_of_zones)&&(MOMPASS=1)
@@ -102030,14 +102031,14 @@ ARZ2P_ExtraTiles_16UD: BINCLUDE "art/uncompressed/ARZ_2P_ExtraTiles_16UD.bin"
     even
 ARZ_2P_ArtPtrs_Act1_16RR:
     dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Tunnel16WN
-    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Tunnel16WN
-    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Priority16WK
+    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|ARZ2PBlocks17H
+    dc.l (PalID_ARZ<<24)|ARZ2PChunks17H
 ARZ_2P_ArtPtrs_Act2_16RR:
     ; Act 2 uses the same approved interlaced atlas, sprite PLC and blocks
     ; as Act 1, but its OWN adapted level layout and BG tile streams.
     dc.l (((PLCptr_Arz1_2P16TO-ArtLoadCues)/2)<<24)|ArtKos_ARZ_2P_Tunnel16WN
-    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|BM16_ARZ_2P_Tunnel16WN
-    dc.l (PalID_ARZ<<24)|BM128_ARZ_2P_Priority16WK
+    dc.l (((PLCptr_Arz2_2P16TO-ArtLoadCues)/2)<<24)|ARZ2PBlocks17H
+    dc.l (PalID_ARZ<<24)|ARZ2PChunks17H
 
 ; 16PK: independent Oil Ocean 2P interlace art for Act 1 and Act 2.
 ; The scene tile budget stays exactly 248 8x16 tile pairs ($0000-$3DFF).
@@ -107028,8 +107029,7 @@ MTZ16WU_BuildSprites_P1_DrawSprite:
 .oneup_show:
 	moveq	#2,d1
 .oneup_done:
-	add.w	d1,d1
-	adda.w	(a1,d1.w),a1
+	jsr	(RenderFrame17H).l
 	move.w	(a1)+,d1
 	subq.w	#1,d1
 	bmi.s	++
@@ -107237,8 +107237,7 @@ MTZ16WU_BuildSprites_P2_DrawSprite:
 .oneup_show:
 	moveq	#3,d1
 .oneup_done:
-	add.w	d1,d1
-	adda.w	(a1,d1.w),a1
+	jsr	(RenderFrame17H).l
     cmpa.w #TitleCard_ZoneName,a0
     bne.s .wfzNameDone16XX
     cmpi.b #wing_fortress_zone,(Current_Zone).w
@@ -111362,7 +111361,8 @@ CoopSuperHudReset16ZX:
     jmp (CoopSuperGateReset16ZN).l
 
 CoopSuperHudLast16ZX:
-    jsr (CoopAirSatP1_16WS).l ; keep existing air digit and its priority
+    jmp (CoopAirSatP1_16WS).l ; 17I: keep only the late air digit
+CoopSuperHudEarly17I:
     movem.l d0-d3/a1,-(sp)
     tst.b (Level_started_flag).w
     beq.w .invalidate
@@ -111375,7 +111375,7 @@ CoopSuperHudLast16ZX:
     nop
     nop
     nop
-    ; All original sprites have already been built. Keep the spare SAT entry.
+    ; 17I: immediately after TIME/RINGS, before world sprites. Keep capacity guard.
     cmpi.b #79,d5
     bhs.w .restore
     ori.b #$A0,d0
@@ -111408,8 +111408,9 @@ CoopSuperHudLast16ZX:
     clr.b (CoopSuperHudCache16ZX).w
 .restore:
     movem.l (sp)+,d0-d3/a1
-    move.b d5,(Sprite_count).w
-    cmpi.b #80,d5 ; original SAT termination relies on carry
+    nop ; 17I: Sprite_count is committed by the original late air hook
+    nop
+    cmpi.b #80,d5
     rts
     even
 
@@ -111505,20 +111506,19 @@ CoopHudPLCWrite16ZY:
     rts
     even
 
-; 16ZZ: keep the late DMA reservation and the original SAT capacity guard.
+; 16ZZ: original late splice (bypassed by 17I); preserve layout and capacity.
 ; The VDP traverses links, not physical index order. Splice the appended
 ; indicator after the original HUD, before rings/world objects, preserving
 ; their relative order. Keep the original end sentinel and the mask entries.
 ; F7A9 is the other unused byte next to the existing F7A8 HUD art cache.
 CoopSuperHudEnd16ZZ = $FFFFF7A9
 CoopSuperHudMark16ZZ:
-    move.b d5,(CoopSuperHudEnd16ZZ).w
-    rts
+    jmp (CoopSuperHudEarly17I).l ; 17I: build S+B with the original HUD
 
 ; Same clobbers as the old draw code (d1-d2/a1 also saved by the caller).
 ; a2 points to the next free SAT entry, d5 is its index; d5 < 79.
 CoopSuperHudDraw16ZZ:
-    moveq #0,d1
+    bra.s .linear ; 17I: normal sequential SAT link, no late splicing
     move.b (CoopSuperHudEnd16ZZ).w,d1
     cmpi.b #2,d1
     blo.s .linear
@@ -111876,6 +111876,101 @@ MTZCogRead17F:
     even
 SuperFrame82Art17F:
     BINCLUDE "art/uncompressed/Super_Frame82_Coop17F.bin"
+    even
+
+; 17H: select a mapping matching the last accepted character DMA.
+; This does not change mapping_frame, animation, movement, or other objects.
+RenderFrame17H:
+    ; Quick exit for ordinary objects, before pointer checks.
+    cmpi.b #ObjID_TailsSS,id(a0)
+    bls.s .candidate
+    cmpi.b #ObjID_SSTailsTails,id(a0)
+    bne.s .lookup
+.candidate:
+    cmpa.l #MapUnc_Sonic,a1
+    beq.s .sonicMap
+    cmpa.l #CoopSuper2P_Map,a1
+    beq.s .sonicMap
+    cmpa.l #MapUnc_Tails,a1
+    beq.s .tailsMap
+    cmpa.l #Obj09_MapUnc_34212,a1
+    beq.w .ssSonic
+    cmpa.l #Obj10_MapUnc_34B3E,a1
+    beq.w .ssTails
+    cmpa.l #Obj88_MapUnc_34DA8,a1
+    beq.w .ssExtra
+.lookup:
+    add.w d1,d1
+    adda.w (a1,d1.w),a1
+    rts
+.sonicMap:
+    cmpi.b #ObjID_Sonic,id(a0)
+    bne.w .lookup
+    cmp.b (Sonic_LastLoadedDPLC).w,d1
+    beq.s .lookup
+    move.b (Sonic_LastLoadedDPLC).w,d1
+    cmpi.b #$D6,d1
+    bhs.w .empty
+    ; old Super art needs its interlaced mapping even while reverting.
+    tst.w (Two_player_mode).w
+    beq.s .normalSonic
+    cmpi.b #$6D,d1
+    blo.s .normalSonic
+    cmpi.b #$C8,d1
+    bhi.s .normalSonic
+    lea (CoopSuper2P_Map).l,a1
+    bra.w .lookup
+.normalSonic:
+    lea (MapUnc_Sonic).l,a1
+    bra.w .lookup
+.tailsMap:
+    cmpi.b #ObjID_Tails,id(a0)
+    beq.s .tails
+    cmpi.b #ObjID_TailsTails,id(a0)
+    bne.w .lookup
+    move.b (TailsTails_LastLoadedDPLC).w,d1
+    bra.s .tailsBounds
+.tails:
+    move.b (Tails_LastLoadedDPLC).w,d1
+.tailsBounds:
+    cmpi.b #$8B,d1
+    bhs.s .empty
+    bra.w .lookup
+.ssSonic:
+    cmpi.b #ObjID_SonicSS,id(a0)
+    bne.w .lookup
+    move.b (Sonic_LastLoadedDPLC).w,d1
+    bra.s .ssBounds
+.ssTails:
+    cmpi.b #ObjID_TailsSS,id(a0)
+    bne.w .lookup
+    move.b (Tails_LastLoadedDPLC).w,d1
+.ssBounds:
+    cmpi.b #$12,d1
+    bhs.s .empty
+    bra.w .lookup
+.ssExtra:
+    cmpi.b #ObjID_SSTailsTails,id(a0)
+    bne.w .lookup
+    move.b (TailsTails_LastLoadedDPLC).w,d1
+    cmpi.b #$15,d1
+    bhs.s .empty
+    bra.w .lookup
+.empty:
+    lea (.emptyFrame).l,a1
+    rts
+.emptyFrame:
+    dc.w 0
+    even
+ARZ2PBlocks17H: BINCLUDE "mappings/16x16/ARZ_2P_17H.kos"
+    even
+ARZ2PChunks17H: BINCLUDE "mappings/128x128/ARZ_2P_17H.kos"
+    even
+ARZ1PBlocks17H: BINCLUDE "mappings/16x16/ARZ_1P_17H.kos"
+    even
+ARZColP17H: BINCLUDE "collision/ARZ_primary_17H.kos"
+    even
+ARZColS17H: BINCLUDE "collision/ARZ_secondary_17H.kos"
     even
 
 ; end of 'ROM'  
