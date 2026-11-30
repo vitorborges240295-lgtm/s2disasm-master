@@ -138,7 +138,7 @@ Vectors:
 	dc.l ErrorTrap		; IRQ level 1
 	dc.l ErrorTrap		; IRQ level 2
 	dc.l ErrorTrap		; IRQ level 3 (28)
-	dc.l H_Int		; IRQ level 4 (horizontal retrace interrupt)
+	dc.l HIntSafe17V	; 17V: keep horizontal VDP transaction atomic
 	dc.l ErrorTrap		; IRQ level 5
 	dc.l V_Int		; IRQ level 6 (vertical retrace interrupt)
 	dc.l ErrorTrap		; IRQ level 7 (32)
@@ -643,10 +643,18 @@ Vint0_noWater:
 	beq.s	.cpzLagDone16GV
 	btst	#0,(CPZ16HD_ActiveFlags).w
 	beq.s	.cpzLagNormal16GV
-	dma68kToVDP Underwater_palette,$0000,palette_line_size*4,CRAM
+	jsr (LagUnderwater17V).l
+	bra.s *+30
+	rept 14
+	nop
+	endm
 	bra.s	.cpzLagDone16GV
 .cpzLagNormal16GV:
-	dma68kToVDP Normal_palette,$0000,palette_line_size*4,CRAM
+	jsr (LagNormal17V).l
+	bra.s *+30
+	rept 14
+	nop
+	endm
 .cpzLagDone16GV:
 	move.w	(VDP_control_port).l,d0
     if ~~fixBugs
@@ -1556,14 +1564,7 @@ sndDriverInput:
 ; loc_10C4:
 .doSFX:
 	; Process the SFX queue.
-    if fixBugs
-	moveq	#3-1,d1
-    else
-	; This is too high: there is only room for three bytes in the
-	; driver's queue. This causes the first byte of 'VoiceTblPtr' to be
-	; overwritten.
-	moveq	#4-1,d1
-    endif
+	moveq	#3-1,d1 ; 17W: only SFX0..2, never Music1/VoiceTblPtr
 
 .loop:
 	; If there's no sound queued, skip this slot.
@@ -1967,9 +1968,9 @@ PlaneMapToVRAM_H80_SpecialStage:
 
 ; sub_144E: DMA_68KtoVRAM: QueueCopyToVRAM: QueueVDPCommand: Add_To_DMA_Queue:
 QueueDMATransfer:
-	movea.l	(VDP_Command_Buffer_Slot).w,a1
-	cmpa.w	#VDP_Command_Buffer_Slot,a1
-	beq.s	.return ; return if there's no more room in the buffer
+	jmp (QueueSafe17V).l
+	nop
+	nop ; old queue encoder retained at original address
 
 	; piece together some VDP commands and store them for later...
 	move.w	#$9300,d0 ; command to specify DMA transfer length & $00FF
@@ -1987,20 +1988,17 @@ QueueDMATransfer:
 	move.w	d0,(a1)+ ; store command
 
 	move.w	#$9600,d0 ; command to specify source address & $01FE00
-	lsr.w	#8,d1	; 17J: only this byte is needed; preserve upper word
+	lsr.l	#8,d1
 	move.b	d1,d0
 	move.w	d0,(a1)+ ; store command
 
 	move.w	#$9700,d0 ; command to specify source address & $FE0000
-	clr.w	d1	; 17J: extract original upper word, equivalent to source >> 17
-	swap	d1
+	lsr.l	#8,d1
 	;andi.b	#$7F,d1		; this instruction safely allows source to be in RAM; S3K added this
 	move.b	d1,d0
 	move.w	d0,(a1)+ ; store command
 
-	swap	d2	; 17J: clear upper word of destination, same size
-	clr.w	d2
-	swap	d2
+	andi.l	#$FFFF,d2 ; command to specify destination address and begin DMA
 	lsl.l	#2,d2
 	lsr.w	#2,d2
 	swap	d2
@@ -2010,7 +2008,7 @@ QueueDMATransfer:
 	move.l	a1,(VDP_Command_Buffer_Slot).w ; set the next free slot address
 	cmpa.w	#VDP_Command_Buffer_Slot,a1
 	beq.s	.return ; return if there's no more room in the buffer
-	clr.w	(a1) ; put the same stop token in RAM
+	move.w	#0,(a1) ; put a stop token at the end of the used part of the buffer
 ; return_14AA: QueueDMATransfer_Done:
 .return:
 	rts
@@ -2027,7 +2025,7 @@ QueueDMATransfer:
 
 ; sub_14AC: CopyToVRAM: IssueVDPCommands: Process_DMA: Process_DMA_Queue:
 ProcessDMAQueue:
-	lea	(VDP_control_port).l,a5
+	jmp (QueueDrain17V).l
 	lea	(VDP_Command_Buffer).w,a1
 ; loc_14B6: ProcessDMAQueue_Loop:
 .loop
@@ -2035,9 +2033,12 @@ ProcessDMAQueue:
 	beq.s	.done ; branch if we reached a stop token
 	; issue a set of VDP commands...
 	move.w	d0,(a5)		; transfer length
-	move.l	(a1)+,(a5)	; 17J: length high, source low
-	move.l	(a1)+,(a5)	; source middle, source high
-	move.l	(a1)+,(a5)	; destination high then low (DMA trigger)
+	move.w	(a1)+,(a5)	; transfer length
+	move.w	(a1)+,(a5)	; source address
+	move.w	(a1)+,(a5)	; source address
+	move.w	(a1)+,(a5)	; source address
+	move.w	(a1)+,(a5)	; destination
+	move.w	(a1)+,(a5)	; destination
 	cmpa.w	#VDP_Command_Buffer_Slot,a1
 	bne.s	.loop ; loop if we haven't reached the end of the buffer
 ; loc_14CE: ProcessDMAQueue_Done:
@@ -2045,9 +2046,6 @@ ProcessDMAQueue:
 	move.w	#0,(VDP_Command_Buffer).w
 	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
 	rts
-	nop	; 17J: keep following code at original addresses
-	nop
-	nop
 ; End of function ProcessDMAQueue
 
 
@@ -2249,8 +2247,7 @@ NemDecPrepare:
 ; loc_15D8:
 .nextCode:
 	move.b	(a0)+,d0	; read next byte
-	cmpi.b	#$80,d0	; sign bit being set means a new palette index
-	bhs.s	.checkCodeTableDescriptionEnd	; (note: a bmi could have been used instead of a cmpi+bhs)
+	bmi.s	.checkCodeTableDescriptionEnd ; 17T: MOVE.B already sets N
 
 	move.b	d0,d1
 	andi.w	#$F,d7	; get palette index
@@ -2270,6 +2267,8 @@ NemDecPrepare:
 	add.w	d0,d0	; each code gets a word-sized entry in the table
 	move.w	d7,(a1,d0.w)	; store the entry for the code
 	bra.s	.nextCode	; repeat
+	nop ; unreachable padding
+	nop
 ; ---------------------------------------------------------------------------
 
 ; the Nemesis decompressor uses prefix-free codes (no valid code is a prefix of a longer code)
@@ -2288,11 +2287,10 @@ NemDecPrepare:
 
 	; store the required number of entries
 .shorterThan8BitCodeLoop:
-	move.w	d7,(a1,d0.w)
-	addq.w	#2,d0
-	dbf	d5,.shorterThan8BitCodeLoop
-
-	bra.s	.nextCode
+	jmp	(NemPrefix17R).l
+	nop
+	nop
+	nop
 ; End of function NemDecPrepare
 
 ; ---------------------------------------------------------------------------
@@ -2863,12 +2861,12 @@ Kos_RLELoop:
 	bra.s	Kos_Loop
 ; ---------------------------------------------------------------------------
 Kos_SeparateRLE2:
-	move.b	(a0)+,d1
-	beq.s	Kos_Done	; 0 indicates end of compressed data
-	cmpi.b	#1,d1
-	beq.w	Kos_Loop	; 1 indicates a new description needs to be read
-	move.b	d1,d3	; otherwise, copy repeat count
-	bra.s	Kos_RLELoop
+	jmp	(KosExtended17R).l
+	nop
+	nop
+	nop
+	nop
+	nop
 ; ---------------------------------------------------------------------------
 Kos_Done:
 	addq.l	#2,sp	; restore stack pointer
@@ -4222,9 +4220,10 @@ CalcSine:
 	add.w	d0,d0
 	addi.w	#$80,d0	; $40 = 90 degrees, sin(x+90) = cos(x)
 	move.w	Sine_Data(pc,d0.w),d1 ; cos
-	subi.w	#$80,d0
-	move.w	Sine_Data(pc,d0.w),d0 ; sin
+	move.w	Sine_Data-$80(pc,d0.w),d0 ; 17S: sin without undoing index
 	rts
+	nop
+	nop
 ; End of function CalcSine
 
 ; ===========================================================================
@@ -4246,16 +4245,17 @@ CalcAngle:
 	movem.l	d3-d4,-(sp)
 	moveq	#0,d3
 	moveq	#0,d4
+	move.w	d2,d4
 	move.w	d1,d3
-	move.w	d2,d4
-	or.w	d3,d4
-	beq.s	CalcAngle_Zero ; special case return if x and y are both 0
-	move.w	d2,d4
+	bne.s	.nonzero17Q ; 17Q: x nonzero, no need to check y
+	tst.w	d4
+	beq.s	CalcAngle_Zero ; both zero
+.nonzero17Q:
 
-	absw.w	d3	; calculate absolute value of x
-	absw.w	d4	; calculate absolute value of y
+	abs.w	d3	; calculate absolute value of x
+	abs.w	d4	; calculate absolute value of y
 	cmp.w	d3,d4
-	bhs.w	+	; if abs(y) >= abs(x)
+	bhs.s	+	; if abs(y) >= abs(x)
 
 	lsl.l	#8,d4
 	divu.w	d3,d4
@@ -4269,17 +4269,21 @@ CalcAngle:
 	sub.b	Angle_Data(pc,d3.w),d0	; atan(y/x) = 90 - atan(x/y)
 +
 	tst.w	d1
-	bpl.w	+
+	bpl.s	+
 	neg.w	d0
 	addi.w	#$80,d0	; place angle in appropriate quadrant
 +
 	tst.w	d2
-	bpl.w	+
+	bpl.s	+
 	neg.w	d0
 	addi.w	#$100,d0	; place angle in appropriate quadrant
 +
 	movem.l	(sp)+,d3-d4
 	rts
+	; 17T: short conditional branches; preserve public addresses.
+	rept 5
+	nop
+	endm
 ; ===========================================================================
 ; loc_36AA:
 CalcAngle_Zero:
@@ -19490,8 +19494,8 @@ ARZ2P_DMA_Bank_16TF:
     adda.l  d0,a0
     ; 16UL: MD VDP ROM-to-VRAM DMA wraps at each 128 KiB ROM boundary.
     ; Keep the original single DMA for every sector that does not cross.
-    move.l  a0,d1
-    andi.l  #$1FFFF,d1
+    jmp     (ARZBankSafe17U).l ; 17U: bounded, atomic bank transfer
+    nop                       ; preserve all old addresses
     cmpi.l  #$1F800,d1
     bls.s   .safeSingleDMA16UL
     ; Crossing the boundary: copy the first bytes to $E000/$E800,
@@ -21988,7 +21992,7 @@ DrawInitialBG_LoadWholeBackground_512x512:
 	beq.s	.initialBankDone_16SU
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
 	bne.s	.initialBankDone_16SU
-	jsr	(ARZ2P_StreamBanks_16SU).l
+	jsr	(ARZInitialBanks17U).l
 .initialBankDone_16SU:
 	rts
 ; ===========================================================================
@@ -26298,19 +26302,19 @@ CoopCPZ2BossEvent16JA:
 	move.w	#tiles_to_bytes($1BC),d2
 	move.w	#(8*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueFour17W).l
 	; Cable artwork A8..22 -> VRAM $5100..$54BF, 15 8x16 patterns.
 	lea	(ArtUnc_CPZ2PBossA16JA+8*64).l,a1
 	move.w	#tiles_to_bytes($288),d2
 	move.w	#(15*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueBoss17W).l
 	; Connection A23 -> one isolated safe interlace slot $7500.
 	lea	(ArtUnc_CPZ2PBossA16JA+23*64).l,a1
 	move.w	#tiles_to_bytes($3A8),d2
 	move.w	#(1*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueBoss17W).l
 	; Preserve the already-correct capsule patterns A24..31 in $7200.
 	lea	(ArtUnc_CPZ2PBossA16JA+24*64).l,a1
 	move.w	#tiles_to_bytes($390),d2
@@ -26346,7 +26350,7 @@ CoopCPZ2BossEvent16JA:
 	move.w	#tiles_to_bytes($388),d2
 	move.w	#(8*32)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueTwo17W).l
 	; Final four pairs, isolated from the animated platform graphics.
 	lea	(ArtUnc_CPZ2PBossD16JA+$400).l,a1
 	move.w	#tiles_to_bytes($3D8),d2
@@ -26360,7 +26364,7 @@ CoopCPZ2BossEvent16JA:
 	move.w	#(ArtUnc_CPZ2PBossE16JA_End-ArtUnc_CPZ2PBossE16JA)/2,d3
 .queue16JA:
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueBoss17W).l
 .checkSpawn16JA:
 	addq.b	#1,(Boss_spawn_delay).w
 	cmpi.b	#90,(Boss_spawn_delay).w
@@ -26416,7 +26420,7 @@ CoopCPZ2BossEvent16JA:
 	cmpi.b	#30,(Boss_spawn_delay).w
 	blo.w	.holdExit16JA
 	moveq	#PLCID_Capsule,d0
-	jsr	(LoadPLC).l
+	jsr	(CPZCapsulePLC17W).l
 	move.b	#3,(CPZ2P_BossExitState16JA).w
 	bra.w	.holdExit16JA
 .waitCapsulePLC16JA:
@@ -26446,22 +26450,22 @@ CoopCPZ2BossEvent16JA:
 	move.w	#tiles_to_bytes($1BC),d2
 	move.w	#(8*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZRestoreFour17W).l
 	lea	(ArtUnc_CPZ2PBossRestoreRope16KO).l,a1
 	move.w	#tiles_to_bytes($288),d2
 	move.w	#(15*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueRestore17W).l
 	lea	(ArtUnc_CPZ2PBossRestoreJoin16KO).l,a1
 	move.w	#tiles_to_bytes($3A8),d2
 	move.w	#(1*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueRestore17W).l
 	lea	(ArtUnc_CPZ2PBossRestoreB16KN).l,a1
 	move.w	#tiles_to_bytes($390),d2
 	move.w	#(8*64)/2,d3
 	move.l	a1,d1
-	jsr	(QueueDMATransfer).l
+	jsr	(CPZQueueRestore17W).l
 	move.b	#5,(CPZ2P_BossExitState16JA).w
 	move.b	#1,(Boss_defeated_flag).w
 	bra.w	.battle16JA
@@ -35694,11 +35698,11 @@ DeleteObject2:
 
 ; sub_164F4:
 DisplaySprite:
-	lea	(Object_Display_Lists).w,a1
 	move.w	priority(a0),d0
 	lsr.w	#8-object_display_list_size_bits,d0
 	andi.w	#(1<<total_object_display_lists_bits-1)<<object_display_list_size_bits,d0
-	adda.w	d0,a1
+	movea.w	d0,a1
+	lea	Object_Display_Lists(a1),a1 ; 17T: same signed address
 	cmpi.w	#object_display_list_size-2,(a1)
 	bhs.s	.return
 	addq.w	#2,(a1)
@@ -35717,11 +35721,11 @@ DisplaySprite:
 
 ; sub_16512:
 DisplaySprite2:
-	lea	(Object_Display_Lists).w,a2
 	move.w	priority(a1),d0
 	lsr.w	#8-object_display_list_size_bits,d0
 	andi.w	#(1<<total_object_display_lists_bits-1)<<object_display_list_size_bits,d0
-	adda.w	d0,a2
+	movea.w	d0,a2
+	lea	Object_Display_Lists(a2),a2 ; 17T: same signed address
 	cmpi.w	#object_display_list_size-2,(a2)
 	bhs.s	.return
 	addq.w	#2,(a2)
@@ -35739,8 +35743,8 @@ DisplaySprite2:
 
 ; loc_16530:
 DisplaySprite3:
-	lea	(Object_Display_Lists).w,a1
-	adda.w	d0,a1
+	movea.w	d0,a1
+	lea	Object_Display_Lists(a1),a1 ; 17T: same signed address
 	cmpi.w	#object_display_list_size-2,(a1)
 	bhs.s	.return
 	addq.w	#2,(a1)
@@ -36956,8 +36960,7 @@ ChkDrawSprite_2P:
 	; TESTE 16ET: a rotina 2P original ignora espelhamento X/Y;
 	; isso distorce os quadros de Super Sonic durante a transformacao.
 	; Usar a rotina completa apenas para Sonic enquanto Super.
-	cmpi.b	#ObjID_Sonic,id(a0)
-	bne.s	.checkMCZBoss16ET
+	jmp (MultiDrawClass17T).l ; 17T: bypass zone checks for ordinary IDs
 	tst.b	(Super_Sonic_flag).w
 	bne.w	DrawSprite_2P
 .checkMCZBoss16ET:
@@ -37013,17 +37016,23 @@ DrawSprite_2P:
     if ~~fixBugs
 	; This check has been moved, so it is redundant.
 	; See the bugfix under 'DrawSprite_Loop'.
-	cmpi.b	#80,d5
-	bhs.s	DrawSprite_2P_Done
-    endif
-    if fixBugs
+	; 17T: choose the same four flip paths, without the old padding jump.
+	btst	#0,d4
+	bne.s	DrawSprite_2P_FlipX
+.dispatch17Q:
+	btst	#1,d4
+	beq.s	DrawSprite_2P_Loop
+	bra.w	DrawSprite_2P_FlipY
+	nop
+	nop
+    else
 ; sub_16DA6:
 ChkDrawSprite_2P:
-    endif
 	btst	#0,d4
 	bne.s	DrawSprite_2P_FlipX
 	btst	#1,d4
 	bne.w	DrawSprite_2P_FlipY
+    endif
 ; loc_16DC6:
 DrawSprite_2P_Loop:
     if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
@@ -37554,7 +37563,7 @@ RingLimit1P17MResume:
     endif
 	; This line is completely redundant: an apparent leftover from one of the
 	; prototypes, back when the above 'andi' didn't exist. S3K gets rid of this.
-	bmi.s	BuildRings_NextRing
+	nop	; 17S: masked Y + positive offset cannot be negative
 	cmpi.w	#screen_height+8*2,d2
 	; The above 'andi' means that this could just be a plain 'bhs'. S3K does this.
 	bge.s	BuildRings_NextRing	; if the ring is not on-screen, branch
@@ -37656,7 +37665,7 @@ RingLimit2P17MResume:
     endif
 	; This line is completely redundant: an apparent leftover from one of the
 	; prototypes, back when the above 'andi' didn't exist. S3K gets rid of this.
-	bmi.s	BuildRings_2P_NextRing
+	nop	; 17S: masked Y + positive offset cannot be negative
     if fixBugs
 	cmpi.w	#screen_height+8*2,d2
     else
@@ -39379,8 +39388,8 @@ AllocateObject:
 /
 	tst.b	id(a1)	; is object RAM slot empty?
 	beq.s	return_17FF8	; if yes, branch
-	lea	next_object(a1),a1 ; load obj address ; goto next object RAM slot
-	dbf	d0,-	; repeat until end
+	jmp	(AllocateScan17Q).l ; 17Q: first occupied slot already tested
+	nop
 
 return_17FF8:
 	rts
@@ -40851,8 +40860,8 @@ return_19532:
 PLCLoad_Signpost:
 	tst.w	(Two_player_mode).w
 	beq.s	return_1958C
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0
+	jmp (SignpostGuard17V).l
+SignpostContinue17V:
 	cmp.b	(Signpost_prev_frame).w,d0
 	beq.s	return_1958C
 	move.b	d0,(Signpost_prev_frame).w
@@ -42568,8 +42577,8 @@ Obj01_NotRight:
 	move.w	d1,d2				; copy width
 	add.w	d2,d2				; double it
 	subq.w	#2,d2				; minus 4
-	add.w	x_pos(a0),d1		; get Sonic's current X-position
-	sub.w	x_pos(a1),d1		; subtract stood-on object's X-position
+	jsr	(ARZBossBalance17X).l
+	nop
 	tst.b	(Super_Sonic_flag).w	; is Sonic in his Super form?
 	bne.w	SuperSonic_Balance		; if yes, branch
 	cmpi.w	#2,d1					; is Sonic within 2px of the objects left edge?
@@ -44561,7 +44570,7 @@ Obj01_Dead:
 	rts
 +
 	bsr.w	CheckGameOver
-	jsr	(ObjectMoveAndFall).l
+	jsr	(ObjectFallVertical17S).l ; 17S: preserve full movement contract
 	bsr.w	Sonic_RecordPos
 	bsr.w	Sonic_Animate
 	bsr.w	LoadSonicDynPLC
@@ -46225,8 +46234,8 @@ Obj02_NotRight:
 	move.w	d1,d2
 	add.w	d2,d2
 	subq.w	#4,d2
-	add.w	x_pos(a0),d1
-	sub.w	x_pos(a1),d1
+	jsr	(ARZBossBalance17X).l
+	nop
 	cmpi.w	#4,d1
 	blt.s	Tails_BalanceOnObjLeft
 	cmp.w	d2,d1
@@ -47675,7 +47684,7 @@ JmpTo2_KillCharacter ; JmpTo
 ; loc_1CC50:
 Obj02_Dead:
 	bsr.w	Obj02_CheckGameOver
-	jsr	(ObjectMoveAndFall).l
+	jsr	(ObjectFallVertical17S).l ; 17S: preserve full movement contract
 	bsr.w	Tails_RecordPos
 	bsr.w	Tails_Animate
 	bsr.w	LoadTailsDynPLC
@@ -48667,7 +48676,7 @@ Obj0A_Wobble:
     else
 	bsr.w	Obj0A_BecomeNumberMaybe
     endif
-	jsr	(ObjectMove).l
+	jsr	(ObjectMoveVertical17S).l ; 17S: preserve full movement contract
 	_btst	#render_flags.on_screen,render_flags(a0)
 	_beq.s	JmpTo4_DeleteObject
 	jmp	(DisplaySprite).l
@@ -48808,8 +48817,8 @@ Obj0A_LoadCountdownArt:
 	beq.s	.cpzUseOriginalNumbers16GV
 	bra.w	CPZ2P_LoadCountdownArt16GV
 .cpzUseOriginalNumbers16GV:
-	moveq	#0,d1
-	move.b	mapping_frame(a0),d1
+	jmp (CountdownGuard17V).l
+CountdownContinue17V:
 	cmpi.b	#8,d1
 	blo.s	return_1D604
 	cmpi.b	#$E,d1
@@ -48837,8 +48846,8 @@ return_1D604:
 ; 16GV: One 8x16 countdown digit per player, separate VRAM targets.
 ; Changes only at transitions; 2 tiles = 64 bytes, no dust overwrite.
 CPZ2P_LoadCountdownArt16GV:
-	moveq	#0,d1
-	move.b	mapping_frame(a0),d1
+	jmp (Countdown2PGuard17V).l
+Countdown2PContinue17V:
 	cmpi.b	#8,d1
 	blo.s	.cpzDone16GV
 	cmpi.b	#$E,d1
@@ -49022,7 +49031,7 @@ Obj0A_PlayerHasDrowned:
 +	; Move the player downwards as they drown.
 	move.l	a0,-(sp)
 	movea.l	a2,a0
-	jsr	(ObjectMove).l
+	jsr	(ObjectMoveVertical17S).l ; 17S: preserve full movement contract
 	addi.w	#$10,y_vel(a0)
 	movea.l	(sp)+,a0 ; load 0bj address
 	bra.s	Obj0A_MakeBubbleMaybe
@@ -49833,8 +49842,7 @@ Obj08_CheckSkid:
 ; ===========================================================================
 ; loc_1DE64:
 Obj08_SkidDust:
-	subq.b	#1,obj08_dust_timer(a0)
-	bpl.s	loc_1DEE0
+	jmp (SkidSpawnGuard17V).l
 	move.b	#3,obj08_dust_timer(a0)
 	bsr.w	AllocateObject
 	bne.s	loc_1DEE0
@@ -49866,8 +49874,8 @@ loc_1DEE0:
 ; ===========================================================================
 ; loc_1DEE4:
 Obj08_LoadDustOrSplashArt:
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0
+	jmp (DustGuard17V).l
+DustContinue17V:
 	cmp.b	obj08_previous_frame(a0),d0
 	beq.s	return_1DF36
 	move.b	d0,obj08_previous_frame(a0)
@@ -50467,9 +50475,10 @@ loc_1E7F0:	; block has some solidity
 +
 	btst	#$B,d4	; Y flipping
 	beq.s	+
-	addi.b	#$40,(a4)
 	neg.b	(a4)
-	subi.b	#$40,(a4)
+	eori.b	#$80,(a4) ; 17R: (-angle-$80) modulo 256
+	nop
+	nop
 +
 	andi.w	#$F,d1	; x_pos (mod 16)
 	add.w	d0,d1	; d0 = 16*blockID -> offset in ColArrayVertical to look up
@@ -50555,9 +50564,10 @@ loc_1E898:
 +
 	btst	#$B,d4
 	beq.s	+
-	addi.b	#$40,(a4)
 	neg.b	(a4)
-	subi.b	#$40,(a4)
+	eori.b	#$80,(a4) ; 17R: (-angle-$80) modulo 256
+	nop
+	nop
 +
 	andi.w	#$F,d1
 	add.w	d0,d1
@@ -50631,9 +50641,10 @@ loc_1E928:
 +
 	btst	#$B,d4
 	beq.s	+
-	addi.b	#$40,(a4)
 	neg.b	(a4)
-	subi.b	#$40,(a4)
+	eori.b	#$80,(a4) ; 17R: (-angle-$80) modulo 256
+	nop
+	nop
 +
 	andi.w	#$F,d1
 	add.w	d0,d1
@@ -50715,9 +50726,10 @@ loc_1E9D0:
 	btst	#$B,d4	; y-mirror?
 	beq.s	+
 	not.w	d1
-	addi.b	#$40,(a4)
 	neg.b	(a4)
-	subi.b	#$40,(a4)
+	eori.b	#$80,(a4) ; 17R: (-angle-$80) modulo 256
+	nop
+	nop
 +
 	btst	#$A,d4	; x-mirror?
 	beq.s	+
@@ -50803,9 +50815,10 @@ loc_1EA78:
 	btst	#$B,d4
 	beq.s	+
 	not.w	d1
-	addi.b	#$40,(a4)
 	neg.b	(a4)
-	subi.b	#$40,(a4)
+	eori.b	#$80,(a4) ; 17R: (-angle-$80) modulo 256
+	nop
+	nop
 +
 	btst	#$A,d4
 	beq.s	+
@@ -62458,8 +62471,8 @@ loc_281B0:
 	bsr.w	loc_281DA
 
 loc_281D4:
-	jsrto	JmpTo15_ObjectMove
-	rts
+	jmp	(ObjectMove).l ; 17R: direct tail call, same footprint
+; 17R: RTS handled by ObjectMove
 ; ===========================================================================
 
 loc_281DA:
@@ -69104,8 +69117,8 @@ CNZ2P_FieryUpdate16CP:
 	lsr.w	#3,d0	; um quadro da explosao a cada 8 VBlanks
 	divu	#7,d0
 	swap	d0	; resto de 0 a 6
-	move.b	d0,mapping_frame(a0)
-	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	jsr (FieryGuard17V).l
+	nop
 	beq.s	.noTransfer16CP
 	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
 	move.w	d0,d1
@@ -69134,8 +69147,8 @@ CPZ2P_FieryUpdate16JA:
 	lsr.w	#3,d0
 	divu	#7,d0
 	swap	d0
-	move.b	d0,mapping_frame(a0)
-	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	jsr (FieryGuard17V).l
+	nop
 	beq.s	.done16JA
 	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
 	lsl.w	#8,d0
@@ -69159,8 +69172,8 @@ HTZ2P_FieryUpdate16FK:
 	lsr.w	#3,d0
 	divu	#7,d0
 	swap	d0
-	move.b	d0,mapping_frame(a0)
-	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	jsr (FieryGuard17V).l
+	nop
 	beq.s	.noDMA16FK
 	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
 	lsl.w	#8,d0
@@ -69186,8 +69199,8 @@ OOZ2P_FieryUpdate16QW:
 	lsr.w	#3,d0
 	divu	#7,d0
 	swap	d0
-	move.b	d0,mapping_frame(a0)
-	cmp.b	(CNZ_FieryDMALastFrame16CP).w,d0
+	jsr (FieryGuard17V).l
+	nop
 	beq.s	.noDMA16QW
 	move.b	d0,(CNZ_FieryDMALastFrame16CP).w
 	lsl.w	#8,d0
@@ -83219,8 +83232,8 @@ Obj94_CheckTurnAround:
 	bchg	#render_flags.x_flip,render_flags(a0)
 
 loc_37396:
-	jsrto	JmpTo26_ObjectMove
-	rts
+	jmp	(ObjectMove).l ; 17R: direct tail call, same footprint
+; 17R: RTS handled by ObjectMove
 ; ===========================================================================
 
 ; loc_3739C:
@@ -83648,8 +83661,8 @@ Obj98_TurtloidShotMove:
 ; loc_37728:
 Obj98_CoconutFall:
 	addi.w	#$20,y_vel(a0) ; apply gravity (less than normal)
-	jsrto	JmpTo26_ObjectMove
-	rts
+	jmp	(ObjectMove).l ; 17R: direct tail call, same footprint
+; 17R: RTS handled by ObjectMove
 
 ; ===========================================================================
 ; for objAE
@@ -88590,8 +88603,8 @@ loc_3AED0:
 loc_3AEDE:
 	move.w	d0,y_vel(a0)
 	bsr.w	ObjB2_Vertical_limit
-	jsrto	JmpTo26_ObjectMove
-	rts
+	jmp	(ObjectMove).l ; 17R: direct tail call, same footprint
+; 17R: RTS handled by ObjectMove
 ; ===========================================================================
 ; loc_3AEEC:
 ObjB2_Horizontal_limit:
@@ -95597,8 +95610,9 @@ Dynamic_HTZ:
 	; uma unica vez. Os 6 buffers sao preparados por PatchHTZTiles.
 	tst.b	1(a3)
 	bpl.w	.doCloudArt
-	clr.b	1(a3)
-	lea	.offsets(pc),a4
+	jmp (HTZMountain2P17W).l
+	nop
+.mountain2PContinue17W:
 	moveq	#5,d5
 	move.w	#tiles_to_bytes($740),d4
 .twoPlayerMountains16GV:
@@ -95629,8 +95643,8 @@ Dynamic_HTZ:
 	swap	d0
 	cmp.b	1(a3),d0
 	beq.s	.skipMountainArt
-	move.b	d0,1(a3)
-	move.w	d0,d2
+	jmp (HTZMountain1P17W).l
+.mountain1PContinue17W:
 	andi.w	#7,d0
 	add.w	d0,d0
 	add.w	d0,d0
@@ -95795,8 +95809,8 @@ Dynamic_Normal:
 	bcc.s	.nextscript	; If frame isn't over, move on to next script
 
 ;.nextframe:
-	moveq	#0,d0
-	move.b	1(a3),d0	; Get current frame
+	jmp (DynamicSave17W).l
+.retryContinue17W:
 	cmp.b	6(a2),d0	; Have we processed the last frame in the script?
 	blo.s	.notlastframe
 	moveq	#0,d0		; If so, reset to first frame
@@ -95826,7 +95840,7 @@ Dynamic_Normal:
 	move.b	7(a2),d3
 	lsl.w	#4,d3		; Turn it into actual size (in words)
 	; Use d1, d2 and d3 to queue art for transfer
-	jsr	(QueueDMATransfer).l
+	jmp (DynamicQueue17W).l
 ; loc_3FF78:
 .nextscript:
 	move.b	6(a2),d0	; Get total size of frame data
@@ -101915,7 +101929,8 @@ OOZ2P_AnimateOil16PW:
 	bsr.w	OOZ2P_AnimateMissing16QF
 	subq.b	#1,(Anim_Counters+6).w
 	bcc.s	.return16PW
-	move.b	#$11,(Anim_Counters+6).w
+	jmp (OOZOilSlots17W).l
+.oilContinue17W:
 	moveq	#0,d0
 	move.b	(Anim_Counters+7).w,d0
 	cmpi.b	#6,d0
@@ -101966,8 +101981,8 @@ OOZ2P_AnimateMissing16QF:
 	; Preserve the original pulsing sequence and per-frame durations.
 	subq.b	#1,(Anim_Counters).w
 	bcc.s	.squares16QF
-	moveq	#0,d0
-	move.b	(Anim_Counters+1).w,d0
+	jmp (OOZPulseSlots17W).l
+.pulseContinue17W:
 	andi.w	#3,d0
 	move.b	.pulseDurations16QF(pc,d0.w),(Anim_Counters).w
 	move.w	d0,-(sp)
@@ -101987,7 +102002,8 @@ OOZ2P_AnimateMissing16QF:
 	; and frame index in the original OOZ animation script.
 	subq.b	#1,(Anim_Counters+2).w
 	bcc.s	.return16QF
-	move.b	#6,(Anim_Counters+2).w
+	jmp (OOZSquaresSlots17W).l
+.squaresContinue17W:
 	moveq	#0,d0
 	move.b	(Anim_Counters+3).w,d0
 	andi.w	#3,d0
@@ -105685,8 +105701,8 @@ ARZBossExplosionUpdate16VO:
     lsr.w #3,d0
     divu #7,d0
     swap d0
-    move.b d0,mapping_frame(a0)
-    cmp.b (CNZ_FieryDMALastFrame16CP).w,d0
+	jsr (FieryGuard17V).l
+	nop
     beq.s .done
     move.b d0,(CNZ_FieryDMALastFrame16CP).w
     lsl.w #8,d0
@@ -106769,7 +106785,7 @@ MTZ2P_SelectMap16WU:
     blo.s .stockMap16XR
     jsr (MTZBossSelectMap16XR).l
 .stockMap16XR:
-    lea (MTZ2P_MapTable16WU).l,a3
+    jmp (MTZMapLookup17S).l ; 17S: balanced immutable mapping lookup
 .loop:
     move.l (a3)+,d0
     beq.s .done
@@ -107666,17 +107682,23 @@ MTZ16WU_DrawSprite_2P:
     if ~~fixBugs
 	; This check has been moved, so it is redundant.
 	; See the bugfix under 'DrawSprite_Loop'.
-	cmpi.b	#80,d5
-	bhs.s	MTZ16WU_DrawSprite_2P_Done
-    endif
-    if fixBugs
+	; 17T: choose the same four flip paths, without the old padding jump.
+	btst	#0,d4
+	bne.s	MTZ16WU_DrawSprite_2P_FlipX
+.dispatch17Q:
+	btst	#1,d4
+	beq.s	MTZ16WU_DrawSprite_2P_Loop
+	bra.w	MTZ16WU_DrawSprite_2P_FlipY
+	nop
+	nop
+    else
 ; sub_16DA6:
 MTZ16WU_ChkDrawSprite_2P:
-    endif
 	btst	#0,d4
 	bne.s	MTZ16WU_DrawSprite_2P_FlipX
 	btst	#1,d4
 	bne.w	MTZ16WU_DrawSprite_2P_FlipY
+    endif
 ; loc_16DC6:
 MTZ16WU_DrawSprite_2P_Loop:
     if 1 ; 16OX: guard each 2P sprite piece even with fixBugs=0
@@ -111972,8 +111994,7 @@ SuperFrame82Art17F:
 ; This does not change mapping_frame, animation, movement, or other objects.
 RenderFrame17H:
     ; Quick exit for ordinary objects, before pointer checks.
-    cmpi.b #ObjID_TailsSS,id(a0)
-    bls.s .candidate
+    jmp (EffectRender17V).l
     cmpi.b #ObjID_SSTailsTails,id(a0)
     bne.s .lookup
 .candidate:
@@ -112129,8 +112150,7 @@ CPZScrollBands17K:
     sub.w d2,d7
     subq.w #1,d2
 .write:
-    move.l d0,(a1)+
-    dbf d2,.write
+    jsr (FillScrollBand17Q).l ; 17Q: grouped writes, exact band length
     tst.w d7
     bne.s .next
     move.w d1,d6
@@ -112191,12 +112211,11 @@ FlatScroll112_17K:
 FlatScroll116_17K:
     move.w #28,d1
 FlatScroll4_17K:
-    move.l d0,(a1)+
-    move.l d0,(a1)+
-    move.l d0,(a1)+
-    move.l d0,(a1)+
-    dbf d1,FlatScroll4_17K
-    rts
+    jmp (FlatScroll8_17Q).l
+    nop
+    nop
+    nop
+    nop
     even
 
 ; 17L: RIGHT+A+B+START -> CPZ2 normal spawn; LEFT+A+B+START -> old water test.
@@ -112881,6 +112900,971 @@ BuzzerCheckParent17P:
     jmp (DeleteObject).l
     even
 BuzzerCheckParentEnd17P:
+
+; 17Q: keep allocation order and the exact DBF result on success/failure.
+; id is at offset zero. TST sets CCR; LEA and DBEQ do not alter it.
+AllocateScan17Q:
+    lea next_object(a1),a1
+    dbf d0,.loop
+    rts
+.loop:
+    tst.b id(a1)
+    lea next_object(a1),a1
+    dbeq d0,.loop
+    bne.s .done
+    lea -next_object(a1),a1
+.done:
+    rts
+
+; d2.w = count-1, d0 = scroll value, a1 = output. Preserve d6, d2 upper
+; word, and X (same as the original MOVE.L/DBF loop). Small bands use
+; the original loop. CMP and the dispatch do not modify X.
+FillScrollBand17Q:
+    cmpi.w #23,d2
+    blo.s .small
+    move.w sr,-(sp)
+    move.l d6,-(sp)
+    move.w d2,d6
+    andi.w #7,d6
+    eori.w #7,d6
+    add.w d6,d6
+    lsr.w #3,d2
+    jmp .writes(pc,d6.w)
+.writes:
+    rept 8
+    move.l d0,(a1)+
+    endm
+    dbf d2,.writes
+    move.l (sp)+,d6
+    move.w (sp)+,ccr
+    tst.l d0
+    rts
+.small:
+    move.l d0,(a1)+
+    dbf d2,.small
+    rts
+
+; d1.w is 27 or 28 (112 or 116 lines). Preserve upper word, X and
+; resulting flags, and return d1.w=$FFFF as the original loop.
+FlatScroll8_17Q:
+    btst #0,d1
+    bne.s .evenGroups
+    rept 4
+    move.l d0,(a1)+
+    endm
+.evenGroups:
+    move.w #13,d1
+.loop:
+    rept 8
+    move.l d0,(a1)+
+    endm
+    dbf d1,.loop
+    rts
+    even
+OptimizationsEnd17Q:
+
+; 17R: unrolled DMA drain. Retain the 14-byte queue format, sentinel,
+; 18-entry limit, VDP word order and d0/a1/a5 outputs. No queue init changes.
+ProcessDMAQueue17R:
+    ; First entry already checked and its first word loaded at the old entry.
+    move.w d0,(a5)
+    move.l (a1)+,(a5)
+    move.l (a1)+,(a5)
+    move.l (a1)+,(a5)
+    rept 9
+    move.w (a1)+,d0
+    beq.w .done
+    move.w d0,(a5)
+    move.l (a1)+,(a5)
+    move.l (a1)+,(a5)
+    move.l (a1)+,(a5)
+    endm
+    rept 8
+    move.w (a1)+,d0
+    beq.s .done
+    move.w d0,(a5)
+    move.l (a1)+,(a5)
+    move.l (a1)+,(a5)
+    move.l (a1)+,(a5)
+    endm
+.done:
+    move.w #0,(VDP_Command_Buffer).w
+    move.l #VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+    rts
+    rept 8
+    nop
+    endm
+
+; Same prefix-table contents and register state, including final flags.
+NemPrefix17R:
+    ; Valid prefixes shorter than 8 bits have an even entry count.
+    ; Two adjacent table entries per iteration, no extra RAM or scratch registers.
+    lsr.w #1,d5
+.loop:
+    move.w d7,(a1,d0.w)
+    move.w d7,2(a1,d0.w)
+    addq.w #4,d0
+    dbf d5,.loop
+    jmp (NemDecPrepare+$C).l
+
+; Long overlapping LZ copies: separate source cursor advances at the
+; same rate as destination. Preserve a2 and restore d0.b from the last byte.
+KosExtended17R:
+    move.b (a0)+,d1
+    beq.s .end
+    cmpi.b #1,d1
+    beq.s .next
+    move.b d1,d3
+    cmpi.w #12,d3
+    blo.s .short
+    jmp (KosLongCopy17T).l
+.loop:
+    move.b (a2)+,(a1)+
+    dbf d3,.loop
+    move.b -1(a1),d0
+    movea.l (sp)+,a2
+.next:
+    jmp (Kos_Loop).l
+.short:
+    jmp (Kos_RLELoop).l
+.end:
+    jmp (Kos_Done).l
+    even
+OptimizationsEnd17R:
+
+; 17S: sorted decision tree over the original 20 Metropolis mappings.
+; a1 = sanitized mapping pointer. d0/a3 were saved by caller.
+MTZMapLookup17S:
+    cmpa.l #Obj65_MapUnc_26F04,a1
+    beq.w .hit0
+    blo.w .left0
+    bra.w .right0
+.hit0:
+    movea.l #MTZ2P_Obj65_MapUnc_26F04,a1
+    bra.w .done
+.left0:
+    cmpa.l #Obj41_MapUnc_19032,a1
+    beq.w .hit1
+    blo.w .left1
+    bra.w .right1
+.hit1:
+    movea.l #MTZ2P_Obj41_MapUnc_19032,a1
+    bra.w .done
+.left1:
+    cmpa.l #Obj2D_MapUnc_11822,a1
+    beq.w .hit2
+    blo.w .left2
+    bra.w .right2
+.hit2:
+    movea.l #MTZ2P_Obj2D_MapUnc_11822,a1
+    bra.w .done
+.left2:
+    cmpa.l #Obj71_MapUnc_11576,a1
+    beq.w .hit3
+    blo.w .left3
+    bra.w .miss
+.hit3:
+    movea.l #MTZ2P_Obj71_MapUnc_11576,a1
+    bra.w .done
+.left3:
+    cmpa.l #Obj1C_MapUnc_11552,a1
+    beq.w .hit4
+    bra.w .miss
+.hit4:
+    movea.l #MTZ2P_Obj1C_MapUnc_11552,a1
+    bra.w .done
+.right2:
+    cmpa.l #Obj41_MapUnc_1901C,a1
+    beq.w .hit5
+    blo.w .left5
+    bra.w .miss
+.hit5:
+    movea.l #MTZ2P_Obj41_MapUnc_1901C,a1
+    bra.w .done
+.left5:
+    cmpa.l #Obj36_MapUnc_15B68,a1
+    beq.w .hit6
+    bra.w .miss
+.hit6:
+    movea.l #MTZ2P_Obj36_MapUnc_15B68,a1
+    bra.w .done
+.right1:
+    cmpa.l #Obj64_MapUnc_26A5C,a1
+    beq.w .hit7
+    blo.w .left7
+    bra.w .right7
+.hit7:
+    movea.l #MTZ2P_Obj64_MapUnc_26A5C,a1
+    bra.w .done
+.left7:
+    cmpa.l #Obj42_MapUnc_2686C,a1
+    beq.w .hit8
+    blo.w .left8
+    bra.w .miss
+.hit8:
+    movea.l #MTZ2P_Obj42_MapUnc_2686C,a1
+    bra.w .done
+.left8:
+    cmpa.l #Obj47_MapUnc_24D96,a1
+    beq.w .hit9
+    bra.w .miss
+.hit9:
+    movea.l #MTZ2P_Obj47_MapUnc_24D96,a1
+    bra.w .done
+.right7:
+    cmpa.l #Obj65_Obj6A_Obj6B_MapUnc_26EC8,a1
+    beq.w .hit10
+    bra.w .miss
+.hit10:
+    movea.l #MTZ2P_Obj65_Obj6A_Obj6B_MapUnc_26EC8,a1
+    bra.w .done
+.right0:
+    cmpa.l #Obj6E_MapUnc_2852C,a1
+    beq.w .hit11
+    blo.w .left11
+    bra.w .right11
+.hit11:
+    movea.l #MTZ2P_Obj6E_MapUnc_2852C,a1
+    bra.w .done
+.left11:
+    cmpa.l #Obj69_MapUnc_27A26,a1
+    beq.w .hit12
+    blo.w .left12
+    bra.w .right12
+.hit12:
+    movea.l #MTZ2P_Obj69_MapUnc_27A26,a1
+    bra.w .done
+.left12:
+    cmpa.l #Obj68_Obj6D_MapUnc_27750,a1
+    beq.w .hit13
+    blo.w .left13
+    bra.w .miss
+.hit13:
+    movea.l #MTZ2P_Obj68_Obj6D_MapUnc_27750,a1
+    bra.w .done
+.left13:
+    cmpa.l #Obj67_MapUnc_27548,a1
+    beq.w .hit14
+    bra.w .miss
+.hit14:
+    movea.l #MTZ2P_Obj67_MapUnc_27548,a1
+    bra.w .done
+.right12:
+    cmpa.l #Obj6C_MapUnc_28372,a1
+    beq.w .hit15
+    bra.w .miss
+.hit15:
+    movea.l #MTZ2P_Obj6C_MapUnc_28372,a1
+    bra.w .done
+.right11:
+    cmpa.l #ObjA1_MapUnc_385E2,a1
+    beq.w .hit16
+    blo.w .left16
+    bra.w .right16
+.hit16:
+    movea.l #MTZ2P_ObjA1_MapUnc_385E2,a1
+    bra.w .done
+.left16:
+    cmpa.l #Obj9F_MapUnc_38314,a1
+    beq.w .hit17
+    blo.w .left17
+    bra.w .miss
+.hit17:
+    movea.l #MTZ2P_Obj9F_MapUnc_38314,a1
+    bra.w .done
+.left17:
+    cmpa.l #Obj70_MapUnc_28786,a1
+    beq.w .hit18
+    bra.w .miss
+.hit18:
+    movea.l #MTZ2P_Obj70_MapUnc_28786,a1
+    bra.w .done
+.right16:
+    cmpa.l #ObjA4_Obj98_MapUnc_38A96,a1
+    beq.w .hit19
+    bra.w .miss
+.hit19:
+    movea.l #MTZ2P_ObjA4_Obj98_MapUnc_38A96,a1
+    bra.w .done
+.miss:
+.done:
+    cmpa.l a1,a1 ; same final NZVC as old lookup; leaves X untouched
+    movem.l (sp)+,d0/a3
+    rts
+    even
+OptimizationsEnd17S:
+
+; 17S: common vertical-only paths (bubbles and death animation).
+; Preserve d0,d2,d3, all other regs, final CCR, subpixel math and store order.
+; Any nonzero horizontal velocity falls back to the original routine.
+ObjectMoveVertical17S:
+    move.w x_vel(a0),d0
+    bne.s .stock
+    move.l x_pos(a0),d2
+    move.l y_pos(a0),d3
+    move.w y_vel(a0),d0
+    ext.l d0
+    asl.l #8,d0
+    add.l d0,d3
+    move.l d2,x_pos(a0)
+    move.l d3,y_pos(a0)
+    rts
+.stock:
+    jmp (ObjectMove).l
+ObjectFallVertical17S:
+    move.w x_vel(a0),d0
+    bne.s .stock
+    move.l x_pos(a0),d2
+    move.l y_pos(a0),d3
+    move.w y_vel(a0),d0
+    addi.w #$38,y_vel(a0)
+    ext.l d0
+    asl.l #8,d0
+    add.l d0,d3
+    move.l d2,x_pos(a0)
+    move.l d3,y_pos(a0)
+    rts
+.stock:
+    jmp (ObjectMoveAndFall).l
+    even
+OptimizationsEnd17SVertical:
+
+; 17T: unroll long, possibly overlapping Kosinski copies, preserving X and
+; high halves of data registers. Copy (count & 3)+1 bytes first, then
+; floor(count/4) groups of four. DBF and ROR leave X unchanged.
+KosLongCopy17T:
+    move.l a2,-(sp)
+    lea (a1,d2.w),a2
+    move.w d3,-(sp)
+    andi.w #3,d3
+.tail:
+    move.b (a2)+,(a1)+
+    dbf d3,.tail
+    move.w (sp)+,d3
+    ror.w #2,d3
+    andi.w #$3FFF,d3
+    bra.s .check
+.loop:
+    rept 4
+    move.b (a2)+,(a1)+
+    endm
+.check:
+    dbf d3,.loop
+    move.b -1(a1),d0
+    movea.l (sp)+,a2
+    jmp (Kos_Loop).l
+    even
+
+; 17T: ordinary multidraw objects never take the exceptional flip routes.
+; Entry has already checked d5 < 80. d0.w is overwritten by the first
+; sprite piece (MOVE.B + EXT.W); its upper word, X and all other regs stay.
+MultiDrawClass17T:
+    move.b id(a0),d0
+    andi.w #$FF,d0
+    move.b .table(pc,d0.w),d0
+    bne.s .exception
+    jmp (DrawSprite_2P_Loop).l
+.exception:
+    cmpi.b #ObjID_Sonic,id(a0)
+    beq.s .sonic
+    jmp (ChkDrawSprite_2P+$14).l ; original zone-dependent route
+.sonic:
+    jmp (ChkDrawSprite_2P+$C).l ; original Super Sonic test
+.table:
+    dc.b 0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0
+    dc.b 0,0,1,0,0,1,0,1,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    dc.b 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    even
+OptimizationsEnd17T:
+
+; 17U: the initial ARZ BG transfer runs in mainline, not VINT.
+; Use the same bus ownership and IRQ exclusion as the regular VBlank uploader.
+ARZInitialBanks17U:
+    move.w sr,-(sp)
+    ori.w #$700,sr
+    stopZ80
+    jsr (ARZ2P_StreamBanks_16SU).l
+    startZ80
+    move.w (sp)+,sr
+    rts
+
+; 17U: transfer exactly $800 bytes to the selected Plane B half.
+; All four bank arrays have ROM offsets $246/$A46 within each $1000 page.
+; Use at most $7FE bytes in first DMA, split at any 128 KiB boundary,
+; and keep both length-low bytes nonzero. No zero-length DMA is possible.
+; Called only with the validated ROM bank pointer, d7=0 or $800.
+ARZBankSafe17U:
+    move.w sr,-(sp)
+    ori.w #$700,sr
+    move.w d7,d5
+    addi.w #VRAM_Plane_B_Name_Table,d5
+    move.l a0,d1
+    andi.l #$1FFFF,d1
+    move.l #$20000,d6
+    sub.l d1,d6
+    cmpi.l #$7FE,d6
+    bls.s .firstReady
+    moveq #0,d6
+    move.w #$7FE,d6
+.firstReady:
+    bsr.w ARZDMASafeChunk17U
+    adda.w d6,a0
+    add.w d6,d5
+    neg.w d6
+    addi.w #$800,d6
+    bsr.w ARZDMASafeChunk17U
+    move.w (sp)+,sr
+    rts
+
+; a0=ROM source, d5=VRAM destination, d6=byte count.
+; Keep DMA commands within an IRQ-masked section. Read status to reset the
+; VDP command latch. Set length high then low, and use the stock RAM thunk
+; for the final DMA-trigger word (as in dma68kToVDP).
+ARZDMASafeChunk17U:
+    lea (VDP_control_port).l,a5
+    move.w (a5),d2
+    move.w d6,d2
+    lsr.w #1,d2
+    move.w d2,d3
+    lsr.w #8,d3
+    ori.w #$9400,d3
+    andi.w #$FF,d2
+    ori.w #$9300,d2
+    move.w d3,(a5)
+    move.w d2,(a5)
+    move.l a0,d1
+    lsr.l #1,d1
+    move.w d1,d2
+    lsr.w #8,d2
+    ori.w #$9600,d2
+    move.w d2,(a5)
+    move.w d1,d2
+    andi.w #$FF,d2
+    ori.w #$9500,d2
+    move.w d2,(a5)
+    lsr.l #8,d1
+    lsr.l #8,d1
+    andi.w #$7F,d1
+    ori.w #$9700,d1
+    move.w d1,(a5)
+    moveq #0,d2
+    move.w d5,d2
+    lsl.l #2,d2
+    lsr.w #2,d2
+    swap d2
+    ori.l #vdpComm($0000,VRAM,DMA),d2
+    move.w d2,(DMA_data_thunk).w
+    swap d2
+    move.w d2,(a5)
+    move.w (DMA_data_thunk).w,(a5)
+.wait:
+    move.w (a5),d2
+    btst #1,d2
+    bne.s .wait
+    rts
+    even
+ARZSafeEnd17U:
+
+; 17V — stability only. No permanent RAM/VRAM allocations.
+; Queue inputs: d1 source byte address, d2.w VRAM byte address, d3.w word count.
+; The queue is produced in mainline; Vint_Lag never drains it. All entries are
+; encoded before publishing the next slot. No IRQ masking of normal queue
+; production (water H-INT timing must not be disturbed).
+QueueSafe17V:
+    movea.l (VDP_Command_Buffer_Slot).w,a1
+    cmpa.w #VDP_Command_Buffer_Slot,a1
+    bhs.w .reject
+    cmpa.w #VDP_Command_Buffer,a1
+    blo.w .reject
+    cmpa.w #VDP_Command_Buffer_Slot-14,a1
+    bhi.w .reject
+    tst.w d3
+    beq.w .reject
+    btst #0,d1
+    bne.w .reject
+    movem.l d4-d5,-(sp)
+    moveq #0,d4
+    move.w d3,d4
+    add.l d4,d4
+    moveq #0,d5
+    move.w d2,d5
+    add.l d4,d5
+    cmpi.l #$10000,d5
+    bhi.w .invalid
+    move.l d1,d5
+    andi.l #$FFFFFF,d5
+    add.l d4,d5
+    cmpi.l #$1000000,d5
+    bhi.w .invalid
+    ; Compute bytes remaining in this 128 KiB source bank.
+    move.l d1,d5
+    andi.l #$1FFFF,d5
+    neg.l d5
+    addi.l #$20000,d5
+    cmp.l d4,d5
+    blo.s .split
+    bsr.w QueueEncode17V
+    bra.s .publish
+.split:
+    ; A valid destination is at most 64 KiB, so at most two entries.
+    ; Do not publish a partial request when only one slot remains.
+    cmpa.w #VDP_Command_Buffer_Slot-28,a1
+    bhi.s .invalid
+    movem.l d1-d3,-(sp)
+    move.w d5,d3
+    lsr.w #1,d3
+    bsr.w QueueEncode17V
+    movem.l (sp)+,d1-d3
+    movem.l d1-d3,-(sp)
+    add.l d5,d1
+    add.w d5,d2
+    lsr.w #1,d5
+    sub.w d5,d3
+    bsr.w QueueEncode17V
+    movem.l (sp)+,d1-d3
+    ; Reproduce the old unsplit return registers; a1 is the new slot.
+    lsr.w #8,d3
+    lsr.l #1,d1
+    lsr.l #8,d1
+    lsr.l #8,d1
+    move.w #$9700,d0
+    move.b d1,d0
+    andi.b #$7F,d0
+    andi.l #$FFFF,d2
+    lsl.l #2,d2
+    lsr.w #2,d2
+    swap d2
+    ori.l #vdpComm($0000,VRAM,DMA),d2
+.publish:
+    movem.l (sp)+,d4-d5
+    ; Commit the stop token BEFORE updating the next-slot pointer.
+    cmpa.w #VDP_Command_Buffer_Slot,a1
+    beq.s .full
+    move.w #0,(a1)
+.full:
+    move.l a1,(VDP_Command_Buffer_Slot).w
+    ; Match original accepted-path final flags (Z=1, N/V/C=0).
+    cmpa.l a1,a1
+    rts
+.invalid:
+    movem.l (sp)+,d4-d5
+.reject:
+    rts
+
+; Stock register order and format. In particular the high source register
+; may never select DMA fill/copy even for sign-extended RAM addresses.
+QueueEncode17V:
+    move.w #$9300,d0
+    move.b d3,d0
+    move.w d0,(a1)+
+    move.w #$9400,d0
+    lsr.w #8,d3
+    move.b d3,d0
+    move.w d0,(a1)+
+    move.w #$9500,d0
+    lsr.l #1,d1
+    move.b d1,d0
+    move.w d0,(a1)+
+    move.w #$9600,d0
+    lsr.l #8,d1
+    move.b d1,d0
+    move.w d0,(a1)+
+    move.w #$9700,d0
+    lsr.l #8,d1
+    move.b d1,d0
+    andi.b #$7F,d0
+    move.w d0,(a1)+
+    andi.l #$FFFF,d2
+    lsl.l #2,d2
+    lsr.w #2,d2
+    swap d2
+    ori.l #vdpComm($0000,VRAM,DMA),d2
+    move.l d2,(a1)+
+    rts
+
+; The horizontal interrupt owns the VDP until RTE. Mask higher IRQs
+; before any VDP writes; original waterline/camera logic is unchanged.
+HIntSafe17V:
+    ori.w #$700,sr
+    jmp (H_Int).l
+
+; VINT lag water palette DMA previously ran before the Z80 bus request.
+; Keep the original DMA parameters and hold the Z80 only for this transfer.
+LagUnderwater17V:
+    stopZ80
+    dma68kToVDP Underwater_palette,$0000,palette_line_size*4,CRAM
+    startZ80
+    rts
+LagNormal17V:
+    stopZ80
+    dma68kToVDP Normal_palette,$0000,palette_line_size*4,CRAM
+    startZ80
+    rts
+
+; The consumer is also protected from a zero-length or fill/copy record.
+; Original register order, original 18-entry limit, original reset.
+QueueDrain17V:
+    lea (VDP_control_port).l,a5
+    lea (VDP_Command_Buffer).w,a1
+.loop:
+    move.w (a1)+,d0
+    beq.s .done
+    tst.b d0
+    bne.s .mode
+    tst.b 1(a1)
+    beq.s .skip
+.mode:
+    btst #7,7(a1)
+    bne.s .skip
+    move.w d0,(a5)
+    rept 6
+    move.w (a1)+,(a5)
+    endm
+    bra.s .next
+.skip:
+    lea 12(a1),a1
+.next:
+    cmpa.w #VDP_Command_Buffer_Slot,a1
+    bne.s .loop
+.done:
+    move.w #0,(VDP_Command_Buffer).w
+    move.l #VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+    rts
+
+SignpostGuard17V:
+    moveq #0,d0
+    move.b mapping_frame(a0),d0
+    cmp.b (Signpost_prev_frame).w,d0
+    beq.s .go
+    cmpi.w #6,d0
+    bhs.s .done
+    move.l a2,-(sp)
+    lea (Obj0D_MapRUnc_196EE).l,a2
+    jsr (FrameTableSlots17F).l
+    movea.l (sp)+,a2
+    blo.s .done
+.go:
+    jmp (SignpostContinue17V).l
+.done:
+    rts
+DustGuard17V:
+    moveq #0,d0
+    move.b mapping_frame(a0),d0
+    cmp.b obj08_previous_frame(a0),d0
+    beq.s .go
+    cmpi.w #22,d0
+    bhs.s .done
+    tst.w d0
+    beq.s .go
+    cmpi.w #17,d0
+    blo.s .needsDMA
+    cmpi.w #21,d0
+    blo.s .go
+.needsDMA:
+    move.l a2,-(sp)
+    lea (Obj08_MapRUnc_1E074).l,a2
+    jsr (FrameTableSlots17F).l
+    movea.l (sp)+,a2
+    blo.s .done
+.go:
+    jmp (DustContinue17V).l
+.done:
+    rts
+
+CountdownGuard17V:
+    moveq #0,d1
+    move.b mapping_frame(a0),d1
+    bsr.s CountdownSlots17V
+    bcs.s .done
+    jmp (CountdownContinue17V).l
+.done:
+    rts
+Countdown2PGuard17V:
+    moveq #0,d1
+    move.b mapping_frame(a0),d1
+    bsr.s CountdownSlots17V
+    bcs.s .done
+    jmp (Countdown2PContinue17V).l
+.done:
+    rts
+CountdownSlots17V:
+    cmpi.b #8,d1
+    blo.s .ok
+    cmpi.b #$E,d1
+    bhs.s .ok
+    cmp.b obj0a_current_dplc(a0),d1
+    beq.s .ok
+    move.l d1,-(sp)
+    moveq #1,d1
+    jsr (FrameSlots17F).l
+    movem.l (sp)+,d1
+    rts
+.ok:
+    andi #$FE,ccr
+    rts
+
+FieryGuard17V:
+    ; Z=1 causes the original caller to skip the transfer/cache update.
+    cmp.b (CNZ_FieryDMALastFrame16CP).w,d0
+    beq.s .same
+    move.l d1,-(sp)
+    moveq #1,d1
+    jsr (FrameSlots17F).l
+    movem.l (sp)+,d1
+    bcs.s .full
+.same:
+    move.b d0,mapping_frame(a0)
+    cmp.b (CNZ_FieryDMALastFrame16CP).w,d0
+    rts
+.full:
+    cmp.b d0,d0
+    rts
+
+; Match the actual loaded art for the affected objects. No modification of
+; mapping_frame, timers, collision, animation logic or object manager.
+EffectRender17V:
+    cmpi.b #ObjID_TailsSS,id(a0)
+    bls.s .low
+    cmpi.b #ObjID_BossExplosion,id(a0)
+    beq.w .fiery
+    jmp (RenderFrame17H+6).l
+.low:
+    cmpi.b #ObjID_SpindashDust,id(a0)
+    beq.s .dust
+    cmpi.b #ObjID_SmallBubbles,id(a0)
+    beq.s .air
+    cmpi.b #ObjID_Signpost,id(a0)
+    beq.w .sign
+    jmp (RenderFrame17H+12).l
+.stock:
+    cmpi.b #ObjID_TailsSS,id(a0)
+    bls.s .candidate
+    jmp (RenderFrame17H+6).l
+.candidate:
+    jmp (RenderFrame17H+12).l
+.dust:
+    cmpa.l #Obj08_MapUnc_1DF5E,a1
+    bne.s .stock
+    tst.b d1
+    beq.s .lookup
+    cmpi.b #17,d1
+    bhs.s .lookup ; child and empty preload mapping use no per-child DMA
+    move.b obj08_previous_frame(a0),d1
+    cmpi.b #22,d1
+    bhs.s .empty
+    bra.s .lookup
+.air:
+    ; Only affect CPZ/ARZ private countdown banks; stock 1P is untouched.
+    cmpa.l #Map_CPZ2P_BubblesSonic16GV,a1
+    beq.s .airMap
+    cmpa.l #Map_CPZ2P_BubblesTails16GV,a1
+    bne.s .stock
+.airMap:
+    cmpi.b #8,d1
+    blo.s .lookup
+    cmpi.b #$E,d1
+    bhs.s .lookup
+    move.b obj0a_current_dplc(a0),d1
+    cmpi.b #8,d1
+    blo.s .empty
+    cmpi.b #$E,d1
+    bhs.s .empty
+    bra.s .lookup
+.sign:
+    cmpa.l #Obj0D_MapUnc_19656,a1
+    bne.s .stock
+    move.b (Signpost_prev_frame).w,d1
+    cmpi.b #6,d1
+    bhs.s .empty
+    bra.s .lookup
+.fiery:
+    cmpa.l #Obj58_MapUnc_Cnz2P_16CP,a1
+    beq.s .fieryMap
+    cmpa.l #Obj58_MapUnc_Ooz2P_16QW,a1
+    bne.w .stock
+.fieryMap:
+    move.b (CNZ_FieryDMALastFrame16CP).w,d1
+    cmpi.b #7,d1
+    bhs.s .empty
+.lookup:
+    add.w d1,d1
+    adda.w (a1,d1.w),a1
+    rts
+.empty:
+    lea (.zero).l,a1
+    rts
+.zero:
+    dc.w 0
+    even
+; Parent loads the shared skid bank on the same frame it spawns a child.
+; Under queue saturation, retry instead of displaying an uninitialized child.
+SkidSpawnGuard17V:
+    cmpi.b #21,obj08_previous_frame(a0)
+    beq.s .stock
+    move.l d1,-(sp)
+    moveq #1,d1
+    jsr (FrameSlots17F).l
+    movem.l (sp)+,d1
+    bcs.s .load
+.stock:
+    subq.b #1,obj08_dust_timer(a0)
+    bpl.s .load
+    jmp (Obj08_SkidDust+6).l
+.load:
+    jmp (loc_1DEE0).l
+    even
+FinalStabilityEnd17V:
+
+; 17W maintenance only. The queue is filled by mainline; Vint_Lag does not
+; drain it. All the CPZ/HTZ/OOZ fixed sources below were checked for alignment,
+; 128 KiB boundaries and destination bounds. No global VDP/IRQ changes.
+; Boss event callers use JSR; on rejection discard ONLY that return address,
+; then return through the original event's wait path (no timer advance).
+; Capsule PLC contains one request. If overflow has 16 entries, even
+; an empty primary slot cannot accept a new request (FIFO order).
+CPZCapsulePLC17W:
+    cmpi.w #16,(PLCExtraCount17M).w
+    bhs.s .retry
+    jmp (LoadPLC).l
+.retry:
+    move.b #29,(Boss_spawn_delay).w
+    addq.l #4,sp
+    jmp (CoopCPZ2BossEvent16JA.holdExit16JA).l
+CPZQueueFour17W:
+    cmpi.l #VDP_Command_Buffer_Slot-4*14,(VDP_Command_Buffer_Slot).w
+    bhi.s CPZBossRetry17W
+    bra.s CPZQueueBoss17W
+CPZQueueTwo17W:
+    cmpi.l #VDP_Command_Buffer_Slot-2*14,(VDP_Command_Buffer_Slot).w
+    bhi.s CPZBossRetry17W
+CPZQueueBoss17W:
+    move.l (VDP_Command_Buffer_Slot).w,-(sp)
+    jsr (QueueDMATransfer).l
+    cmpa.l (sp)+,a1
+    beq.s CPZBossRetry17W
+    rts
+CPZBossRetry17W:
+    addq.l #4,sp
+    jmp (CoopCPZ2BossEvent16JA.done16JA).l
+CPZRestoreFour17W:
+    cmpi.l #VDP_Command_Buffer_Slot-4*14,(VDP_Command_Buffer_Slot).w
+    bhi.s CPZRestoreRetry17W
+CPZQueueRestore17W:
+    move.l (VDP_Command_Buffer_Slot).w,-(sp)
+    jsr (QueueDMATransfer).l
+    cmpa.l (sp)+,a1
+    beq.s CPZRestoreRetry17W
+    rts
+CPZRestoreRetry17W:
+    addq.l #4,sp
+    jmp (CoopCPZ2BossEvent16JA.holdExit16JA).l
+
+; Dynamic_Normal: stack snapshot only for an expired timer. On rejection
+; restore the original frame byte and set duration to zero to retry next tick.
+DynamicSave17W:
+    move.w (a3),-(sp)
+    moveq #0,d0
+    move.b 1(a3),d0
+    jmp (Dynamic_Normal.retryContinue17W).l
+DynamicQueue17W:
+    move.l (VDP_Command_Buffer_Slot).w,-(sp)
+    jsr (QueueDMATransfer).l
+    cmpa.l (sp)+,a1
+    bne.s .accepted
+    move.w (sp)+,(a3)
+    clr.b (a3)
+    bra.s .next
+.accepted:
+    addq.l #2,sp
+.next:
+    jmp (Dynamic_Normal.nextscript).l
+
+HTZMountain2P17W:
+    cmpi.l #VDP_Command_Buffer_Slot-6*14,(VDP_Command_Buffer_Slot).w
+    bhi.s HTZMountainWait17W
+    clr.b 1(a3)
+    lea (Dynamic_HTZ.offsets).l,a4
+    jmp (Dynamic_HTZ.mountain2PContinue17W).l
+HTZMountain1P17W:
+    cmpi.l #VDP_Command_Buffer_Slot-6*14,(VDP_Command_Buffer_Slot).w
+    bhi.s HTZMountainWait17W
+    move.b d0,1(a3)
+    move.w d0,d2
+    jmp (Dynamic_HTZ.mountain1PContinue17W).l
+HTZMountainWait17W:
+    jmp (Dynamic_HTZ.doCloudArt).l
+
+OOZOilSlots17W:
+    cmpi.l #VDP_Command_Buffer_Slot-2*14,(VDP_Command_Buffer_Slot).w
+    bhi.s .retry
+    move.b #$11,(Anim_Counters+6).w
+    jmp (OOZ2P_AnimateOil16PW.oilContinue17W).l
+.retry:
+    clr.b (Anim_Counters+6).w
+    rts
+OOZPulseSlots17W:
+    cmpi.l #VDP_Command_Buffer_Slot-14,(VDP_Command_Buffer_Slot).w
+    bhi.s .retry
+    moveq #0,d0
+    move.b (Anim_Counters+1).w,d0
+    jmp (OOZ2P_AnimateMissing16QF.pulseContinue17W).l
+.retry:
+    clr.b (Anim_Counters).w
+    jmp (OOZ2P_AnimateMissing16QF.squares16QF).l
+OOZSquaresSlots17W:
+    cmpi.l #VDP_Command_Buffer_Slot-14,(VDP_Command_Buffer_Slot).w
+    bhi.s .retry
+    move.b #6,(Anim_Counters+2).w
+    jmp (OOZ2P_AnimateMissing16QF.squaresContinue17W).l
+.retry:
+    clr.b (Anim_Counters+2).w
+    rts
+    even
+MaintenanceEnd17W:
+
+; 17X: correct only the visual balance origin of the ARZ 2P boss pillars.
+; a0 = player, a1 = ridden object, d1.w = half-width, d2.w = right limit.
+; Mapping frame 0 spans x=0..31 (left pillar) or x=-32..-1 (right pillar).
+; Keep all collision routines, object positions and thresholds unchanged.
+ARZBossBalance17X:
+    add.w x_pos(a0),d1
+    sub.w x_pos(a1),d1
+    cmpi.b #ObjID_ARZBoss,id(a1)
+    bne.s .done
+    cmpi.l #Map_ARZBoss16VO_a,mappings(a1)
+    bne.s .done
+    cmpi.b #4,boss_subtype(a1)
+    bne.s .done
+    cmpi.b #6,routine_secondary(a1) ; exclude arrows and eyes
+    bhs.s .done
+    tst.b mapping_frame(a1)
+    bne.s .done
+    tst.w (Two_player_mode).w
+    beq.s .done
+    btst #render_flags.x_flip,render_flags(a1)
+    bne.s .right
+    subi.w #16,d1
+    rts
+.right:
+    addi.w #16,d1
+.done:
+    rts
+    even
+ARZBossBalanceEnd17X:
+
 
 ; end of 'ROM'  
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
