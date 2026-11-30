@@ -698,8 +698,23 @@ Vint0_noWater:
 	dma68kToVDP Sprite_Table_Alternate,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
 +
     else
-	; In the original game, the sprite table is needlessly updated on lag frames.
-	dma68kToVDP Sprite_Table,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+	; 17M: upload committed page, never publish a partially built table.
+	jsr (SatTopFront17M).l
+	bra.s *+30
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
     endif
 	bsr.w	sndDriverInput
 	startZ80
@@ -864,7 +879,22 @@ Vint_Level:
 	bra.s	++
 +
     endif
-	dma68kToVDP Sprite_Table,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+	jsr (SatTopCommit17M).l
+	bra.s *+30
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 +
 
 	bsr.w	ProcessDMAQueue
@@ -1144,7 +1174,22 @@ loc_BD6:
 	bra.s	++
 +
     endif
-	dma68kToVDP Sprite_Table,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+	jsr (SatTopCommit17M).l
+	bra.s *+30
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 +
 	bsr.w	ProcessDMAQueue
 	jsr	(DrawLevelTitleCard).l
@@ -1235,7 +1280,22 @@ Vint_Menu:
 	bsr.w	ReadJoypads
 
 	dma68kToVDP Normal_palette,$0000,palette_line_size*4,CRAM
-	dma68kToVDP Sprite_Table,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+	jsr (SatTopCommit17M).l
+	bra.s *+30
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 	dma68kToVDP Horiz_Scroll_Buf,VRAM_Horiz_Scroll_Table,VRAM_Horiz_Scroll_Table_Size,VRAM
 
 	bsr.w	ProcessDMAQueue
@@ -1268,7 +1328,22 @@ loc_EDA:
 	dma68kToVDP Underwater_palette,$0000,palette_line_size*4,CRAM
 
 loc_EFE:
-	dma68kToVDP Sprite_Table,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+	jsr (SatTopCommit17M).l
+	bra.s *+30
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 	dma68kToVDP Horiz_Scroll_Buf,VRAM_Horiz_Scroll_Table,VRAM_Horiz_Scroll_Table_Size,VRAM
 
 	bsr.w	sndDriverInput
@@ -1339,7 +1414,22 @@ CPZ16HD_StockBody:
 	dma68kToVDP Sprite_Table_P2_Alternate,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
 +
     else
-	dma68kToVDP Sprite_Table_P2,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+	jsr (SatBottomFront17M).l
+	bra.s *+30
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
     endif
 	; 16RR: palette crossing at split for CPZ2 and ARZ2P.
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
@@ -1636,7 +1726,12 @@ ClearScreen:
 	clearRAM Horiz_Scroll_Buf,Horiz_Scroll_Buf+HorizontalScrollBuffer.len
     else
 	; These '+4's shouldn't be here; clearRAM accidentally clears an additional 4 bytes
-	clearRAM Sprite_Table,Sprite_Table_End+4
+	jsr (SatClear17M).l
+	bra.s *+10
+	nop
+	nop
+	nop
+	nop
 	clearRAM Horiz_Scroll_Buf,Horiz_Scroll_Buf+HorizontalScrollBuffer.len+4
     endif
 
@@ -2250,9 +2345,7 @@ LoadPLC2:
 ; Clear the pattern load queue ($FFF680 - $FFF700)
 
 ClearPLC:
-	lea	(Plc_Buffer).w,a2
-
-	moveq	#bytesToLcnt(Plc_Buffer_End-Plc_Buffer),d0
+	jmp (PLCClear17M).l
 -	clr.l	(a2)+
 	dbf	d0,-
 
@@ -4649,7 +4742,7 @@ TitleScreen_Loop:
 	; HTZ 16EZ: A+B+C+START = Hill Top Act 1 no cooperativo.
 	; FF95 sinaliza um bonus unico aplicado DEPOIS do reset de aneis do level.
 	clr.b	($FFFFFF95).w
-	btst	#button_A,(Ctrl_1_Held).w
+	jsr (ArenaTitleTripleGate17N).l
 	beq.w	.normalTitleStart16E
 	btst	#button_B,(Ctrl_1_Held).w
 	beq.w	.normalTitleStart16E
@@ -4766,7 +4859,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(CoopTitleCPZWater16ZY).l
+	jsr	(ArenaTitle17N).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -15825,7 +15918,7 @@ LevelSize: zoneOrderedTable 2,8	; WrdArr_LvlSize
 	move.w	(a1),d0
 	move.w	d0,(MainCharacter+y_pos).w
 	; Teste 15G: substitui posicao inicial somente no atalho opcional.
-	jsr	(CoopAirShortcutStart16WS).l
+	jsr	(ArenaShortcutStart17N).l
 +
 	subi.w	#$A0,d1
 	bcc.s	+
@@ -16216,7 +16309,7 @@ DeformBgLayer:
 	; 16RL: as soon as Eggman is defeated, preserve the boss arena's
 	; left edge BEFORE ScrollHoriz can move the viewport backwards.
 	; P1 and P2 each maintain an independent, monotonic minimum.
-	jsr	(CoopOOZ2LatchLeftBeforeScroll16RL).l
+	jsr	(ArenaOOZLatch17N).l
 	; 16RK: native ScrollHoriz then the independent 1P exit lock.
 	; 16QU: while Sonic is on the LEFT boss platform, stabilize P1
 	; through one controller which owns both position and delta.
@@ -16227,7 +16320,7 @@ DeformBgLayer:
 	bsr.w	CoopOOZ2ScrollHoriz16RN
 .cameraFinished15E:
 	; 16RK: camera, left limit and scroll delta updated together.
-	jsr	(CoopOOZ2CameraExit1P16RK).l
+	jsr	(ArenaOOZExit17N).l
 	; 16JB: the Sonic viewport must obey the CPZ2 arena minimum before
 	; SetHorizScrollFlags builds the tile-streaming flags for this frame.
 	jsr	(CPZ2P_ClampCameraSonic16JB).l
@@ -16314,11 +16407,11 @@ DeformBgLayerAfterScrollVert:
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
 	; 16RL: latch Tails' own left edge before its ScrollHoriz.
-	jsr	(CoopOOZ2LatchLeftBeforeScroll16RL).l
+	jsr	(ArenaOOZLatch17N).l
 	; 16RN: cap the RIGHT bound inside native ScrollHoriz (never snap back).
 	; The prior version changed camera X after block-scrolling calculations.
 	bsr.w	CoopOOZ2ScrollHoriz16RN
-	jsr	(CoopOOZ2CameraExit1P16RK).l
+	jsr	(ArenaOOZExit17N).l
 	lea	(Horiz_block_crossed_flag_P2).w,a2
 	bsr.w	SetHorizScrollFlags
 	lea	(Camera_Y_pos_P2).w,a1
@@ -24373,8 +24466,10 @@ CoopHTZ2BossEvent16FF:
 	; Obj52_Mobile_Flee itself advances the 1P right limit by +2/frame;
 	; mirror that limit to the P2 camera instead of unlocking to $3160
 	; immediately (which skipped the original 1P camera motion).
-	move.w	(Camera_X_pos).w,(Camera_Min_X_pos).w
-	move.w	(Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+	jsr (ArenaExitMinHTZ17N).l
+	nop
+	nop
+	nop
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
 	; Original 1P HTZ2 Routine9: at X=$30E0 move the vertical window
 	; up 2px/frame toward MinY=$428 and MaxY=$430. Do it separately
@@ -24971,15 +25066,18 @@ LevEvents_OOZ2_Routine4:
 	; 16RI: restore the ORIGINAL 1P left-bound closing step in the
 	; zone event, but independently for each split-screen camera.
 	; Keep the minimum monotonic: never reopen the arena on retreat.
-	move.w	(Camera_X_pos).w,d0
-	cmp.w	(Camera_Min_X_pos).w,d0
-	bls.s	.noSonicMin16RI
-	move.w	d0,(Camera_Min_X_pos).w
-.noSonicMin16RI:
-	move.w	(Camera_X_pos_P2).w,d0
-	cmp.w	(Tails_Min_X_pos).w,d0
-	bls.s	.noTailsMin16RI
-	move.w	d0,(Tails_Min_X_pos).w
+	jsr (ArenaExitMinMonotonic17N).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 .noTailsMin16RI:
 	; Preserve Eggman's 2px/frame right-camera opening and capsule.
 	move.w	(Camera_Max_X_pos).w,(Tails_Max_X_pos).w
@@ -26092,8 +26190,7 @@ CPZ2P_BossExitState16JA = $FFFFF73C ; unused boss byte; no other zone uses it
 ; camera positions are updated, not just when the capsule PLC finishes.
 ; Monotonic: neither screen's left bound can ever decrease after defeat.
 CPZ2P_ClosePostBossCameras16JI:
-	tst.w	(Two_player_mode).w
-	beq.s	.done16JI
+	jmp (ArenaCPZPostMin17N).l
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.done16JI
 	cmpi.b	#6,(Dynamic_Resize_Routine).w
@@ -26149,7 +26246,7 @@ CoopCPZ2BossEvent16JA:
 	blo.w	.done16JA
 	cmpi.w	#$2A80,(MainCharacter+x_pos).w
 	blo.w	.done16JA
-	cmpi.w	#$2A80,(Sidekick+x_pos).w
+	jsr (ArenaCPZGate17N).l
 	blo.w	.done16JA
 	; Lock BOTH cameras and set an independent boss respawn at the floor.
 	; 16JF: keep 16JA's original respawn X exactly unchanged.
@@ -26299,15 +26396,18 @@ CoopCPZ2BossEvent16JA:
 	; left edge individually as each camera advances (never retreat).
 	move.w	#$2C30,(Camera_Max_X_pos).w
 	move.w	#$2C30,(Tails_Max_X_pos).w
-	move.w	(Camera_X_pos).w,d0
-	cmp.w	(Camera_Min_X_pos).w,d0
-	bls.s	.cpzTailsLimit16JE
-	move.w	d0,(Camera_Min_X_pos).w
-.cpzTailsLimit16JE:
-	move.w	(Camera_X_pos_P2).w,d0
-	cmp.w	(Tails_Min_X_pos).w,d0
-	bls.s	.cpzCameraDone16JE
-	move.w	d0,(Tails_Min_X_pos).w
+	jsr (ArenaExitMinMonotonic17N).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 .cpzCameraDone16JE:
 	rts
 .beginCapsulePLC16JA:
@@ -36027,8 +36127,8 @@ ChkDrawSprite:
 ; loc_1681C:
 DrawSprite_Cont:
     endif
-	btst	#0,d4	; is the sprite to be X-flipped?
-	bne.s	DrawSprite_FlipX	; if it is, branch
+	jmp (Clamp1PSprite17M).l
+DrawSprite1PContinue17M:
 	btst	#1,d4	; is the sprite to be Y-flipped?
 	bne.w	DrawSprite_FlipY	; if it is, branch
 ; loc__1682A:
@@ -36243,9 +36343,8 @@ BuildSprites_2P:
 	lea	(Sprite_Table_Alternate).w,a2
 +
     else
-	lea	(Sprite_Table).w,a2
+	jsr (SatTopBack17M).l
     endif
-	moveq	#2,d5
 	moveq	#0,d4
 	move.l	#$1D80F01,(a2)+	; mask all sprites
 	move.l	#1,(a2)+
@@ -36430,7 +36529,7 @@ BuildSprites_P2:
 	; observed after RTE means the stock sprite DMA has finished.
 	; 16TN: during death/respawn or non-Level V-INT, phase updates
 	; can stop; avoid a busy-wait for an H-INT that will never fire.
-	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	jmp (SatBottomBackStock17M).l
 	bne.s	.waitStock16TM
 	tst.w	(Two_player_mode).w
 	beq.s	.waitStock16TM
@@ -36459,6 +36558,7 @@ BuildSprites_P2:
 .ready16TM:
 	lea	(Sprite_Table_P2).w,a2
     endif
+SatBottomBackStock17MResume:
 	moveq	#0,d5
 	moveq	#0,d4
 	tst.b	(Level_started_flag).w
@@ -36608,7 +36708,7 @@ BuildSprites_P2_NextLevel:
 	st.b	(Sprite_table_page_flip_pending).w
     endif
 
-	jsr	(CoopAirSatP2_16WS).l
+	jmp (SatFinish17M).l
 	; Terminate the sprite list.
 	; If the sprite list is full, then set the link field of the last
 	; entry to 0. Otherwise, push the next sprite offscreen and set its
@@ -37435,8 +37535,8 @@ BuildRings:
 	lea	(Camera_X_pos).w,a3
 ; loc_1718A:
 BuildRings_Loop:
-	tst.w	(a0)		; has this ring been consumed?
-	bmi.w	BuildRings_NextRing	; if it has, branch
+	jmp (RingLimit1P17M).l
+RingLimit1P17MResume:
 	move.w	2(a0),d3	; get ring X pos
 	sub.w	(a3),d3		; subtract camera X pos
 	addi.w	#spriteScreenPositionX(0),d3		; screen top-left is 128x128 not 0x0
@@ -37536,8 +37636,8 @@ BuildRings_P2:
 ; ===========================================================================
 ; loc_17224:
 BuildRings_2P_Loop:
-	tst.w	(a0)		; has this ring been consumed?
-	bmi.w	BuildRings_2P_NextRing	; if it has, branch
+	jmp (RingLimit2P17M).l
+RingLimit2P17MResume:
 	move.w	2(a0),d3	; get ring X pos
 	sub.w	(a3),d3		; subtract camera X pos
 	addi.w	#spriteScreenPositionX(0),d3
@@ -44519,7 +44619,7 @@ CheckGameOver:
     bne.s .notWFZDeath16YL
     jmp (WFZBossRestart16YL).l
 .notWFZDeath16YL:
-	jsr	(CoopHTZBossDeathEligible16FF).l
+	jsr	(ArenaDeathEligible17N).l
 	tst.b	d0
 	bne.w	.htzWaitSonic16FF
 	; 16QP: OOZ2 split boss. Respawn SONIC alone without restarting Obj55
@@ -44590,9 +44690,13 @@ Obj01_ResetLevel_Part2:
 	; Do not overwrite the checkpoint of the other player or earlier acts.
 	move.w	(Saved_x_pos).w,d0
 	move.w	(Saved_y_pos).w,d1
-	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
-	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
-	jsr	(CoopOOZ2WaitBossRespawn16QM).l
+	jsr (ArenaSelectSpawn17N).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 	jsr (MTZBossRespawn16XR).l
     jsr (WFZ2P_Respawn16XU).l
 	move.w	d0,x_pos(a0)
@@ -44642,7 +44746,7 @@ Obj01_Respawning:
 .ready16YJ:
 	; TESTE 16CD: conceder 3s piscando quando Sonic retoma o controle
 	; no boss EHZ2 em duas cameras, nao no comeco do respawn.
-	jsr	(CoopEHZBossRespawnGrace16CD).l
+	jsr	(ArenaGrace17N).l
 	; 16GK: restaurar o estado Super antes de liberar o controle.
 	tst.w	(Two_player_mode).w
 	beq.s	.sonicRespawnSuperDone16GK
@@ -47614,7 +47718,7 @@ Obj02_CheckGameOver_2Pmode:
 	beq.s	.coopGameOverTails15Q
     jsr (WFZBossActive16YJ).l
     beq.w .htzWaitTails16FF
-	jsr	(CoopHTZBossDeathEligible16FF).l
+	jsr	(ArenaDeathEligible17N).l
 	tst.b	d0
 	bne.w	.htzWaitTails16FF
 	; 16QP: OOZ2 split boss. Respawn TAILS alone without restarting Obj55
@@ -47701,9 +47805,13 @@ Obj02_ResetLevel_Part3:
 	; from Sonic's checkpoint/respawn state.
 	move.w	(Saved_x_pos_2P).w,d0
 	move.w	(Saved_y_pos_2P).w,d1
-	jsr	(CPZ2P_WaitPlatformsRespawn16JN).l
-	jsr	(CoopHTZ2P_WaitLavaRespawn16QK).l
-	jsr	(CoopOOZ2WaitBossRespawn16QM).l
+	jsr (ArenaSelectSpawn17N).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 	jsr (MTZBossRespawn16XR).l
 	move.w	d0,x_pos(a0)
 	move.w	d1,y_pos(a0)
@@ -47751,7 +47859,7 @@ Obj02_Respawning:
 	bne.s	+
 .ready16YJ:
 	; TESTE 16CD: Tails recebe a mesma protecao ao voltar ao jogo.
-	jsr	(CoopEHZBossRespawnGrace16CD).l
+	jsr	(ArenaGrace17N).l
 	; 16GK: Tails tambem sai do respawn invencivel enquanto Super.
 	tst.w	(Two_player_mode).w
 	beq.s	.tailsRespawnSuperDone16GK
@@ -48857,8 +48965,7 @@ Obj0A_ReduceAir:
 	bsr.w	ResumeMusic
 .cpzSkipResumeDrown16GV:
 	move.l	a0,-(sp)
-	movea.l	a2,a0
-	bsr.w	Sonic_ResetOnFloor_Part2
+	jsr (ArenaMarkDrown17N).l
 	move.b	#AniIDSonAni_Drown,anim(a0)	; use Sonic's drowning animation
 	bset	#status.player.in_air,status(a0)
 	bset	#high_priority_bit,art_tile(a0)
@@ -72319,7 +72426,7 @@ Obj52_Mobile_Flamethrower:
 	move.b	#$2F,objoff_3E(a0)
 
 loc_2FDAA:
-    if ~~fixBugs
+    if 0
 	; This branch is in the wrong place. Should the player defeat Eggman right as
 	; the flamethrower finishes, AnimateBoss will increment `boss_routine` by 2,
 	; making Obj52_Mobile read an invalid entry from off_2FD0E and crash the game.
@@ -72328,7 +72435,7 @@ loc_2FDAA:
 	bsr.w	loc_2FEDE
 	lea	(Ani_obj52).l,a1
 	bsr.w	AnimateBoss
-    if fixBugs
+    if 1
 	; See above.
 	bsr.w	loc_300A4
     endif
@@ -77124,8 +77231,9 @@ Obj55_Main_End:
 ; ===========================================================================
 ; loc_33174:
 Obj55_HandleHits:
-	bsr.w	Boss_HandleHits
-	cmpi.b	#$1F,boss_invulnerable_time(a0)
+	jmp (OOZHits17M).l
+	nop
+	nop
 	bne.s	return_33192
 	lea	(Boss_AnimationArray).w,a1
 	andi.b	#$F0,(a1)
@@ -106867,9 +106975,8 @@ MTZ16WU_BuildSprites_2P:
 	lea	(Sprite_Table_Alternate).w,a2
 +
     else
-	lea	(Sprite_Table).w,a2
+	jsr (SatTopBack17M).l
     endif
-	moveq	#2,d5
 	moveq	#0,d4
 	move.l	#$1D80F01,(a2)+	; mask all sprites
 	move.l	#1,(a2)+
@@ -107069,7 +107176,7 @@ MTZ16WU_BuildSprites_P2:
 	; observed after RTE means the stock sprite DMA has finished.
 	; 16TN: during death/respawn or non-Level V-INT, phase updates
 	; can stop; avoid a busy-wait for an H-INT that will never fire.
-	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
+	jmp (SatBottomBackMTZ17M).l
 	bne.s	.waitStock16TM
 	tst.w	(Two_player_mode).w
 	beq.s	.waitStock16TM
@@ -107098,6 +107205,7 @@ MTZ16WU_BuildSprites_P2:
 .ready16TM:
 	lea	(Sprite_Table_P2).w,a2
     endif
+SatBottomBackMTZ17MResume:
 	moveq	#0,d5
 	moveq	#0,d4
 	tst.b	(Level_started_flag).w
@@ -107255,7 +107363,7 @@ MTZ16WU_BuildSprites_P2_NextLevel:
 	st.b	(Sprite_table_page_flip_pending).w
     endif
 
-	jsr	(CoopAirSatP2_16WS).l
+	jmp (SatFinish17M).l
 	; Terminate the sprite list.
 	; If the sprite list is full, then set the link field of the last
 	; entry to 0. Otherwise, push the next sprite offscreen and set its
@@ -108641,7 +108749,7 @@ MTZBossRespawnCenter16XS:
 ; Only a genuine cooperative death outside water clears monitor timers.
 ; Existing Super flags, water routines, checkpoint and boss logic stay intact.
 CoopDryDeathMonitorPowers16XT:
-    jsr (CoopOOZ2MarkArenaDeath16RD).l
+    jsr (ArenaMarkDeath17N).l
     tst.w (Two_player_mode).w
     bne.s .coop
     tst.w (Two_player_mode_copy).w
@@ -111636,9 +111744,8 @@ PLCAppend17F:
 PLCAnimalAppend17F:
     moveq #1,d0
 PLCBounded17F:
-    tst.w d0
-    bmi.s .done
-    cmpi.w #15,d0
+    jmp (PLCAppend17M).l
+    nop
     bhi.s .done
     move.w sr,-(sp)
     ori.w #$700,sr
@@ -111689,8 +111796,7 @@ PLCReplace17F:
     movem.l (sp)+,a1-a2
     rts
 PLCPop17F:
-    lea (Plc_Buffer).w,a0
-    moveq #21,d0
+    jmp (PLCPop17M).l
 .loop:
     move.l 6(a0),(a0)+
     dbf d0,.loop
@@ -111699,9 +111805,11 @@ PLCPop17F:
     clr.w (a0)
     rts
 PLCFastPreload17F:
-    lea (Plc_Buffer).w,a2
+    jmp (PLCFastPreload17M).l
+    ; old body retained for addresses
+    ; first compare retained below
 .loop:
-    cmpa.w #Plc_Buffer_Only_End,a2
+    nop
     beq.s .done
     tst.l (a2)
     beq.s .done
@@ -112103,6 +112211,605 @@ CPZTitleStart17L:
     rts
 .stock:
     jmp (MTZ2P_Title16WU).l
+    even
+
+; 17M: isolated safety fixes; do not enable global fixBugs.
+SatPage17M = Sprite_Table_End
+SatPending17M = Sprite_Table_End+1
+SatAltTop17M = $FFFFF100
+SatAltBottom17M = $FFFFF380
+; formerly unused SAT spill RAM, after page flags and 2 spare bytes.
+PLCExtra17M = Sprite_Table_End+4
+PLCExtraCount17M = PLCExtra17M+16*6
+PLCOverflow17M = PLCExtraCount17M+2
+
+OOZHits17M:
+    jsr (Boss_HandleHits).l
+    cmpi.b #$1F,boss_invulnerable_time(a0)
+    bne.s .guard
+    lea (Boss_AnimationArray).w,a1
+    andi.b #$F0,(a1)
+    ori.b #3,(a1)
+    ori.b #$80,Obj55_status(a0)
+.guard:
+    cmpi.b #8,boss_routine(a0)
+    blo.s .done
+    move.b #2,boss_subtype(a0)
+.done:
+    rts
+
+; d1 is piece count minus one. Limit it once instead of checking every piece.
+; d0 low word is scratch for all four DrawSprite paths, preserve its high word.
+Clamp1PSprite17M:
+    move.w #79,d0
+    sub.b d5,d0
+    cmp.w d0,d1
+    bls.s .flip
+    move.w d0,d1
+.flip:
+    btst #0,d4
+    beq.s .normal
+    jmp (DrawSprite_FlipX).l
+.normal:
+    jmp (DrawSprite1PContinue17M).l
+
+SatClear17M:
+    clearRAM Sprite_Table,Sprite_Table_End+4
+    clr.l (Sprite_Table_P2).w
+    clr.l (SatAltTop17M).w
+    clr.l (SatAltBottom17M).w
+    rts
+SatTopBack17M:
+    clr.b (SatPending17M).w
+    lea (SatAltTop17M).w,a2
+    tst.b (SatPage17M).w
+    beq.s .ready
+    lea (Sprite_Table).w,a2
+.ready:
+    moveq #2,d5
+    rts
+SatBottomBackStock17M:
+    bsr.s SatBottomBack17M
+    jmp (SatBottomBackStock17MResume).l
+SatBottomBackMTZ17M:
+    bsr.s SatBottomBack17M
+    jmp (SatBottomBackMTZ17MResume).l
+SatBottomBack17M:
+    lea (SatAltBottom17M).w,a2
+    tst.b (SatPage17M).w
+    beq.s .ready
+    lea (Sprite_Table_P2).w,a2
+.ready:
+    rts
+SatFinish17M:
+    jsr (CoopAirSatP2_16WS).l
+    bhs.s .full
+    move.l #0,(a2)
+    bra.s .publish
+.full:
+    move.b #0,-5(a2)
+.publish:
+    st.b (SatPending17M).w
+    rts
+SatTopCommit17M:
+    tst.w (Two_player_mode).w
+    beq.s SatTopStock17M
+    tst.b (SatPending17M).w
+    beq.s SatTopFront17M
+    clr.b (SatPending17M).w
+    not.b (SatPage17M).w
+SatTopFront17M:
+    tst.w (Two_player_mode).w
+    beq.s SatTopStock17M
+    tst.b (SatPage17M).w
+    beq.s SatTopStock17M
+    dma68kToVDP SatAltTop17M,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+    rts
+SatTopStock17M:
+    dma68kToVDP Sprite_Table,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+    rts
+SatBottomFront17M:
+    tst.b (SatPage17M).w
+    beq.s .stock
+    dma68kToVDP SatAltBottom17M,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+    rts
+.stock:
+    dma68kToVDP Sprite_Table_P2,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
+    rts
+
+; PLC secondary FIFO. The first 16 records and all decoder fields stay in place.
+; On overflow, append in FIFO order; never publish a partial list.
+; d0=count-1, a1=list, a1/a2 already saved by original entry.
+PLCAppend17M:
+    tst.w d0
+    bmi.w .done
+    cmpi.w #15,d0
+    bhi.w .done
+    move.w sr,-(sp)
+    ori.w #$700,sr
+    movem.l d1-d3/a0,-(sp)
+    moveq #16,d1
+    lea (Plc_Buffer).w,a2
+.scan:
+    tst.l (a2)
+    beq.s .found
+    addq.w #6,a2
+    subq.w #1,d1
+    bne.s .scan
+.found:
+    moveq #0,d2
+    move.w (PLCExtraCount17M).w,d2
+    ; Existing overflow must be drained before any newer record can enter primary.
+    tst.w d2
+    beq.s .capacity
+    moveq #0,d1
+.capacity:
+    moveq #16,d3
+    sub.w d2,d3
+    add.w d1,d3
+    cmp.w d0,d3
+    bls.s .overflow
+    ; copy primary prefix, then secondary suffix
+    tst.w d1
+    beq.s .extra
+.primary:
+    move.l (a1)+,(a2)+
+    move.w (a1)+,(a2)+
+    subq.w #1,d1
+    dbf d0,.primaryCheck
+    bra.s .unlock
+.primaryCheck:
+    tst.w d1
+    bne.s .primary
+.extra:
+    lea (PLCExtra17M).w,a2
+    mulu.w #6,d2
+    adda.w d2,a2
+.extraLoop:
+    move.l (a1)+,(a2)+
+    move.w (a1)+,(a2)+
+    addq.w #1,(PLCExtraCount17M).w
+    dbf d0,.extraLoop
+    bra.s .unlock
+.overflow:
+    ; sticky diagnostic; all-or-nothing rejection if even 32 requests are full.
+    st.b (PLCOverflow17M).w
+.unlock:
+    movem.l (sp)+,d1-d3/a0
+    move.w (sp)+,sr
+.done:
+    movem.l (sp)+,a1-a2
+    rts
+PLCClear17M:
+    move.w sr,-(sp)
+    ori.w #$700,sr
+    clr.w (PLCExtraCount17M).w
+    clr.b (PLCOverflow17M).w
+    lea (Plc_Buffer).w,a2
+    moveq #bytesToLcnt(Plc_Buffer_End-Plc_Buffer),d0
+.loop:
+    clr.l (a2)+
+    dbf d0,.loop
+    move.w (sp)+,sr
+    rts
+PLCPop17M:
+    lea (Plc_Buffer).w,a0
+    moveq #21,d0
+.loop:
+    move.l 6(a0),(a0)+
+    dbf d0,.loop
+    move.w 6(a0),(a0)+
+    clr.l (a0)+
+    clr.w (a0)
+    ; move oldest overflow request to first empty primary entry, if present.
+    tst.w (PLCExtraCount17M).w
+    beq.s .done
+    movem.l d1/a1-a2,-(sp)
+    lea (Plc_Buffer).w,a1
+    moveq #15,d1
+.find:
+    tst.l (a1)
+    beq.s .refill
+    addq.w #6,a1
+    dbf d1,.find
+    bra.s .restore
+.refill:
+    lea (PLCExtra17M).w,a2
+    move.l (a2)+,(a1)+
+    move.w (a2)+,(a1)+
+    subq.w #1,(PLCExtraCount17M).w
+    beq.s .restore
+    move.w (PLCExtraCount17M).w,d1
+    subq.w #1,d1
+.shift:
+    move.l (a2),-6(a2)
+    move.w 4(a2),-2(a2)
+    addq.w #6,a2
+    dbf d1,.shift
+.restore:
+    movem.l (sp)+,d1/a1-a2
+.done:
+    rts
+; Hidden preload must consume overflow too. NemDec runs with IRQs disabled
+; at its original call sites. Keep source/destination order unchanged.
+PLCFastPreload17M:
+    lea (Plc_Buffer).w,a2
+.loop:
+    cmpa.w #Plc_Buffer_Only_End,a2
+    beq.s .extra
+    tst.l (a2)
+    beq.s .extra
+    bsr.s .decode
+    bra.s .loop
+.extra:
+    move.l d1,-(sp)
+    move.w (PLCExtraCount17M).w,d1
+    beq.s .done
+    subq.w #1,d1
+    lea (PLCExtra17M).w,a2
+.extraLoop:
+    bsr.s .decode
+    dbf d1,.extraLoop
+.done:
+    move.l (sp)+,d1
+    jsr (ClearPLC).l
+    clr.w (Plc_PatternsLeft).w
+    rts
+.decode:
+    movea.l (a2)+,a0
+    moveq #0,d0
+    move.w (a2)+,d0
+    lsl.l #2,d0
+    lsr.w #2,d0
+    ori.w #vdpComm($0000,VRAM,WRITE)>>16,d0
+    swap d0
+    move.l d0,(VDP_control_port).l
+    jmp (NemDec).l
+    even
+
+; Rings are generated before object sprites, without the DrawSprite guards.
+RingLimit1P17M:
+    cmpi.b #80,d5
+    bhs.s .done
+    tst.w (a0)
+    bpl.s .emit
+    jmp (BuildRings_NextRing).l
+.emit:
+    jmp (RingLimit1P17MResume).l
+.done:
+    rts
+RingLimit2P17M:
+    cmpi.b #80,d5
+    bhs.s .done
+    tst.w (a0)
+    bpl.s .emit
+    jmp (BuildRings_2P_NextRing).l
+.emit:
+    jmp (RingLimit2P17MResume).l
+.done:
+    rts
+    even
+
+; 17N: arena death and grace flags reuse the existing OOZ byte, cleared on Level_ClrRam.
+; bits 0/1 = death in sector, 4/5 = selected respawn awaiting control.
+; a0 player, d0/d1 preserved at death. No checkpoint, boss or other player writes.
+ArenaZone17N:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .yes
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .yes
+    cmpi.w #oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .yes
+.no:
+    moveq #1,d0
+    rts
+.yes:
+    moveq #0,d0
+    rts
+ArenaPlayerBit17N:
+    moveq #0,d0
+    cmpa.w #MainCharacter,a0
+    beq.s .ok
+    moveq #1,d0
+    cmpa.w #Sidekick,a0
+    beq.s .ok
+    moveq #-1,d0
+.ok:
+    tst.b d0
+    rts
+ArenaMarkDeath17N:
+    movem.l d0-d2,-(sp)
+    bsr.w ArenaZone17N
+    bne.s .done
+    bsr.s ArenaPlayerBit17N
+    bmi.s .done
+    cmpi.b #6,routine(a0)
+    bhs.s .done
+    bclr d0,(OOZ2P_OilDeathPending16RB).w
+    move.w d0,d2
+    addq.w #4,d2
+    bclr d2,(OOZ2P_OilDeathPending16RB).w
+    tst.b (Time_Over_flag).w
+    bne.s .done
+    tst.b (Time_Over_flag_2P).w
+    bne.s .done
+    move.w x_pos(a0),d1
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .htz
+    cmpi.w #$2A00,d1
+    blo.s .done
+    cmpi.w #$2D70,d1
+    bra.s .upper
+.htz:
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .ooz
+    cmpi.w #$2EC0,d1
+    blo.s .done
+    cmpi.w #$32A0,d1
+    bra.s .upper
+.ooz:
+    cmpi.w #$2708,d1
+    blo.s .done
+    cmpi.w #$2B00,d1
+.upper:
+    bhi.s .done
+    bset d0,(OOZ2P_OilDeathPending16RB).w
+.done:
+    movem.l (sp)+,d0-d2
+    rts
+ArenaDeathEligible17N:
+    bsr.w ArenaZone17N
+    bne.s .stock
+    bsr.w ArenaPlayerBit17N
+    bmi.s .no
+    btst d0,(OOZ2P_OilDeathPending16RB).w
+    beq.s .no
+    moveq #1,d0
+    rts
+.no:
+    moveq #0,d0
+    rts
+.stock:
+    jmp (CoopHTZBossDeathEligible16FF).l
+ArenaSelectSpawn17N:
+    movem.l d0-d3,-(sp)
+    bsr.w ArenaZone17N
+    bne.w .no
+    bsr.w ArenaPlayerBit17N
+    bmi.w .no
+    bclr d0,(OOZ2P_OilDeathPending16RB).w
+    beq.w .no
+    move.w d0,d2
+    addq.w #4,d0
+    bset d0,(OOZ2P_OilDeathPending16RB).w
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .htz
+    move.w #$2AC0,d0
+    move.w #$04DC,d1
+    move.w #$2A20,d3
+    bra.s .position
+.htz:
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .ooz
+    move.w #$2FA0,d0
+    move.w #$0500,d1
+    move.w #$2EE0,d3
+    bra.s .position
+.ooz:
+    move.w #$28E0,d0
+    move.w #$0239,d1
+    move.w #$2880,d3
+.position:
+    ; d3 restored below, original d0/d1 on stack replaced with selected spawn.
+    tst.w d2
+    bne.s .tails
+    cmp.w (Camera_Min_X_pos).w,d3
+    bhs.s .sonicDelay
+    move.w d3,(Camera_Min_X_pos).w
+.sonicDelay:
+    clr.w (Horiz_scroll_delay_val).w
+    bra.s .save
+.tails:
+    addq.w #4,d1
+    cmp.w (Tails_Min_X_pos).w,d3
+    bhs.s .tailsDelay
+    move.w d3,(Tails_Min_X_pos).w
+.tailsDelay:
+    clr.w (Horiz_scroll_delay_val_P2).w
+.save:
+    move.w d0,2(sp)
+    move.w d1,6(sp)
+.no:
+    movem.l (sp)+,d0-d3
+    rts
+ArenaGrace17N:
+    bsr.w ArenaZone17N
+    bne.s .stock
+    bsr.w ArenaPlayerBit17N
+    bmi.s .done
+    addq.w #4,d0
+    bclr d0,(OOZ2P_OilDeathPending16RB).w
+    beq.s .done
+    move.w #180,invulnerable_time(a0)
+    cmpa.w #Sidekick,a0
+    beq.s .tails
+    move.w #3,(Ring_count).w
+    move.b #1,(Update_HUD_rings).w
+    rts
+.tails:
+    move.w #3,(Ring_count_2P).w
+    move.b #1,(Update_HUD_rings_2P).w
+.done:
+    rts
+.stock:
+    jmp (CoopEHZBossRespawnGrace16CD).l
+
+; Preserve post-victory camera closure, except while this player is returning.
+ArenaExitMinHTZ17N:
+    btst #4,(OOZ2P_OilDeathPending16RB).w
+    bne.s .tails
+    move.w (Camera_X_pos).w,(Camera_Min_X_pos).w
+.tails:
+    btst #5,(OOZ2P_OilDeathPending16RB).w
+    bne.s .done
+    move.w (Camera_X_pos_P2).w,(Tails_Min_X_pos).w
+.done:
+    rts
+ArenaExitMinMonotonic17N:
+    btst #4,(OOZ2P_OilDeathPending16RB).w
+    bne.s .tails
+    move.w (Camera_X_pos).w,d0
+    cmp.w (Camera_Min_X_pos).w,d0
+    bls.s .tails
+    move.w d0,(Camera_Min_X_pos).w
+.tails:
+    btst #5,(OOZ2P_OilDeathPending16RB).w
+    bne.s .done
+    move.w (Camera_X_pos_P2).w,d0
+    cmp.w (Tails_Min_X_pos).w,d0
+    bls.s .done
+    move.w d0,(Tails_Min_X_pos).w
+.done:
+    rts
+ArenaCPZPostMin17N:
+    tst.w (Two_player_mode).w
+    beq.s .done
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .done
+    cmpi.b #6,(Dynamic_Resize_Routine).w
+    blo.s .done
+    cmpi.b #1,(CPZ2P_BossExitState16JA).w
+    blo.s .done
+    btst #4,(OOZ2P_OilDeathPending16RB).w
+    bne.s .tails
+    move.w (Camera_X_pos).w,d0
+    cmp.w (Camera_Min_X_pos).w,d0
+    bls.s .tails
+    cmp.w (Camera_Max_X_pos).w,d0
+    bls.s .storeS
+    move.w (Camera_Max_X_pos).w,d0
+.storeS:
+    move.w d0,(Camera_Min_X_pos).w
+.tails:
+    btst #5,(OOZ2P_OilDeathPending16RB).w
+    bne.s .done
+    move.w (Camera_X_pos_P2).w,d0
+    cmp.w (Tails_Min_X_pos).w,d0
+    bls.s .done
+    cmp.w (Tails_Max_X_pos).w,d0
+    bls.s .storeT
+    move.w (Tails_Max_X_pos).w,d0
+.storeT:
+    move.w d0,(Tails_Min_X_pos).w
+.done:
+    rts
+; Only the OOZ post-victory hooks need bypass during a return.
+ArenaOOZLatch17N:
+    bsr.s ArenaOOZReturning17N
+    bne.s .done
+    jmp (CoopOOZ2LatchLeftBeforeScroll16RL).l
+.done:
+    rts
+ArenaOOZExit17N:
+    bsr.s ArenaOOZReturning17N
+    bne.s .done
+    jmp (CoopOOZ2CameraExit1P16RK).l
+.done:
+    rts
+ArenaOOZReturning17N:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.w #oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .no
+    tst.b (Boss_defeated_flag).w
+    beq.s .no
+    cmpa.w #Sidekick,a0
+    beq.s .tails
+    btst #4,(OOZ2P_OilDeathPending16RB).w
+    rts
+.tails:
+    btst #5,(OOZ2P_OilDeathPending16RB).w
+    rts
+.no:
+    cmpa.l a0,a0
+    rts
+
+; Exact new title chords; no bonus items. Keep HTZ1 and all existing shortcuts.
+ArenaTitleTripleGate17N:
+    cmpi.b #1,(Title_screen_option).w
+    bne.s .old
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_A_mask|button_B_mask|button_C_mask,d0
+    beq.s .return
+    cmpi.b #button_left_mask|button_A_mask|button_B_mask|button_C_mask,d0
+    beq.s .return
+.old:
+    btst #button_A,(Ctrl_1_Held).w
+.return:
+    rts
+ArenaTitle17N:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_A_mask|button_B_mask|button_C_mask,d0
+    bne.s .ooz
+    move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    move.b #12,($FFFFFF61).w
+    bra.s .common
+.ooz:
+    cmpi.b #button_left_mask|button_A_mask|button_B_mask|button_C_mask,d0
+    bne.s .stock
+    move.w #oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+    move.b #13,($FFFFFF61).w
+.common:
+    move.b #1,(Current_Act_2P).w
+    rts
+.stock:
+    jmp (CoopTitleCPZWater16ZY).l
+ArenaShortcutStart17N:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #12,($FFFFFF61).w
+    bne.s .ooz
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    move.w #$29E0,d1
+    move.w #$04DC,d0
+    bra.s .start
+.ooz:
+    cmpi.b #13,($FFFFFF61).w
+    bne.s .stock
+    cmpi.w #oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    move.w #$27A0,d1
+    move.w #$0239,d0
+.start:
+    clr.b ($FFFFFF61).w
+    move.w d1,(MainCharacter+x_pos).w
+    move.w d0,(MainCharacter+y_pos).w
+    rts
+.stock:
+    jmp (CoopAirShortcutStart16WS).l
+    even
+
+; Drowning bypasses KillCharacter; record at the initial drowning animation.
+ArenaMarkDrown17N:
+    movea.l a2,a0
+    bsr.w ArenaMarkDeath17N
+    jmp (Sonic_ResetOnFloor_Part2).l
+; Keep the CPZ gate from starting while either character is still dead/returning.
+ArenaCPZGate17N:
+    cmpi.b #2,(MainCharacter+routine).w
+    bne.s .wait
+    cmpi.b #2,(Sidekick+routine).w
+    bne.s .wait
+    cmpi.w #$2A80,(Sidekick+x_pos).w
+    rts
+.wait:
+    ori #1,ccr
+    rts
     even
 
 ; end of 'ROM'  
