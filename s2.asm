@@ -5395,7 +5395,9 @@ Level_SkipTtlCard:
 	jsrto	JmpTo_loadZoneBlockMaps				; load block mappings and palettes
     jsr (WFZBossPreload16YK).l
 	jsr	(LoadAnimatedBlocks).l				; load animated block mappings
-    jsr (WFZBossOpenLayout16YJ).l
+    nop ; 17Y: keep original closed entrance; only ObjC2 opens it
+    nop
+    nop
 	jsrto	JmpTo_DrawInitialBG				; fully draw the foreground and background once before the level starts
 	jsr	(ConvertCollisionArray).l			; call a routine that immediately returns (this is a disabled development function)
 	bsr.w	LoadCollisionIndexes				; set collision index for current zone
@@ -23999,7 +24001,7 @@ LevEvents_WFZ_Routine4:
 LevEvents_WFZ_Routine5:
     jsr (WFZBossActive16YJ).l
     bne.s .stock16YK
-    jmp (WFZBossPostTitle16YL).l
+    jmp (WFZBossPostRivet17Y).l
 .stock16YK:
 	cmpi.w	#$2880,(Camera_X_pos).w
 	blo.s	+	; rts
@@ -35870,8 +35872,8 @@ BuildSprites:
 	moveq	#0,d4
 	tst.b	(Level_started_flag).w
 	beq.s	+
-	jsrto	JmpTo_BuildHUD
-	bsr.w	BuildRings
+	jsr (CoopSoloHUDAndRings18A).l
+	nop ; keep the original single-screen sprite builder addresses
 +
 	lea	(Object_Display_Lists).w,a4
 	moveq	#total_object_display_lists-1,d7	; 8 priority levels
@@ -51614,8 +51616,11 @@ Obj79_Index:	offsetTable
 ; ===========================================================================
 ; loc_1F0CC:
 Obj79_Init:
-	addq.b	#2,routine(a0) ; => Obj79_Main
-	move.l	#Obj79_MapUnc_1F424,mappings(a0)
+	jmp (WFZBossHideStarpost17Z).l
+	nop
+	nop
+	nop
+Obj79_InitContinue17Z:
 	move.w	#make_art_tile(ArtTile_ArtNem_Checkpoint,0,0),art_tile(a0)
 	jsrto	JmpTo3_Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
@@ -90264,7 +90269,7 @@ ObjC2_Index:	offsetTable
 ; BranchTo10_LoadSubObject
 ObjC2_Init:
     jsr (WFZBossActive16YJ).l
-    bne.s .stock16YJ
+    bra.s .stock16YJ ; 17Y: retain native rivet in the coop boss zone
     jmp (DeleteObject).l
 .stock16YJ:
 	bra.w	LoadSubObject
@@ -90285,8 +90290,9 @@ ObjC2_Main:
 ; loc_3C366:
 ObjC2_Bust:
 	cmpi.b	#2,objoff_30(a0)
-	bne.s	+
-	move.w	#$2880,(Camera_Min_X_pos).w
+	bne.s	ObjC2_MarkGone17Y
+	jmp (WFZRivetReady17Y).l
+ObjC2_BustContinue17Y:
 	bclr	#p1_standing_bit,status(a0)
 	_move.b	#ObjID_Explosion,id(a0) ; load 0bj27 (transform into explosion)
 	move.b	#2,routine(a0)
@@ -90299,7 +90305,7 @@ ObjC2_Bust:
 	move.l	#$6E787978,(a1)+
 	move.w	#$787A,(a1)+
 	move.b	#1,(Screen_redraw_flag).w
-+
+ObjC2_MarkGone17Y:
 	jmpto	JmpTo39_MarkObjGone
 ; ===========================================================================
 ; off_3C3B8:
@@ -109415,8 +109421,8 @@ WFZBossGate16YJ:
     clr.b ($FFFFFF61).w
     clr.b ($FFFFFF6E).w
     clr.b ($FFFFFF7E).w
-    move.w #$28A0,($FFFFFF62).w
-    move.w #$04AD,($FFFFFF64).w
+    move.w #WFZBossEntryX17Y,($FFFFFF62).w
+    move.w #WFZBossEntryY17Y,($FFFFFF64).w
     move.w #$28C0,($FFFFFF66).w
     move.w #$04B1,($FFFFFF68).w
     move.w (Ring_count).w,($FFFFFF6A).w
@@ -109455,11 +109461,11 @@ WFZBossGate16YJ:
 WFZBossCamera16YJ:
     jsr (WFZBossActive16YJ).l
     bne.s .shortcut
-    move.l #$28800000,(Camera_X_pos).w
-    move.w #$2880,(Camera_Min_X_pos).w
-    move.w #$2880,(Camera_Min_X_pos_target).w
-    move.w #$2880,(Tails_Min_X_pos).w
-    move.l #$043D0000,(Camera_Y_pos).w
+    move.l #$28000000,(Camera_X_pos).w
+    move.w #$2800,(Camera_Min_X_pos).w
+    move.w #$2800,(Camera_Min_X_pos_target).w
+    move.w #$2800,(Tails_Min_X_pos).w
+    move.l #((WFZBossEntryY17Y-$60)<<16),(Camera_Y_pos).w
     moveq #0,d0
     rts
 .shortcut:
@@ -111533,11 +111539,16 @@ CoopTitleCPZWater16ZY:
     andi.b #$7F,d0
     cmpi.b #button_left_mask|button_A_mask|button_B_mask,d0
     bne.s .stock
-    move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
-    clr.b (Current_Zone_2P).w
-    move.b #1,(Current_Act_2P).w
-    move.b #9,($FFFFFF61).w
-    rts
+    jmp (WFZBossShortcut17Y).l
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
 .stock:
     jmp (CPZTitleStart17L).l
 
@@ -113865,6 +113876,202 @@ ARZBossBalance17X:
     even
 ARZBossBalanceEnd17X:
 
+; 17Y: native Wing Fortress boss entrance, full-screen cooperative identity.
+; Verified original collision at $28A0: floor $0440, Sonic radius $13.
+; The gate and every restart use the same saved entry coordinates.
+WFZBossEntryX17Y = $28A0
+WFZBossEntryY17Y = $042D
+
+; Do not let the rivet turn into an Obj27 before the native title-exit
+; explosion PLC is finished. Original 1P keeps the stock behavior.
+WFZRivetReady17Y:
+    jsr (WFZBossActive16YJ).l
+    bne.s .open
+    tst.b (Level_started_flag).w
+    beq.s .wait
+    tst.b (TitleCard_ZoneName+id).w
+    bne.s .wait
+    tst.b (TitleCard_Zone+id).w
+    bne.s .wait
+    tst.l (Plc_Buffer).w
+    bne.s .wait
+    tst.w (Plc_PatternsLeft).w
+    bne.s .wait
+.open:
+    move.w #$2880,(Camera_Min_X_pos).w
+    jmp (ObjC2_BustContinue17Y).l
+.wait:
+    jmp (ObjC2_MarkGone17Y).l
+
+; The regular rivet explosion ($5A4) and fiery boss explosions ($580)
+; overlap. Keep regular art intact until the rivet and its explosion
+; have disappeared. Then use the existing post-title PLC handler.
+WFZBossPostRivet17Y:
+    cmpi.b #$70,(Level_Layout+$851).w ; original $8A -> $70 only when rivet busts
+    bne.s .wait
+    movem.l d0/a1,-(sp)
+    lea (Dynamic_Object_RAM).w,a1
+    move.w #(Dynamic_Object_RAM_End-Dynamic_Object_RAM)/object_size-1,d0
+.scan:
+    cmpi.b #ObjID_Explosion,id(a1)
+    bne.s .next
+    cmpi.w #$2958,x_pos(a1)
+    beq.s .busy
+.next:
+    lea next_object(a1),a1
+    dbf d0,.scan
+    movem.l (sp)+,d0/a1
+    jmp (WFZBossPostTitle16YL).l
+.busy:
+    movem.l (sp)+,d0/a1
+.wait:
+    rts
+
+; LEFT+A+B+START (2P menu): direct Boss Zone, 18A test bonus only.
+; Set the same persistent snapshot as the normal gate, skipping the wait
+; for the Tornado only for this debug shortcut. P2 identity/stats remain.
+WFZBossShortcut17Y:
+    move.w #wing_fortress_zone_act_1,(Current_ZoneAndAct).w
+    clr.w (Current_Zone_2P).w
+    move.w #$0100,($FFFFFF60).w
+    clr.b ($FFFFFF6E).w
+    clr.b ($FFFFFF7E).w
+    move.w #WFZBossEntryX17Y,($FFFFFF62).w
+    move.w #WFZBossEntryY17Y,($FFFFFF64).w
+    move.w #$28C0,($FFFFFF66).w
+    move.w #$04B1,($FFFFFF68).w
+    clr.l ($FFFFFF6A).w
+    clr.l ($FFFFFF76).w
+    clr.l ($FFFFFF7A).w
+    clr.b ($FFFFFF7F).w
+    clr.w (Two_player_mode).w
+    jmp (WFZBossShortcutBonus18A).l
+    rts ; retained for address stability
+    even
+WFZBossEntryEnd17Y:
+
+; 17Z: the native checkpoint at $282E is redundant in the cooperative
+; Wing Fortress Boss Zone. Do not initialize, display or activate it.
+; Keep the original object loader/respawn entry and all other checkpoints.
+WFZBossHideStarpost17Z:
+    cmpi.w #$282E,x_pos(a0)
+    bne.s .stock
+    jsr (WFZBossActive16YJ).l
+    bne.s .stock
+    jmp (DeleteObject).l
+.stock:
+    addq.b #2,routine(a0)
+    move.l #Obj79_MapUnc_1F424,mappings(a0)
+    jmp (Obj79_InitContinue17Z).l
+    even
+WFZBossHideStarpostEnd17Z:
+
+; 18A: Full-screen S+B only for cooperative WFZ Boss Zone and DEZ.
+; No writes to the split-screen HUD or to stock SCORE/TIME/RINGS/lives.
+; 18B: F700-F7BF (tiles $7B8-$7BD): six native 8x8 tiles.
+; Tornado pilot DPLC uses F400-F63F even before the plane is visible.
+; The normal Sidekick and its tails are not initialized in these areas.
+; Existing 2P art is already three columns of two consecutive 8x8 tiles.
+; B1/B2 cache states are distinct from the 2P A1/A2 values.
+CoopSoloHUDAndRings18A:
+    jsr (BuildHUD).l
+    bsr.w CoopSoloSuperHUD18A
+    jmp (BuildRings).l
+
+CoopSoloSuperHUD18A:
+    movem.l d0-d4/a0-a1,-(sp)
+    tst.w (Two_player_mode).w
+    bne.w .return
+    cmpi.b #GameModeID_Level,(Game_Mode).w
+    bne.w .return
+    jsr (WFZBossActive16YJ).l
+    beq.s .wing
+    jsr (DEZCoopIsLevel16YP).l
+    bne.w .return
+    move.w #spriteScreenPositionY(16),d4
+    move.w #spriteScreenPositionX(280),d3
+    bra.s .check
+.wing:
+    tst.w (Two_player_mode_copy).w
+    beq.w .return
+    move.w #spriteScreenPositionY(200),d4
+    move.w #spriteScreenPositionX(16),d3
+.check:
+    cmpi.b #7,(Emerald_count).w
+    bne.w .hidden
+    tst.b (Super_Sonic_flag).w
+    bne.w .hidden
+    tst.b (Update_HUD_timer).w
+    beq.w .hidden
+    tst.b (Boss_defeated_flag).w
+    bne.w .hidden
+    tst.b (Sidekick+id).w
+    bne.w .hidden
+    cmpi.b #79,d5
+    bhs.w .return
+    ; Dedicated solo HUD bank, disjoint from Tornado pilot DPLC and SAT.
+    moveq #$B1-$100,d0
+    cmpi.w #50,(Ring_count).w
+    blo.s .state
+    addq.b #1,d0
+.state:
+    cmp.b (CoopSuperHudCache16ZX).w,d0
+    beq.s .draw
+    movea.l (VDP_Command_Buffer_Slot).w,a1
+    cmpa.w #VDP_Command_Buffer,a1
+    blo.s .return
+    cmpa.w #VDP_Command_Buffer_Slot-4*14,a1
+    bhs.s .return
+    move.l #CoopSoloSuperHudDim18C,d1
+    cmpi.b #$B2,d0
+    bne.s .queue
+    move.l #CoopSoloSuperHudReady18C,d1
+.queue:
+    ; QueueSafe17V clobbers d0-d3 and a1. Save coordinates and state.
+    movem.l d0/d3-d4/a1,-(sp)
+    move.w #$F700,d2
+    move.w #96,d3
+    jsr (QueueDMATransfer).l
+    movea.l (VDP_Command_Buffer_Slot).w,a0
+    movem.l (sp)+,d0/d3-d4/a1
+    cmpa.l a1,a0
+    beq.s .return
+    move.b d0,(CoopSuperHudCache16ZX).w
+.draw:
+    move.w d4,(a2)+
+    move.b #9,(a2)+ ; native size 3x2 = 24x16 pixels
+    addq.b #1,d5
+    move.b d5,(a2)+
+    move.w #make_art_tile($7B8,1,1),(a2)+
+    move.w d3,(a2)+
+    bra.s .return
+.hidden:
+    clr.b (CoopSuperHudCache16ZX).w
+.return:
+    movem.l (sp)+,d0-d4/a0-a1
+    rts
+    even
+
+; Test shortcut only: normal gate and restart continue using their snapshots.
+WFZBossShortcutBonus18A:
+    move.w #1,(Two_player_mode_copy).w
+    move.w #50,($FFFFFF6A).w
+    clr.b (Got_Emerald).w
+    move.b #7,(Emerald_count).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+    even
+CoopSoloHUDEnd18A:
+
+; 18C: solo HUD only. Palette line 2 index 1 flashes on boss hits.
+; WFZ/DEZ index $F is also black, but is not changed by the hit routine.
+; Preserve the original split-screen HUD art and all palette routines.
+CoopSoloSuperHudReady18C:
+    binclude "art/uncompressed/Coop Solo Super HUD Ready 18C.bin"
+CoopSoloSuperHudDim18C:
+    binclude "art/uncompressed/Coop Solo Super HUD Dim 18C.bin"
+    even
 
 ; end of 'ROM'  
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
