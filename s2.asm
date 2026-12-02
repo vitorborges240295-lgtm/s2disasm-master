@@ -17597,10 +17597,13 @@ SwScrl_HPZ:
 ; Keep HTZ's proven split-screen/FG behavior but restore the offset
 ; ONLY for the OOZ background, never altering other zones or VRAM PLCs.
 SwScrl_OOZ_2P_BG_16OV:
-	bsr.w	SwScrl_HTZ_2P
-	move.w	(Camera_BG_Y_pos).w,(Vscroll_Factor_P2_BG).w
-	subi.w	#screen_height,(Vscroll_Factor_P2_BG).w
-	rts
+	jmp	(OOZSunRipple18J).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 ; ===========================================================================
 ; loc_CC66:
 SwScrl_OOZ:
@@ -24455,7 +24458,7 @@ CoopHTZ2BossEvent16FF:
 	bra.s	.htzDoDMA16FI
 .htzDMAFlame16FK:
 	move.l	#ArtUnc_HTZ2P_Flame16FK,d1
-	move.w	#$D600,d2
+	move.w	#$B980,d2 ; 18I: reuse old flame cells $2E6/$2E7, not capsule VRAM
 	move.w	#(ArtUnc_HTZ2P_Flame16FK_End-ArtUnc_HTZ2P_Flame16FK)/2,d3
 	bra.s	.htzDoDMA16FI
 .htzDMALavaBall16FL:
@@ -24463,7 +24466,7 @@ CoopHTZ2BossEvent16FF:
 	move.w	#$D680,d2
 	move.w	#(ArtUnc_HTZ2P_LavaBall16FL_End-ArtUnc_HTZ2P_LavaBall16FL)/2,d3
 .htzDoDMA16FI:
-	jsr	(QueueDMATransfer).l
+	jsr	(HTZQueueRetry18I).l ; do not skip a bank if the queue rejected it
 	bra.w	.htzDone16FF
 .htzFight16FF:
 	tst.b	(Boss_defeated_flag).w
@@ -29583,10 +29586,10 @@ Obj28_InitRandom:
 	bne.s	.checkCnzAnimal16CG
 	tst.b	(Boss_defeated_flag).w
 	beq.s	.normalAnimalArt16CE
-	move.w	#make_art_tile($494,0,0),art_tile(a0)
+	move.w	#make_art_tile($4BE,0,0),art_tile(a0) ; 18H: inactive shield bank
 	tst.w	d0
 	beq.s	.normalAnimalArt16CE
-	move.w	#make_art_tile($4A8,0,0),art_tile(a0)
+	move.w	#make_art_tile($4D2,0,0),art_tile(a0) ; 18H: after Squirrel
 	bra.s	.normalAnimalArt16CE
 .checkCnzAnimal16CG:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -53841,15 +53844,15 @@ Obj27_Init:
 	addq.b	#2,routine(a0) ; => Obj27_Main
 	move.l	#Obj27_MapUnc_21120,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_Explosion,0,0),art_tile(a0)
-	; TESTE 16CE: explosao comum da capsula depois do chefe EHZ2
-	; deve usar tiles $4B8-$4FB, sem substituir a carcaca em $B000.
+	; 18H: explosao comum da capsula EHZ2 usa banco do Eggpod apos a fuga.
+	; Preserva a carcaca em $B000, poeira e numeros de pontos.
 	tst.w	(Two_player_mode).w
 	beq.s	.normalExplosionArt16CE
 	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.checkCnzExplosion16CG
 	tst.b	(Boss_defeated_flag).w
 	beq.s	.normalExplosionArt16CE
-	move.w	#make_art_tile($4B8,0,0),art_tile(a0)
+	move.w	#make_art_tile(ArtTile_ArtNem_Eggpod_1,0,0),art_tile(a0) ; 18H: departed Eggpod bank
 	bra.s	.normalExplosionArt16CE
 .checkCnzExplosion16CG:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
@@ -72624,8 +72627,9 @@ loc_2FF46:
 ; ===========================================================================
 
 loc_2FF50:
-	move.w	x_vel(a0),d1
-	add.w	d1,x_pos(a0)
+	jmp	(HTZFlameEnd18K).l
+	nop
+HTZFlameContinue18K:
 	lea	(Ani_obj52).l,a1
 	jsrto	JmpTo18_AnimateSprite
 	jmpto	JmpTo37_MarkObjGone
@@ -72826,7 +72830,7 @@ Obj52_Mobile_Flee:
 	tst.b	(Boss_defeated_flag).w
 	bne.s	loc_30170
 	jsrto	JmpTo3_PlayLevelMusic
-	jsrto	JmpTo3_LoadPLC_AnimalExplosion
+	bsr.w	JmpTo3_LoadPLC_AnimalExplosion ; 18I: defer only for HTZ split
 	move.b	#1,(Boss_defeated_flag).w
 
 loc_30170:
@@ -72957,7 +72961,10 @@ byte_302B7:	dc.b   3, $E, $F,$FF
 Obj52_MapUnc_302BC:	include "mappings/sprite/obj52_b.asm"
 ; ===========================================================================
 
-	jmpTos0 JmpTo36_DisplaySprite,JmpTo53_DeleteObject,JmpTo13_AllocateObject,JmpTo37_MarkObjGone,JmpTo7_PlaySound,JmpTo18_AnimateSprite,JmpTo4_ObjCheckFloorDist,JmpTo7_LoadPLC,JmpTo_Obj20,JmpTo4_AddPoints,JmpTo62_Adjust2PArtPointer,JmpTo3_PlayLevelMusic,JmpTo3_LoadPLC_AnimalExplosion
+	jmpTos0 JmpTo36_DisplaySprite,JmpTo53_DeleteObject,JmpTo13_AllocateObject,JmpTo37_MarkObjGone,JmpTo7_PlaySound,JmpTo18_AnimateSprite,JmpTo4_ObjCheckFloorDist,JmpTo7_LoadPLC,JmpTo_Obj20,JmpTo4_AddPoints,JmpTo62_Adjust2PArtPointer,JmpTo3_PlayLevelMusic
+JmpTo3_LoadPLC_AnimalExplosion:
+	jmp	(HTZDeferAnimalPLC18I).l
+	align 4
 
 
 
@@ -94149,7 +94156,7 @@ Obj3E_CNZWaitArt16CU:
 	; Abertura atomica: so AGORA animar a capsula, lancar a tampa
 	; e criar a explosao, como na rotina original. O botao ja foi
 	; acionado e nao precisa ser tocado novamente.
-	jmp	(CapsuleWaitDispatch18D).l
+	jmp	(CapsuleWaitDispatch18I).l
 .continue18D:
 	movea.w	objoff_3A(a0),a2
 	jsr	(AllocateObject).l
@@ -94217,8 +94224,10 @@ loc_3F2B4:
 	jsr	(LoadPLC).l
 	movem.l	(sp)+,d0-d2/a0-a2
 .noDeferredPLC16BZ:
-	movea.w	objoff_3A(a0),a2 ; a2=object
-	jsr	(AllocateObject).l
+	jmp	(CapsuleReleaseDispatch18I).l
+	nop
+	nop
+.releaseContinue18I:
 	bne.s	+
 	_move.b	#ObjID_Explosion,id(a1) ; load obj
 	addq.b	#2,routine(a1)
@@ -97286,7 +97295,7 @@ BuildHUD_P2_Continued:
 	moveq	#5,d1
 	move.w	#spriteScreenPositionX(16),d3
 	move.w	#spriteScreenPositionY2P(screen_height/2+24)+screen_height,d2
-	lea	(HUD_MapUnc_40BEA).l,a1
+	jsr	(CoopBossTailsFace18I).l ; 18I: select the protected face mapping only in split boss mode
 	movea.w	#make_art_tile_2p(ArtTile_ArtNem_Powerups,0,1),a3
 	add.w	d1,d1
 	adda.w	(a1,d1.w),a1
@@ -100414,16 +100423,14 @@ PlrList_EhzBoss_Coop: plrlistheader
 	plreq $580, ArtNem_EHZBoss_CoopCompact
 	plreq $5EC, ArtNem_EggChoppers
 PlrList_EhzBoss_Coop_End
-; TESTE 16CE - libertacao da capsula EHZ2 split sem sobrescrever a carcaca.
-; $380-$393: helices do Eggman (reservadas na PLC 16GI).
-; $494-$4A7: Squirrel (20 tiles); $4A8-$4B7: Flicky (16 tiles);
-; $4B8-$4FB: explosao comum (68 tiles). $4FC-$4FF nao utilizados.
-; Toda a arte fica abaixo do plano A de Tails, que inicia em $A000.
-; 18E: this PLC can reuse the shield bank only after Obj58 has ended.
+; 18H: EHZ2 coop release; preserve dust, floating numbers and ground vehicle.
+; Squirrel $97C0-$9A3F; Flicky $9A40-$9C3F (inactive powers).
+; Small explosion $7400-$7C7F (Eggpod bank, only after both pod objects are gone).
+; EHZCapsuleQueue18D guards all live Obj58 and Eggpod objects.
 PlrList_EhzRelease_Coop16CE: plrlistheader
-	plreq $494, ArtNem_Squirrel
-	plreq $4A8, ArtNem_Flicky
-	plreq $4B8, ArtNem_Explosion
+	plreq $4BE, ArtNem_Squirrel
+	plreq $4D2, ArtNem_Flicky
+	plreq ArtTile_ArtNem_Eggpod_1, ArtNem_Explosion
 PlrList_EhzRelease_Coop16CE_End
 ;---------------------------------------------------------------------------------------
 ; PATTERN LOAD REQUEST LIST
@@ -111485,7 +111492,7 @@ CoopSuperHudDim16ZS:
 ; ===========================================================================
 CoopSuperHudCache16ZX = $FFFFF7A8
 CoopSuperHudReset16ZX:
-    clr.b (CoopSuperHudCache16ZX).w
+    clr.w (CoopSuperHudCache16ZX).w ; 18I: F7A8/F7A9 both caches
     jmp (CoopSuperGateReset16ZN).l
 
 CoopSuperHudLast16ZX:
@@ -111524,8 +111531,7 @@ CoopSuperHudEarly17I:
     jsr (QueueDMATransfer).l
 .draw:
     jsr (CoopSuperHudDraw16ZZ).l
-    nop
-    nop
+    clr.b (CoopTailsBossFaceCache18I).w ; S+B has ownership while drawn
     nop
     nop
     nop
@@ -111631,7 +111637,7 @@ CoopHudPLCWrite16ZY:
     move.w (Plc_PatternsLeft).w,d2
     bsr.w CoopHudPLCRange16ZY
     beq.s .restore
-    clr.b (CoopSuperHudCache16ZX).w
+    clr.w (CoopSuperHudCache16ZX).w ; 18I: invalidate both HUD clients
 .restore:
     movem.l (sp)+,d1-d2
 .done:
@@ -114094,12 +114100,14 @@ EHZCapsuleQueue18D:
 .scan18E:
     cmpi.b #ObjID_BossExplosion,id(a1)
     beq.s .busy18E
-    ; A dying vehicle in state 6 may still spawn another explosion.
+    ; 18H: the release explosion borrows the Eggpod bank.
+    ; Wait for both flying pod objects to be deleted, not merely offscreen.
+    ; Ground vehicle, wheels, spike and propeller have separate banks.
     cmpi.b #ObjID_EHZBoss,id(a1)
     bne.s .next18E
     cmpi.b #2,routine(a1)
-    bne.s .next18E
-    cmpi.b #6,routine_secondary(a1)
+    beq.s .busy18E
+    cmpi.b #$E,routine(a1)
     beq.s .busy18E
 .next18E:
     lea next_object(a1),a1
@@ -114177,6 +114185,211 @@ EHZFieryUpdate18E:
 .done:
     movem.l (sp)+,d0-d3/a1
     rts
+    even
+
+; 18I: split-screen boss HUD only. Stock P2 face is monitor tiles $69C-$69F
+; ($D380-$D3FF); the standard capsule PLC overwrites them. The former SCORE
+; letters $6CC-$6CF ($D980-$D9FF) are reserved for S+B outside arenas.
+; All ordinary HUD positions, digits, palettes, SAT sizes and 1P are unchanged.
+; The original 128-byte monitor face is byte-identical to CoopArenaTailsFace15K.
+CoopTailsBossFaceCache18I = CoopSuperHudEnd16ZZ
+CoopBossTailsFace18I:
+    movem.l d0/d2-d4/a0,-(sp)
+    tst.w (Two_player_mode_copy).w
+    beq.w .stock
+    tst.w (Two_player_mode).w
+    beq.w .stock
+    cmpi.b #GameModeID_Level,(Game_Mode).w
+    bne.w .stock
+    tst.b (Current_Boss_ID).w
+    bne.s .boss
+    tst.b (Boss_defeated_flag).w
+    beq.w .stock
+.boss:
+    ; If S+B is actually eligible, it owns this region, even in a custom arena.
+    jsr (CoopSuperHudState16ZS).l
+    tst.b d0
+    bne.s .stock
+    jsr (CoopHudPLCOverlap16ZY).l
+    bne.s .stock
+    cmpi.b #$C3,(CoopTailsBossFaceCache18I).w
+    beq.s .ready
+    ; Leave four DMA slots for normal character/boss art. Cache only on acceptance.
+    movea.l (VDP_Command_Buffer_Slot).w,a0
+    cmpa.w #VDP_Command_Buffer,a0
+    blo.s .stock
+    cmpa.w #VDP_Command_Buffer_Slot-4*14,a0
+    bhs.s .stock
+    move.l #CoopArenaTailsFace15K,d1
+    move.w #$D980,d2
+    move.w #64,d3
+    jsr (QueueDMATransfer).l
+    cmpa.l (VDP_Command_Buffer_Slot).w,a0
+    beq.s .stock
+    move.b #$C3,(CoopTailsBossFaceCache18I).w
+.ready:
+    lea (CoopBossTailsFaceMap18I).l,a1
+    moveq #0,d1
+    bra.s .return
+.stock:
+    clr.b (CoopTailsBossFaceCache18I).w
+    lea (HUD_MapUnc_40BEA).l,a1
+    moveq #5,d1
+.return:
+    movem.l (sp)+,d0/d2-d4/a0
+    rts
+    even
+CoopBossTailsFaceMap18I: mappingsTable
+    mappingsTableEntry.w CoopBossTailsFaceFrame18I
+CoopBossTailsFaceFrame18I: spriteHeader
+    spritePiece 0,$40,2,2,$4C,0,0,0,0 ; base $680 + $4C -> $6CC
+    spritePiece $10,$40,4,2,$78,0,0,1,0 ; stock label and life digits
+CoopBossTailsFaceFrame18I_End
+    even
+
+; HTZ only: retry rejected DMA on the same scheduled count.
+HTZQueueRetry18I:
+    move.l (VDP_Command_Buffer_Slot).w,-(sp)
+    jsr (QueueDMATransfer).l
+    move.l (sp)+,d0
+    cmp.l (VDP_Command_Buffer_Slot).w,d0
+    bne.s .done
+    subq.b #1,(Boss_spawn_delay).w
+.done:
+    rts
+    even
+
+; Keep the original 1P load call, but do not overwrite a fleeing HTZ boss.
+HTZDeferAnimalPLC18I:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    rts
+.stock:
+    jmp (LoadPLC_AnimalExplosion).l
+    even
+
+; The capsule can remain visible and closed while the player holds its button.
+; HTZ animal/explosion art borrows B000..BCFF, so wait for the vehicle,
+; moving flame objects (B980), and fiery explosions (BC00) to disappear.
+CapsuleReleaseDispatch18I:
+    tst.w (Two_player_mode).w
+    beq.s CapsuleOpenOriginal18I
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s CapsuleOpenOriginal18I
+    tst.b (Boss_defeated_flag).w
+    beq.s .wait
+    movem.l d0/a1,-(sp)
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d0
+.scan:
+    cmpi.b #ObjID_BossExplosion,id(a1)
+    beq.s .busy
+    cmpi.b #ObjID_HTZBoss,id(a1)
+    bne.s .next
+    cmpi.b #4,boss_subtype(a1)
+    bls.s .busy ; subtype 0/2 vehicle, 4 flame; lava/smoke use separate banks
+.next:
+    lea next_object(a1),a1
+    dbf d0,.scan
+    movem.l (sp)+,d0/a1
+    tst.l (Plc_Buffer).w
+    bne.s .wait
+    tst.w (Plc_PatternsLeft).w
+    bne.s .wait
+    tst.w (PLCExtraCount17M).w
+    bne.s .wait
+    movem.l d0-d2/a0-a2,-(sp)
+    jsr (LoadPLC_AnimalExplosion).l
+    movem.l (sp)+,d0-d2/a0-a2
+    move.b #8,routine_secondary(a0)
+.wait:
+    rts
+.busy:
+    movem.l (sp)+,d0/a1
+    rts
+CapsuleOpenOriginal18I:
+    movea.w objoff_3A(a0),a2
+    jsr (AllocateObject).l
+    jmp (loc_3F2B4.releaseContinue18I).l
+    even
+CapsuleWaitDispatch18I:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    tst.w (PLCExtraCount17M).w
+    bne.s .wait
+    clr.b routine_secondary(a0)
+    jmp (CapsuleOpenOriginal18I).l
+.stock:
+    jmp (CapsuleWaitDispatch18D).l
+.wait:
+    rts
+    even
+
+; 18J: OOZ split-screen sun heat haze. Retain the 16OV camera setup,
+; flat FG/BG fill and independent horizontal offsets. Modify only plane B
+; words in the existing H-scroll buffer (no extra VRAM/PLC/DMA or RAM).
+OOZSunRipple18J:
+    jsr (SwScrl_HTZ_2P).l
+    move.w (Camera_BG_Y_pos).w,(Vscroll_Factor_P2_BG).w
+    subi.w #screen_height,(Vscroll_Factor_P2_BG).w
+    movem.l d0-d3/a1-a3,-(sp)
+    ; Stock OOZ sun spans world BG Y=$C0..$E0, bottom-to-top ripple.
+    ; Interlace mode 2 advances 2 world pixels per H-scroll entry.
+    ; Both viewports share the same BG Y phase (16OV); the P2 offset
+    ; subtracts 224 world pixels for the nominal line 112 origin.
+    move.w #$C0,d1
+    sub.w (Vscroll_Factor_BG).w,d1
+    asr.w #1,d1
+    moveq #0,d0
+    move.b (Vint_runcount+3).w,d0
+    lsr.w #3,d0
+    neg.w d0
+    andi.w #$1F,d0
+    lea (SwScrl_RippleData).l,a2
+    lea 32(a2,d0.w),a2
+    lea (Horiz_Scroll_Buf).w,a1
+    lea (Horiz_Scroll_Buf+112*4).w,a3
+    moveq #16,d2
+.line:
+    ; Unsigned check also clips negative lines. Never touch the
+    ; separator (108..111) or spill beyond either viewport.
+    cmpi.w #108,d1
+    bhs.s .next
+    moveq #0,d0
+    move.b (a2),d0
+    ext.w d0
+    move.w d1,d3
+    lsl.w #2,d3
+    add.w d0,2(a1,d3.w)
+    add.w d0,2(a3,d3.w)
+.next:
+    subq.l #2,a2
+    addq.w #1,d1
+    dbf d2,.line
+    movem.l (sp)+,d0-d3/a1-a3
+    rts
+    even
+
+; 18K: HTZ2 coop only. MarkObjGone does not despawn in split mode.
+; A residual flame can persist forever and block the capsule art fence.
+; Retire it after the boss has been defeated, before any sprite submission.
+; Keep the full vehicle/fiery explosion/PLC checks in CapsuleReleaseDispatch18I.
+HTZFlameEnd18K:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #hill_top_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    tst.b (Boss_defeated_flag).w
+    beq.s .stock
+    jmp (DeleteObject).l
+.stock:
+    move.w x_vel(a0),d1
+    add.w d1,x_pos(a0)
+    jmp (HTZFlameContinue18K).l
     even
 
 ; end of 'ROM'  
