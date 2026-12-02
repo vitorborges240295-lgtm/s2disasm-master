@@ -23700,6 +23700,7 @@ LevEvents_EHZ2_Routine2:
 	moveq	#PLCID_EhzBoss,d0
 	tst.w	(Two_player_mode).w
 	beq.s	.normalBossPLC
+	move.b	#$FF,(CNZ_FieryDMALastFrame16CP).w ; 18E: invalidate shared explosion frame
 	moveq	#67,d0		; PlrList_EhzBoss_Coop
 .normalBossPLC:
 	jsrto	JmpTo2_LoadPLC
@@ -68990,13 +68991,16 @@ ARZObj58Init_mczUseFiery16DY:
 	move.w	#make_art_tile($35C,0,1),art_tile(a0)
 	bra.s	ARZObj58Init_normalExplosion16BZ
 ARZObj58Init_ehzExplosion16CG:
-	move.w	#make_art_tile($494,0,1),art_tile(a0)
+	; 18F: 512 bytes in the inactive shield bank ($97C0-$99BF).
+	; Full-height mapping: DrawSprite_2P already halves the tile rows.
+	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
+	move.w	#make_art_tile(ArtTile_ArtNem_Shield,0,1),art_tile(a0)
 	bra.s	ARZObj58Init_normalExplosion16BZ
 ARZObj58Init_oozExplArt16QW:
 	; 16QW: $BD00-$BEFF, 16 real 8x8 tiles (8 interlace 8x16 tiles).
 	; $5E8-$5F7 is above the small explosion's last tile ($5E7),
 	; below Plane A P1 ($600), and independent from the Obj55 boss atlas.
-	move.l	#Obj58_MapUnc_Ooz2P_16QW,mappings(a0)
+	move.l	#Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
 	move.w	#make_art_tile($5E8,0,1),art_tile(a0)
 ARZBossExplosionInitReturn16VO:
 ARZObj58Init_normalExplosion16BZ:
@@ -69009,7 +69013,11 @@ ARZObj58Init_normalExplosion16BZ:
 	move.b	#0,mapping_frame(a0)
 	; Iniciar duracao de 56 quadros e preparar o quadro compartilhado.
 	tst.w	(Two_player_mode).w
-	beq.s	ARZObj58Init_noCnzInit16CP
+	beq.w	ARZObj58Init_noCnzInit16CP
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.notEhz18E
+	jmp	(EHZFieryInit18E).l
+.notEhz18E:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	ARZObj58Init_mczExplInit16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
@@ -69051,7 +69059,11 @@ Obj58_Main:
 	; TESTE 16CP: todos os fogos compartilham um quadro em VRAM.
 	; Cada objeto mantem 56 quadros de vida como a rotina original.
 	tst.w	(Two_player_mode).w
-	beq.s	.normalMain16CP
+	beq.w	.normalMain16CP
+	cmpi.w	#emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s	.notEhz18E
+	jmp	(EHZFieryMain18E).l
+.notEhz18E:
 	cmpi.w	#casino_night_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.mczExplMain16DY
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
@@ -94137,7 +94149,8 @@ Obj3E_CNZWaitArt16CU:
 	; Abertura atomica: so AGORA animar a capsula, lancar a tampa
 	; e criar a explosao, como na rotina original. O botao ja foi
 	; acionado e nao precisa ser tocado novamente.
-	move.b	#1,anim(a0)
+	jmp	(CapsuleWaitDispatch18D).l
+.continue18D:
 	movea.w	objoff_3A(a0),a2
 	jsr	(AllocateObject).l
 	bne.s	.noExplosion16CV
@@ -94199,8 +94212,7 @@ loc_3F2B4:
 	moveq	#71,d0	; PlrList_CnzRelease_Coop16CG
 	bra.s	.loadRelease16CG
 .loadEhzRelease16CG:
-	movem.l	d0-d2/a0-a2,-(sp)
-	moveq	#68,d0	; PlrList_EhzRelease_Coop16CE
+	jmp	(EHZCapsuleQueue18D).l	; 18D: wait before opening EHZ2 capsule
 .loadRelease16CG:
 	jsr	(LoadPLC).l
 	movem.l	(sp)+,d0-d2/a0-a2
@@ -100394,22 +100406,20 @@ PlrList_EhzBoss_End
 ;  Eggpod: $7400-$7FFF (96 tiles, ja usado em 15C)
 ;  EHZBoss: $B000-$BFFF (128 tiles, area livre)
 ;  EggChoppers: $BD80-$BFFF ($5EC-$5FF, 20 tiles, dentro do banco compactado)
-;  FieryExplosion: $9280-$9EFF (100 tiles, apenas sprites temporarios)
-; 16GI: helice realocada fora da poeira Tails $48C, sem suprimir
-; derrapagem. Explosao continua compartilhando $494-$4F7.
+; 18E: FieryExplosion uses DMA only, $97C0-$99BF (inactive shield).
+; Keep both dust banks, score numbers and boss art intact.
 ; Nenhum dos dois planos A ou o HUD fica sobrescrito.
 PlrList_EhzBoss_Coop: plrlistheader
 	plreq ArtTile_ArtNem_Eggpod_1, ArtNem_Eggpod
 	plreq $580, ArtNem_EHZBoss_CoopCompact
 	plreq $5EC, ArtNem_EggChoppers
-	plreq $494, ArtNem_FieryExplosion
 PlrList_EhzBoss_Coop_End
 ; TESTE 16CE - libertacao da capsula EHZ2 split sem sobrescrever a carcaca.
 ; $380-$393: helices do Eggman (reservadas na PLC 16GI).
 ; $494-$4A7: Squirrel (20 tiles); $4A8-$4B7: Flicky (16 tiles);
 ; $4B8-$4FB: explosao comum (68 tiles). $4FC-$4FF nao utilizados.
 ; Toda a arte fica abaixo do plano A de Tails, que inicia em $A000.
-; Esta PLC substitui a explosao grande depois de derrotar o boss.
+; 18E: this PLC can reuse the shield bank only after Obj58 has ended.
 PlrList_EhzRelease_Coop16CE: plrlistheader
 	plreq $494, ArtNem_Squirrel
 	plreq $4A8, ArtNem_Flicky
@@ -105686,7 +105696,7 @@ ARZBossReleasePillar16VO:
 .done:
     rts
 ARZBossExplosionInitArt16VO:
-    move.l #Obj58_MapUnc_Ooz2P_16QW,mappings(a0)
+    move.l #Obj58_MapUnc_Cnz2P_16CP,mappings(a0)
     move.w #make_art_tile($328,0,1),art_tile(a0) ; 6500 / 32
     jmp (ARZBossExplosionInitReturn16VO).l
 ARZBossExplosionInitAnim16VO:
@@ -114071,6 +114081,102 @@ CoopSoloSuperHudReady18C:
     binclude "art/uncompressed/Coop Solo Super HUD Ready 18C.bin"
 CoopSoloSuperHudDim18C:
     binclude "art/uncompressed/Coop Solo Super HUD Dim 18C.bin"
+    even
+
+; 18D: EHZ2 coop only. Keep the button latched while PLC is busy.
+; Wait for all three requests (animals and small explosion) before opening.
+; No new RAM, no new mapping, preserve original EHZ opening timer.
+EHZCapsuleQueue18D:
+    ; 18E: do not let release PLC overwrite a live fiery frame.
+    movem.l d0/a1,-(sp)
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d0
+.scan18E:
+    cmpi.b #ObjID_BossExplosion,id(a1)
+    beq.s .busy18E
+    ; A dying vehicle in state 6 may still spawn another explosion.
+    cmpi.b #ObjID_EHZBoss,id(a1)
+    bne.s .next18E
+    cmpi.b #2,routine(a1)
+    bne.s .next18E
+    cmpi.b #6,routine_secondary(a1)
+    beq.s .busy18E
+.next18E:
+    lea next_object(a1),a1
+    dbf d0,.scan18E
+    movem.l (sp)+,d0/a1
+    bra.s .checkPLC18E
+.busy18E:
+    movem.l (sp)+,d0/a1
+    rts
+.checkPLC18E:
+    tst.l (Plc_Buffer).w
+    bne.s .wait
+    tst.w (Plc_PatternsLeft).w
+    bne.s .wait
+    tst.w (PLCExtraCount17M).w
+    bne.s .wait
+    movem.l d0-d2/a0-a2,-(sp)
+    moveq #68,d0
+    jsr (LoadPLC).l
+    movem.l (sp)+,d0-d2/a0-a2
+    jmp (loc_3F2B4.mczWaitRelease16EE).l
+.wait:
+    rts
+
+; State 8 already checks primary PLC and active decoder before this hook.
+; EHZ alone returns to its original opening (state 0 -> 2), so its 29-frame
+; animation/animal delay remains unchanged. Others use their existing path.
+CapsuleWaitDispatch18D:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    tst.w (PLCExtraCount17M).w
+    bne.s .wait
+    clr.b routine_secondary(a0)
+    jmp (loc_3F2B4.noDeferredPLC16BZ).l
+.stock:
+    move.b #1,anim(a0)
+    jmp (Obj3E_CNZWaitArt16CU.continue18D).l
+.wait:
+    rts
+    even
+
+ ; 18E: EHZ2 coop, same bounded 8x16 frames and DMA guard as OOZ.
+; Only the shield bank is borrowed; existing boss entry removes powers.
+EHZFieryInit18E:
+    move.w #56,objoff_2A(a0)
+    bsr.s EHZFieryUpdate18E
+    jmp (ARZBossExplosionSound16VO).l
+EHZFieryMain18E:
+    subq.w #1,objoff_2A(a0)
+    ble.s .delete
+    bsr.s EHZFieryUpdate18E
+    jmp (DisplaySprite).l
+.delete:
+    jmp (DeleteObject).l
+EHZFieryUpdate18E:
+    movem.l d0-d3/a1,-(sp)
+    moveq #0,d0
+    move.w (Level_frame_counter).w,d0
+    lsr.w #3,d0
+    divu #7,d0
+    swap d0
+    jsr (FieryGuard17V).l
+    beq.s .done
+    move.b d0,(CNZ_FieryDMALastFrame16CP).w
+    lsl.w #8,d0
+    add.w d0,d0
+    lea (ArtUnc_CNZFieryFrames16CP).l,a1
+    adda.w d0,a1
+    move.l a1,d1
+    move.w #tiles_to_bytes(ArtTile_ArtNem_Shield),d2
+    move.w #$100,d3
+    jsr (QueueDMATransfer).l
+.done:
+    movem.l (sp)+,d0-d3/a1
+    rts
     even
 
 ; end of 'ROM'  
