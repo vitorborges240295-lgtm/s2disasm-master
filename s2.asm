@@ -20506,12 +20506,12 @@ LoadTilesAsYouMove:
 	cmpi.w	#mystic_cave_zone_act_2,(Current_ZoneAndAct).w
 	bne.s	.drawP2Normal16DX
 .fullRedrawP2_16EC:
-	bsr.w	Draw_All_P2_16DX
-	bra.s	+
+	jmp	(CNZWallRedraw18M).l
 .drawP2Normal16DX:
 	bsr.w	Draw_FG_P2
 
 +
+CNZWallRedrawResume18M:
 	lea	(Scroll_flags_copy).w,a2
 	lea	(Camera_RAM_copy).w,a3
 	lea	(Level_Layout).w,a4
@@ -111555,10 +111555,11 @@ CoopTitleCPZWater16ZY:
     andi.b #$7F,d0
     cmpi.b #button_left_mask|button_A_mask|button_B_mask,d0
     bne.s .stock
-    jmp (WFZBossShortcut17Y).l
-    nop
-    nop
-    nop
+    ; 18L: LEFT+A+B+START -> existing CNZ2 checkpoint shortcut.
+    ; Reuse only the emerald initialization tail, not the WFZ snapshot.
+    jsr (WFZBossShortcutBonus18A+$C).l
+    ; Existing .bossCNZ16AI entry, offset verified in 18K.
+    jmp (CoopTitleBossShortcuts16AI+$D6).l
     nop
     nop
     nop
@@ -114390,6 +114391,84 @@ HTZFlameEnd18K:
     move.w x_vel(a0),d1
     add.w d1,x_pos(a0)
     jmp (HTZFlameContinue18K).l
+    even
+
+; 18M: CNZ2 split-screen right wall ($F9 -> $DD, FG layout +$C54).
+; Redraw only the affected chunk intersecting each camera's resident window.
+; Use the existing 2P block renderer, preserving flags for normal FG streaming.
+; Other zones (MCZ2) retain the full-redraw path; 1P never enters this hook.
+; No new VRAM tile allocations or RAM variables.
+CNZWallRedraw18M:
+    cmpi.w #casino_night_zone_act_2,(Current_ZoneAndAct).w
+    bne.w .legacy
+    bsr.w CNZWallPatchChunk18M
+    movem.l d2/a3,-(sp)
+    lea (Camera_RAM_copy).w,a3
+    move.w #vdpComm(VRAM_Plane_A_Name_Table,VRAM,WRITE)>>16,d2
+    bsr.w CNZWallPatchChunk18M
+    movem.l (sp)+,d2/a3
+    clr.b (Screen_redraw_flag).w
+    jsr (Draw_FG_P2).l
+    jmp (CNZWallRedrawResume18M).l
+.legacy:
+    jsr (Draw_All_P2_16DX).l
+    jmp (CNZWallRedrawResume18M).l
+CNZWallPatchChunk18M:
+    movem.l d0-d7/a0-a6,-(sp)
+    move.w (a3),d7
+    andi.w #$FFF0,d7
+    subi.w #16,d7
+    move.w d7,d3
+    addi.w #screen_width+16,d3
+    cmpi.w #$2A00,d7
+    bge.w .xstart
+    move.w #$2A00,d7
+.xstart:
+    cmpi.w #$2A70,d3
+    ble.w .xend
+    move.w #$2A70,d3
+.xend:
+    sub.w d7,d3
+    bmi.w .done
+    lsr.w #4,d3
+    move.w 4(a3),d4
+    andi.w #$FFF0,d4
+    subi.w #16,d4
+    move.w d4,d5
+    addi.w #screen_height+16,d5
+    cmpi.w #$0600,d4
+    bge.w .ystart
+    move.w #$0600,d4
+.ystart:
+    cmpi.w #$0670,d5
+    ble.w .yend
+    move.w #$0670,d5
+.yend:
+    cmp.w d5,d4
+    bgt.w .done
+.row:
+    movem.l d3-d7,-(sp)
+    move.w d3,d6
+    move.w d7,d5
+    sub.w (a3),d5
+    sub.w 4(a3),d4
+    movem.l d4-d5,-(sp)
+    cmpi.w #vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+    beq.w .p2
+    jsr (CalculateVRAMAddressOfBlockForPlayer1).l
+    bra.w .draw
+.p2:
+    jsr (CalculateVRAMAddressOfBlockForPlayer2).l
+.draw:
+    movem.l (sp)+,d4-d5
+    jsr (DrawBlockRow_CustomWidth).l
+    movem.l (sp)+,d3-d7
+    addi.w #16,d4
+    cmp.w d5,d4
+    ble.w .row
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
     even
 
 ; end of 'ROM'  
