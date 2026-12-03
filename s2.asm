@@ -520,7 +520,7 @@ LevelSelectMenu: ;;
 ; VERTICAL INTERRUPT HANDLER:
 V_Int:
 	movem.l	d0-a6,-(sp)
-	jsr	(CPZ16HD_Snapshot).l
+	jsr	(ARZSignSnapshot19J).l
 	tst.b	(Vint_routine).w
 	beq.w	Vint_Lag
 
@@ -547,7 +547,7 @@ V_Int:
 	jsr	Vint_SwitchTbl(pc,d0.w)
 
 VintRet:
-	jmp (CoopSignVintRet19F).l
+	jmp (ARZSignVintRet19N).l
 	nop
 	nop
 ; ===========================================================================
@@ -855,7 +855,7 @@ Vint_Level:
 .afterPaletteSetup:
 	move.w	(Hint_counter_reserve).w,(a5)
 	move.w	#$8200|(VRAM_Plane_A_Name_Table/$400),(VDP_control_port).l	; Set scroll A PNT base to $C000
-	; 16TF: transfer the next ARZ 2P BG name tables BEFORE the HScroll,
+	; 19L: transfer the next ARZ 2P BG name tables BEFORE the HScroll,
 	; sprite and DMA queue work to reduce timing conflicts with CPZ16HD HInt.
 	tst.w	(Two_player_mode).w
 	beq.s	.arzVBlankDone16TF
@@ -905,8 +905,8 @@ Vint_Level:
 	nop
 +
 
-	bsr.w	ProcessDMAQueue
-	bsr.w	sndDriverInput
+	jsr (ARZSignLevelQueue19N).l
+	nop
 
 	startZ80
 
@@ -1222,9 +1222,10 @@ Vint_UnusedE:
 ; ===========================================================================
 ;VintSub12
 Vint_Fade:
-	bsr.w	Do_ControllerPal
-	move.w	(Hint_counter_reserve).w,(a5)
-	bra.w	ProcessDPLC
+	jmp (ARZFade19N).l
+	nop
+	nop
+	nop
 ; ===========================================================================
 ;VintSub18
 Vint_Ending:
@@ -1422,7 +1423,7 @@ CPZ16HD_StockBody:
 	dma68kToVDP Sprite_Table_P2_Alternate,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
 +
     else
-	jsr (CoopSignBottom19F).l
+	jsr (ARZSignBottom19J).l
 	bra.s *+30
 	nop
 	nop
@@ -1727,7 +1728,7 @@ ClearScreen:
 	clearRAM Horiz_Scroll_Buf,Horiz_Scroll_Buf+HorizontalScrollBuffer.len
     else
 	; These '+4's shouldn't be here; clearRAM accidentally clears an additional 4 bytes
-	jsr (CoopSignClear19F).l
+	jsr (ARZSignClear19J).l
 	bra.s *+10
 	nop
 	nop
@@ -4864,7 +4865,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(CoopContinueTestTitle19D).l
+	jsr	(ARZTestTitle19L).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -5563,7 +5564,7 @@ Level_Demo:
 	move.b	#$16,TitleCard_ActNumber-TitleCard+routine(a1)	; set "ACT X" element routine to leave
 	move.w	#$2D,TitleCard_ActNumber-TitleCard+anim_frame_duration(a1)	; ...after 45 frames
 +	move.b	#0,(Control_Locked).w				; unlock player 1's controls
-    jsr (WFZ2P_LevelStart16XU).l ; original P2 unlock, except WFZ
+    jsr (ARZFGSeed19L).l ; original P2 unlock + ARZ foreground commit seed
 	move.b	#1,(Level_started_flag).w			; mark level as having started
 
 ; Level_StartGame: loc_435A:
@@ -20542,7 +20543,7 @@ Draw_All:
 ; ===========================================================================
 ; loc_DAF6:
 Draw_FG:
-	jmp	(ARZBossFGEntryP116VS).l
+	jmp	(ARZFGP1_19L).l
 	nop
 ARZBossFGNativeP116VS:
 	beq.s	+			; if not, branch
@@ -20587,7 +20588,7 @@ return_DB5A:
 
 ;sub_DB5C:
 Draw_FG_P2:
-	jmp	(ARZBossFGEntryP216VS).l
+	jmp	(ARZFGP2_19L).l
 	nop
 ARZBossFGNativeP216VS:
 	beq.s	+
@@ -36352,7 +36353,7 @@ BuildSprites_2P:
 	lea	(Sprite_Table_Alternate).w,a2
 +
     else
-	jsr (CoopSignTopBack19F).l
+	jsr (ARZSignTopBack19N).l
     endif
 	moveq	#0,d4
 	move.l	#$1D80F01,(a2)+	; mask all sprites
@@ -43719,7 +43720,7 @@ CoopSuperTailsRevert16EW:
 	; 16FB: restauracao normal apenas durante as fases.
 	movem.l	d0/a0,-(sp)
 	moveq	#PLCID_CoopSuperNormal16FB,d0
-	jsr	(LoadPLC).l
+	jsr	(ARZFinishShield19O).l
 	movem.l	(sp)+,d0/a0
 .skipShieldReload16GH:
 	; Com escudo verdadeiro, o azul original volta a aparecer.
@@ -105960,15 +105961,17 @@ ARZBossFGDraw16VS:
     even
 
  ; 16VT: after BOTH camera and parallax calculations, refresh the pending
-; water IRQ schedule for ARZ2 boss only. WaterEffects runs before scrolling;
+; 19M: refresh the water IRQ schedule in both ARZ acts. WaterEffects runs before scrolling;
 ; its pre-scroll waterline can disagree with the VSRAM of the next frame.
 ; No writes to water level, live camera positions, active IRQ schedule or CRAM.
 ARZBossWaterAfterScroll16VT:
     jsr (ARZ2P_FillRows_16RW).l
-    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
     bne.s .done
-    cmpi.b #4,(Dynamic_Resize_Routine).w
-    blo.s .done
+    nop
+    nop
+    nop
+    nop
     tst.b (Water_flag).w
     beq.s .done
     jsr (CPZ16HD_Precalculate).l
@@ -105976,17 +105979,19 @@ ARZBossWaterAfterScroll16VT:
     rts
     even
 
- ; 16VV: stagger Plane B bank changes in ARZ2 2P boss only.
+ ; 19L: extend the proven 16VV staggered Plane B updates to ARZ1/2 2P.
 ; P2 uses 232 world pixels in a 256-pixel bank. A phase 0..24 is safe,
 ; so adjacent 16-pixel sectors have a shared 9-pixel camera interval.
 ; Never change world Y, parallax rates, FG scroll, or water geometry.
 ; E7F9 is the number of bank transfers for the current Level VINT.
 ARZBossBGTransferCount16VV equ $FFFFE7F9
 ARZBossSelectP2Phase16VV:
-    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
     bne.s .default
-    cmpi.b #4,(Dynamic_Resize_Routine).w
-    blo.s .default
+    nop
+    nop
+    nop
+    nop
     movem.l d1-d3,-(sp)
     move.w ($FFFFE7F2).w,d1 ; last DMA-confirmed P2 sector
     bmi.s .useDefault
@@ -106029,10 +106034,12 @@ ARZBossSelectP2Phase16VV:
 
 ARZBossP2Sector16VV:
     move.w (Camera_BG_Y_pos_P2).w,d0
-    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
     bne.s .native
-    cmpi.b #4,(Dynamic_Resize_Routine).w
-    blo.s .native
+    nop
+    nop
+    nop
+    nop
     ; VSRAM phase has been rounded down to an even value by SwScrl.
     ; Subtract it: the leftover 0/1 pixel does not change the sector.
     sub.w (Vscroll_Factor_P2_BG).w,d0
@@ -106043,10 +106050,12 @@ ARZBossP2Sector16VV:
 
 ARZBossStreamBudget16VV:
     clr.b (ARZBossBGTransferCount16VV).w
-    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
     bne.s .stream
-    cmpi.b #4,(Dynamic_Resize_Routine).w
-    blo.s .stream
+    nop
+    nop
+    nop
+    nop
     move.l d0,-(sp)
     bsr.s ARZBossP2Sector16VV
     cmp.w ($FFFFE7F2).w,d0
@@ -106067,10 +106076,10 @@ ARZBossHudPLC16VV:
     jsr (HudUpdate).l
     tst.w (Two_player_mode).w
     beq.s .native
-    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
     bne.s .native
-    cmpi.b #4,(Dynamic_Resize_Routine).w
-    blo.s .native
+    jmp (ARZPLCDeadline19M).l
+    nop
     ; If both background banks were transferred, leave PLC state intact.
     ; The queue resumes on the next lighter frame, boss readiness checks
     ; already wait for Plc_PatternsLeft and Plc_Buffer to become empty.
@@ -107025,7 +107034,7 @@ MTZ16WU_BuildSprites_2P:
 	lea	(Sprite_Table_Alternate).w,a2
 +
     else
-	jsr (CoopSignTopBack19F).l
+	jsr (ARZSignTopBack19N).l
     endif
 	moveq	#0,d4
 	move.l	#$1D80F01,(a2)+	; mask all sprites
@@ -112347,8 +112356,7 @@ SatFinish17M:
 .full:
     move.b #0,-5(a2)
 .publish:
-    st.b (SatPending17M).w
-    rts
+    jmp (ARZSignPublish19J).l
 SatTopCommit17M:
     tst.w (Two_player_mode).w
     beq.s SatTopStock17M
@@ -115919,7 +115927,7 @@ CoopSignRenderP1_19F:
     moveq #0,d1
     move.b CoopSignSpinP1_19F(a0),d1
     moveq #1,d0
-    bsr.w CoopSignFrame19F
+    bsr.w ARZSignFrame19N
     tst.b (SatPage17M).w
     bne.s .page0
     move.b d0,(CoopSignPage1_19F).w
@@ -115944,7 +115952,7 @@ CoopSignRenderP2_19F:
     moveq #0,d1
     move.b CoopSignSpinP2_19F(a0),d1
     moveq #2,d0
-    bsr.w CoopSignFrame19F
+    bsr.w ARZSignFrame19N
     tst.b (SatPage17M).w
     bne.s .page0
     move.b d0,(CoopSignPage1_19F+1).w
@@ -115957,9 +115965,11 @@ CoopSignRenderP2_19F:
 .old:
     jmp (RenderFrame17H).l
 CoopSignFixedMap19F:
-    lea (Obj0D_MapUnc_19656).l,a1
-    adda.w (a1),a1
     rts
+    nop
+    nop
+    nop
+    nop
 CoopSignFrame19F:
     tst.b d1
     bne.s .passed
@@ -116076,6 +116086,736 @@ CoopSignVisibleMode19G:
     cnop 0,$2000
 CoopSignArt19F:
     BINCLUDE "art/uncompressed/Signpost_Coop_19F.bin"
+    even
+
+; 19H: temporary signpost test shortcuts, only at 2 PLAYERS title.
+; Exact held buttons, excluding START. A+START stays the existing EHZ1
+; continue test. Other nonmatching chords keep the 19G dispatcher.
+; All new shortcuts begin at normal act start, no checkpoint/bonus flag.
+CoopSignTestTitle19H:
+    moveq #0,d0
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    lea .table(pc),a1
+    moveq #8-1,d1
+.scan:
+    cmp.b (a1),d0
+    beq.s .match
+    addq.l #4,a1
+    dbf d1,.scan
+    jmp (CoopContinueTestTitle19D).l
+.match:
+    move.b 1(a1),(Current_Zone_2P).w
+    move.w 2(a1),(Current_ZoneAndAct).w
+    move.b 3(a1),(Current_Act_2P).w
+    clr.b ($FFFFFF61).w
+    clr.b (CoopContinueTestFlag19D).w
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.table:
+    dc.b button_B_mask,0
+    dc.w chemical_plant_zone_act_1
+    dc.b button_C_mask,0
+    dc.w aquatic_ruin_zone_act_1
+    dc.b button_left_mask|button_A_mask,2
+    dc.w casino_night_zone_act_1
+    dc.b button_left_mask|button_B_mask,0
+    dc.w hill_top_zone_act_1
+    dc.b button_left_mask|button_C_mask,1
+    dc.w mystic_cave_zone_act_1
+    dc.b button_right_mask|button_C_mask,0
+    dc.w oil_ocean_zone_act_1
+    dc.b button_right_mask|button_A_mask,0
+    dc.w metropolis_zone_act_1
+    dc.b button_right_mask|button_B_mask,0
+    dc.w metropolis_zone_act_2
+    even
+
+; 19J: ARZ1 split timing test, stock CPU palette path from 19H.
+; Keep signpost face bank and renderer; shorten only the committed bottom SAT
+; DMA when a sign is visible. Counts include a zero-link sentinel when needed.
+; E7FC-E7FF are unused in the reserved ARZ cache region (E740-E7FF).
+ARZSignCount0_19J = $FFFFE7FC
+ARZSignCount1_19J = $FFFFE7FD
+ARZSignEarly19J = $FFFFE7FE
+ARZSignSnapshot19J:
+    clr.b (ARZSignEarly19J).w
+    jmp (CPZ16HD_Snapshot).l
+ARZSignClear19J:
+    clr.l (ARZSignCount0_19J).w
+    jmp (CoopSignClear19F).l
+ARZSignPublish19J:
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .publish
+    tst.w (Two_player_mode).w
+    beq.s .publish
+    ; a2 points after actual pieces (or at full table end). The back
+    ; buffer is immutable until pending is published at the end of this hook.
+    move.l d0,-(sp)
+    move.w a2,d0
+    tst.b (SatPage17M).w
+    beq.s .page1
+    subi.w #Sprite_Table_P2&$FFFF,d0
+    bsr.s .count
+    move.b d0,(ARZSignCount0_19J).w
+    bra.s .restore
+.page1:
+    subi.w #SatAltBottom17M&$FFFF,d0
+    bsr.s .count
+    move.b d0,(ARZSignCount1_19J).w
+.restore:
+    move.l (sp)+,d0
+.publish:
+    st.b (SatPending17M).w
+    rts
+.count:
+    cmpi.w #$280,d0
+    bhs.s .full
+    lsr.w #3,d0
+    addq.w #1,d0
+    rts
+.full:
+    moveq #80,d0
+    rts
+
+; Same ordering as before (queue then sound), but put the top-face DMA
+; before sound/deferred screen updates while Z80 is already stopped.
+ARZSignLevelQueue19J:
+    jsr (ProcessDMAQueue).l
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .sound
+    ; Keep old late upload when the PLC decoder may still write the face bank.
+    tst.w (Plc_PatternsLeft).w
+    bne.s .sound
+    movem.l d0-d1/a5,-(sp)
+    jsr (CoopSignFront19F).l
+    tst.w d0
+    beq.s .restore
+    move.w d0,d1
+    lsr.w #8,d0
+    bne.s .load
+    moveq #0,d0
+    move.b d1,d0
+.load:
+    jsr (CoopSignDMA19F).l
+    st.b (ARZSignEarly19J).w
+.restore:
+    movem.l (sp)+,d0-d1/a5
+.sound:
+    jmp (sndDriverInput).l
+ARZSignVintRet19J:
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .old
+    tst.b (ARZSignEarly19J).w
+    beq.s .old
+    addq.l #1,(Vint_runcount).w
+    movem.l (sp)+,d0-a6
+    rte
+.old:
+    jmp (CoopSignVintRet19F).l
+
+; Existing HINT owns d0/a5, Z80 stopped. Preserve d1 in all new paths.
+; SAT entry length in words = 4*entries. Do not DMA trailing unlinked
+; entries: the hardware stops at link zero. No new VRAM allocations.
+ARZSignBottom19J:
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.w .old
+    move.l d1,-(sp)
+    jsr (CoopSignFront19F).l
+    tst.w d0
+    beq.w .fallback
+    move.w d0,d1
+    moveq #0,d0
+    tst.b (SatPage17M).w
+    bne.s .page1
+    move.b (ARZSignCount0_19J).w,d0
+    beq.w .fallback
+    cmpi.w #64,d0
+    bhs.w .fallback
+    lsl.w #2,d0
+    lea (VDP_control_port).l,a5
+    move.w #$9400,(a5)
+    andi.w #$00FF,d0
+    ori.w #$9300,d0
+    move.w d0,(a5)
+    move.l #(($9600|((Sprite_Table_P2>>9)&$FF))<<16)|($9500|((Sprite_Table_P2>>1)&$FF)),(a5)
+    move.w #$9700|((Sprite_Table_P2>>17)&$7F),(a5)
+    bra.s .trigger
+.page1:
+    move.b (ARZSignCount1_19J).w,d0
+    beq.w .fallback
+    cmpi.w #64,d0
+    bhs.w .fallback
+    lsl.w #2,d0
+    lea (VDP_control_port).l,a5
+    move.w #$9400,(a5)
+    andi.w #$00FF,d0
+    ori.w #$9300,d0
+    move.w d0,(a5)
+    move.l #(($9600|((SatAltBottom17M>>9)&$FF))<<16)|($9500|((SatAltBottom17M>>1)&$FF)),(a5)
+    move.w #$9700|((SatAltBottom17M>>17)&$7F),(a5)
+.trigger:
+    move.w #((vdpComm(VRAM_Sprite_Attribute_Table,VRAM,DMA)>>16)&$FFFF),(a5)
+    move.w #(vdpComm(VRAM_Sprite_Attribute_Table,VRAM,DMA)&$FFFF),(DMA_data_thunk).w
+    move.w (DMA_data_thunk).w,(a5)
+    ; Same face-selection policy as 19H; negative byte means independent
+    ; face banks and no HINT face DMA at all.
+    move.w d1,d0
+    lsr.w #8,d0
+    beq.s .done
+    tst.b d1
+    ble.s .done
+    cmp.b d1,d0
+    beq.s .done
+    moveq #0,d0
+    move.b d1,d0
+    jsr (CoopSignDMA19F).l
+.done:
+    move.l (sp)+,d1
+    rts
+.fallback:
+    move.l (sp)+,d1
+.old:
+    jmp (CoopSignBottom19F).l
+
+; 19K: unused legacy 19J spawn hooks, retained to preserve ROM addresses.
+; No checkpoint, no camera lock, one-shot FF61 flag consumed at LevelSizeLoad.
+ARZSignTestTitle19J:
+    jsr (CoopSignTestTitle19H).l
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_C_mask,d0
+    bne.s .done
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .done
+    move.b #15,($FFFFFF61).w
+.done:
+    rts
+ARZSignTestSpawn19J:
+    tst.w (Two_player_mode).w
+    beq.s .old
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .old
+    cmpi.b #15,($FFFFFF61).w
+    bne.s .old
+    clr.b ($FFFFFF61).w
+    move.w #$28F0,d1
+    move.w #$0390,d0
+    move.w d1,(MainCharacter+x_pos).w
+    move.w d0,(MainCharacter+y_pos).w
+    rts
+.old:
+    jmp (MTZBossTestSpawn18N).l
+    even
+
+; 19L: ARZ 2P foreground streaming coherence in both acts before the boss.
+; Title-card renderer completes both foreground planes before LevelStart.
+; Reuse the two six-byte 16VS foreground records before the ARZ2 boss;
+; the existing boss initializer resets these same records at its own entry.
+; No extra RAM/VRAM. Record last fully drawn aligned X/Y, not flag parity.
+ARZFGSeed19L:
+    jsr (WFZ2P_LevelStart16XU).l
+    tst.w (Two_player_mode).w
+    beq.s .done
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .done
+    move.l d0,-(sp)
+    move.w (Camera_X_pos).w,d0
+    andi.w #$FFF0,d0
+    move.w d0,(ARZBossFGState16VS).w
+    move.w (Camera_Y_pos).w,d0
+    andi.w #$FFF0,d0
+    move.w d0,(ARZBossFGState16VS+2).w
+    move.w (Camera_X_pos_P2).w,d0
+    andi.w #$FFF0,d0
+    move.w d0,(ARZBossFGState16VS+6).w
+    move.w (Camera_Y_pos_P2).w,d0
+    andi.w #$FFF0,d0
+    move.w d0,(ARZBossFGState16VS+8).w
+    move.l (sp)+,d0
+.done:
+    rts
+ARZFGP1_19L:
+    bsr.s ARZFGGuard19L
+    bne.s ARZFGDraw19L
+    jmp (ARZBossFGEntryP116VS).l
+ARZFGP2_19L:
+    bsr.s ARZFGGuard19L
+    bne.s ARZFGDraw19L
+    jmp (ARZBossFGEntryP216VS).l
+ARZFGGuard19L:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .no
+    tst.b (Level_started_flag).w
+    beq.s .no
+    tst.b (Current_Act).w
+    beq.s .yes
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    bhs.s .no ; approved boss renderer has its own catch-up and sweep
+.yes:
+    tst.w (Two_player_mode).w
+    rts
+.no:
+    cmp.w d0,d0
+    rts
+ARZFGDraw19L:
+    movem.l d0-d7/a0-a6,-(sp)
+    ; Keep a2 as the native scroll flags until the fast path is selected.
+    lea (ARZBossFGState16VS).w,a0
+    cmpi.w #vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+    bne.s .state
+    addq.w #6,a0
+.state:
+    move.w (a3),d4
+    andi.w #$FFF0,d4
+    move.w 4(a3),d5
+    andi.w #$FFF0,d5
+    move.w d4,d6
+    sub.w (a0),d6
+    move.w d5,d7
+    sub.w 2(a0),d7
+    ; Fast path: reconstruct exact flags from the last rendered camera,
+    ; including the case where a deferred update was lost across VINT.
+    cmpi.w #-16,d6
+    blt.s .catchup
+    cmpi.w #16,d6
+    bgt.s .catchup
+    cmpi.w #-16,d7
+    blt.s .catchup
+    cmpi.w #16,d7
+    bgt.s .catchup
+    clr.b (a2)
+    tst.w d6
+    beq.s .vert
+    bmi.s .left
+    bset #scroll_flag_fg_right,(a2)
+    bra.s .vert
+.left:
+    bset #scroll_flag_fg_left,(a2)
+.vert:
+    tst.w d7
+    beq.s .native
+    bmi.s .up
+    bset #scroll_flag_fg_down,(a2)
+    bra.s .native
+.up:
+    bset #scroll_flag_fg_up,(a2)
+.native:
+    move.w d4,(a0)
+    move.w d5,2(a0)
+    movem.l (sp)+,d0-d7/a0-a6
+    cmpi.w #vdpComm(VRAM_Plane_A_Name_Table_2P,VRAM,WRITE)>>16,d2
+    beq.s .nativeP2
+    jmp (ARZBossFGEntryP116VS).l
+.nativeP2:
+    jmp (ARZBossFGEntryP216VS).l
+.catchup:
+    clr.b (a2)
+    movea.l a0,a2 ; use the same state contract as the existing boss helpers
+    ; Rare large displacement (e.g. checkpoint): use full viewport redraw
+    ; rather than loop across distant offscreen blocks.
+    cmpi.w #-$100,d6
+    blt.w .full
+    cmpi.w #$100,d6
+    bgt.w .full
+    cmpi.w #-$E0,d7
+    blt.w .full
+    cmpi.w #$E0,d7
+    bgt.w .full
+.vertical:
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    cmp.w 2(a2),d0
+    beq.s .horizontal
+    blt.s .upLoop
+.downLoop:
+    addi.w #16,2(a2)
+    move.w 2(a2),d4
+    addi.w #screen_height,d4
+    jsr (ARZBossFGDraw16VS.row).l
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    cmp.w 2(a2),d0
+    bgt.s .downLoop
+    bra.s .horizontal
+.upLoop:
+    subi.w #16,2(a2)
+    move.w 2(a2),d4
+    subi.w #16,d4
+    jsr (ARZBossFGDraw16VS.row).l
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    cmp.w 2(a2),d0
+    blt.s .upLoop
+.horizontal:
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    cmp.w (a2),d0
+    beq.s .done
+    blt.s .leftLoop
+.rightLoop:
+    addi.w #16,(a2)
+    move.w (a2),d5
+    addi.w #screen_width,d5
+    jsr (ARZBossFGDraw16VS.column).l
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    cmp.w (a2),d0
+    bgt.s .rightLoop
+    bra.s .done
+.leftLoop:
+    subi.w #16,(a2)
+    move.w (a2),d5
+    subi.w #16,d5
+    jsr (ARZBossFGDraw16VS.column).l
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    cmp.w (a2),d0
+    blt.s .leftLoop
+    bra.s .done
+.full:
+    move.w (a3),d0
+    andi.w #$FFF0,d0
+    move.w d0,(a2)
+    move.w 4(a3),d0
+    andi.w #$FFF0,d0
+    move.w d0,2(a2)
+    move.w d0,d4
+    subi.w #16,d4
+    moveq #15,d6
+.fullLoop:
+    movem.l d4/d6,-(sp)
+    jsr (ARZBossFGDraw16VS.row).l
+    movem.l (sp)+,d4/d6
+    addi.w #16,d4
+    dbf d6,.fullLoop
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
+
+; Optional direct Act 2 start, exactly DOWN+C, before the 19H table.
+; Same emerald/continue settings as the existing Act 1 shortcut.
+ARZTestTitle19L:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_down_mask|button_C_mask,d0
+    bne.s .stock
+    move.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    move.b #1,(Current_Act_2P).w
+    clr.b ($FFFFFF61).w
+    clr.b (CoopContinueTestFlag19D).w
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.stock:
+    jmp (CoopSignTestTitle19H).l
+    even
+
+; 19M: ARZ scene timing, not the signpost art. Both acts, normal 2P.
+; Keep PLC decoder progress unchanged when insufficient raster time remains;
+; never discard shield restoration or any queued graphics. Preserve old boss
+; budget because its graphics readiness is already gated on the PLC queue.
+ARZPLCDeadline19M:
+    cmpi.b #2,(ARZBossBGTransferCount16VV).w
+    bhs.s .done
+    tst.w (Plc_PatternsLeft).w
+    beq.s .done
+    tst.b (Level_started_flag).w
+    beq.s .native
+    tst.b (Current_Act).w
+    beq.s .timing
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    bhs.s .native
+.timing:
+    ; V counter is the high byte of the HV counter. E0..FF are not
+    ; active display lines; do not interpret these as a late active line.
+    moveq #0,d0
+    move.b ($C00008).l,d0
+    cmpi.w #224,d0
+    bhs.s .native
+    ; Protect the following VINT when work is being done late in HINT.
+    cmpi.w #192,d0
+    bhs.s .done
+    ; Before the first HINT, reserve 16 raster lines for the decoder's
+    ; variable cost. If a later scheduled HINT is still pending, defer
+    ; the optional PLC work; the next light frame can resume it.
+    tst.w (Hint_flag).w
+    beq.s .native
+    tst.b (CPZ16HD_Phase).w
+    bne.s .done
+    moveq #0,d1
+    move.b (Hint_counter_reserve+1).w,d1
+    addq.w #1,d1
+    addi.w #16,d0
+    cmp.w d1,d0
+    bhs.s .done
+.native:
+    jmp (ProcessDPLC2).l
+.done:
+    rts
+    even
+
+; 19O: allow the 19N independent face banks after Tails finishes ARZ1,
+; also while Sonic remains Super. No normal effect may use the borrowed
+; bank; pending PLCs still block the alternate mode. The old path returns
+; automatically if a normal shield/invincibility becomes active.
+ARZSignCache19N = $FFFFE7FF
+ARZSignTopBack19N:
+    jsr (CoopSignTopBack19F).l
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.w .done
+    tst.w (Two_player_mode).w
+    beq.s .done
+    tst.b (Level_started_flag).w
+    beq.s .done
+    tst.w (Level_Has_Signpost).w
+    beq.s .done
+    tst.b (Update_HUD_timer_2P).w
+    bne.s .done
+    tst.b (CoopSuperTails_flag).w
+    bne.s .done
+    move.l d0,-(sp)
+    move.b (Sidekick+status_secondary).w,d0
+    andi.b #3,d0
+    bne.s .effects
+    ; Super Sonic uses the separate stars bank restored by 19N, not
+    ; regular invincibility stars or shield. Allow him to keep playing.
+    tst.b (Super_Sonic_flag).w
+    bne.s .noEffects
+    move.b (MainCharacter+status_secondary).w,d0
+    andi.b #3,d0
+    beq.s .noEffects
+.effects:
+    move.l (sp)+,d0
+    rts
+.noEffects:
+    move.l (sp)+,d0
+    tst.l (Plc_Buffer).w
+    bne.s .done
+    tst.w (Plc_PatternsLeft).w
+    bne.s .done
+    tst.w (PLCExtraCount17M).w
+    bne.s .done
+    tst.b (SatPage17M).w
+    bne.s .p0
+    move.w #$8080,(CoopSignPage1_19F).w
+    rts
+.p0:
+    move.w #$8080,(CoopSignPage0_19F).w
+.done:
+    rts
+
+ARZSignFrame19N:
+    move.w d0,-(sp)
+    jsr (CoopSignFrame19F).l
+    lea (Map_obj0D_b_000C).l,a1
+    ; Both bytes carry the same mode flag, even if a sign is off-screen.
+    tst.b (SatPage17M).w
+    bne.s .p0
+    tst.b (CoopSignPage1_19F).w
+    bra.s .mode
+.p0:
+    tst.b (CoopSignPage0_19F).w
+.mode:
+    bpl.s .done
+    ori.b #$80,d0
+    lea (ARZSignMapTop19N).l,a1
+    cmpi.w #1,(sp)
+    beq.s .done
+    lea (ARZSignMapBottom19N).l,a1
+.done:
+    addq.l #2,sp
+    rts
+; Two interlace face pieces + original pole. Signed offsets relative to
+; the existing $BD00 base ($2F4 interlace tile index).
+ARZSignMapTop19N:
+    dc.w 3,$F00B,0,-$90,-$18,$F00B,$C,-$8A,0,$1001,$214,$10A,-4
+ARZSignMapBottom19N:
+    dc.w 3,$F00B,0,-$84,-$18,$F00B,$C,-$7E,0,$1001,$214,$10A,-4
+
+; Called while Z80 is stopped immediately after the committed SAT upload.
+ARZSignLevelQueue19N:
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .old
+    jsr (CoopSignFront19F).l
+    andi.w #$8080,d0
+    bne.s .alt
+    tst.b (ARZSignCache19N).w
+    beq.s .old
+    bsr.w ARZSignRestorePowers19N
+.old:
+    jmp (ARZSignLevelQueue19J).l
+.alt:
+    jsr (ProcessDMAQueue).l
+    jsr (CoopSignFront19F).l
+    bsr.w ARZSignLoad19N
+    st.b (ARZSignEarly19J).w
+    jmp (sndDriverInput).l
+
+ARZSignVintRet19N:
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .old
+    tst.b (ARZSignEarly19J).w
+    bne.s .old
+    jsr (CoopSignFront19F).l
+    move.w d0,d1
+    andi.w #$8080,d1
+    beq.s .restore
+    ; Most lag/fade frames have identical faces: no new transfer.
+    bsr.w ARZSignPack19N
+    cmp.b (ARZSignCache19N).w,d1
+    beq.s .ret
+    stopZ80
+    bsr.w ARZSignLoad19N
+    startZ80
+.ret:
+    addq.l #1,(Vint_runcount).w
+    movem.l (sp)+,d0-a6
+    rte
+.restore:
+    tst.b (ARZSignCache19N).w
+    beq.s .old
+    stopZ80
+    bsr.w ARZSignRestorePowers19N
+    startZ80
+.old:
+    jmp (ARZSignVintRet19J).l
+
+; d0 = page word, d1 = packed cache (bit7 mode, high/low 3-bit face).
+ARZSignPack19N:
+    move.w d0,d1
+    andi.w #$0700,d1
+    lsr.w #5,d1
+    move.w d0,d2
+    andi.w #7,d2
+    or.b d2,d1
+    ori.b #$80,d1
+    rts
+ARZSignLoad19N:
+    movem.l d0-d7/a0-a6,-(sp)
+    bsr.s ARZSignPack19N
+    move.b d1,d7
+    move.b (ARZSignCache19N).w,d4
+    cmp.b d4,d7
+    beq.s .done
+    tst.b d4
+    bne.s .top
+    ; Restore the original ARZ contents at the old shared face address.
+    dma68kToVDP ARZSignRestoreData19N,$BD00,$300,VRAM
+.top:
+    move.b d7,d0
+    lsr.b #3,d0
+    andi.w #7,d0
+    move.b d4,d1
+    lsr.b #3,d1
+    andi.w #7,d1
+    cmp.w d1,d0
+    beq.s .bottom
+    move.w #$9900,d5
+    bsr.s ARZSignUpload19N
+.bottom:
+    move.w d7,d0
+    andi.w #7,d0
+    move.w d4,d1
+    andi.w #7,d1
+    cmp.w d1,d0
+    beq.s .cache
+    move.w #$9C00,d5
+    bsr.s ARZSignUpload19N
+.cache:
+    move.b d7,(ARZSignCache19N).w
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
+ARZSignUpload19N:
+    subq.w #1,d0
+    cmpi.w #5,d0
+    bhi.s .done
+    mulu.w #$300,d0
+    lea (CoopSignArt19F).l,a0
+    adda.l d0,a0
+    move.w #$300,d6
+    jmp (ARZDMASafeChunk17U).l
+.done:
+    rts
+ARZSignRestorePowers19N:
+    clr.b (ARZSignCache19N).w
+    ; ClearScreen also clears the cache before any other phase uses VRAM.
+    tst.b (Level_started_flag).w
+    beq.s .done
+    dma68kToVDP ARZPowerRestoreData19N,$97C0,$840,VRAM
+.done:
+    rts
+
+; Fade starts while the split stage is still visible. Restore the upper
+; plane before the original palette/SAT/Hscroll upload, in both ARZ acts.
+ARZFade19N:
+    cmpi.b #aquatic_ruin_zone,(Current_Zone).w
+    bne.s .old
+    tst.w (Two_player_mode).w
+    beq.s .old
+    tst.b (Level_started_flag).w
+    beq.s .old
+    cmpi.b #GameModeID_2PResults,(Game_Mode).w
+    bne.s .old
+    tst.w (Results_Screen_2P).w
+    bne.s .old
+    move.w #$8200|(VRAM_Plane_A_Name_Table/$400),(VDP_control_port).l
+.old:
+    jsr (Do_ControllerPal).l
+    move.w (Hint_counter_reserve).w,(a5)
+    jmp (ProcessDPLC).l
+; 19O: end of Super Tails at ARZ1 signpost. Reuse the byte-exact
+; uncompressed normal shield from 19N. Queue one VINT DMA instead of
+; repeatedly decoding Nemesis patterns during the display IRQs.
+; If any earlier PLC is pending (including gold shield), retain FIFO order.
+; If the DMA queue is full, retain the original PLC request as fallback.
+ARZFinishShield19O:
+    cmpi.w #aquatic_ruin_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .original
+    tst.w (Two_player_mode).w
+    beq.s .original
+    tst.b (Level_started_flag).w
+    beq.s .original
+    tst.w (Level_Has_Signpost).w
+    beq.s .original
+    tst.b (Update_HUD_timer_2P).w
+    bne.s .original
+    tst.l (Plc_Buffer).w
+    bne.s .original
+    tst.w (Plc_PatternsLeft).w
+    bne.s .original
+    tst.w (PLCExtraCount17M).w
+    bne.s .original
+    movem.l d1-d4/a1-a2,-(sp)
+    move.l (VDP_Command_Buffer_Slot).w,d4
+    move.l #ARZPowerRestoreData19N,d1
+    move.w #tiles_to_bytes(ArtTile_ArtNem_Shield),d2
+    move.w #$200,d3
+    jsr (QueueDMATransfer).l
+    cmp.l (VDP_Command_Buffer_Slot).w,d4
+    movem.l (sp)+,d1-d4/a1-a2
+    bne.s .done
+    moveq #PLCID_CoopSuperNormal16FB,d0
+.original:
+    jmp (LoadPLC).l
+.done:
+    rts
+    even
+
+    cnop 0,$1000
+ARZSignRestoreData19N:
+    BINCLUDE "art/uncompressed/ARZ_SignRestore19N.bin"
+ARZPowerRestoreData19N:
+    BINCLUDE "art/uncompressed/ARZ_PowerRestore19N.bin"
     even
 
 ; end of 'ROM'  
