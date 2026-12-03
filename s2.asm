@@ -4826,9 +4826,10 @@ TitleScreen_CheckIfChose2P:
 	clr.b	($FFFFFF95).w	; 16EZ: nao transmitir bonus do HTZ para outros jogos
 
 	; 16YK: exact WFZ test combination must precede the legacy B+C mask.
-	move.b (Ctrl_1_Held).w,d0
-	andi.b #$7F,d0
-	cmpi.b #button_left_mask|button_B_mask|button_C_mask,d0
+	jsr (OOZLifeTestGate18Q).l
+	nop
+	nop
+	nop
 	beq.s .normalCoopTitle16EQ
 	; HTZ RESET: B+C+START (sem A) inicia Hill Top Act 2, somente 2P.
 	btst	#button_A,(Ctrl_1_Held).w
@@ -4863,7 +4864,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(ArenaTitle17N).l
+	jsr	(OOZAct1Title18S).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -5485,7 +5486,7 @@ Level_FromCheckpoint:
 	jsr	(RunObjects).l					; execute level objects
 	; TESTE 16FD: dar aneis/escudos apenas ao inicio dos atalhos de chefe 2P.
 	jsr	(CoopBossShortcutGrant16FD).l
-	jsr	(CoopCPZShortcutGrant16IZ).l
+	jsr	(CPZBossShieldGrant18Z).l
 	jsr	(CoopHTZShortcutGrant16EZ).l	; aneis HTZ1 apos reset do HUD
     jsr (WFZBossShortcutGrant16YJ).l
 	; 16FT: atalho HTZ2 concede os itens no primeiro quadro, nao aqui.
@@ -15924,7 +15925,7 @@ LevelSize: zoneOrderedTable 2,8	; WrdArr_LvlSize
 	move.w	(a1),d0
 	move.w	d0,(MainCharacter+y_pos).w
 	; Teste 15G: substitui posicao inicial somente no atalho opcional.
-	jsr	(ArenaShortcutStart17N).l
+	jsr	(MTZBossTestSpawn18N).l
 +
 	subi.w	#$A0,d1
 	bcc.s	+
@@ -16315,7 +16316,7 @@ DeformBgLayer:
 	; 16RL: as soon as Eggman is defeated, preserve the boss arena's
 	; left edge BEFORE ScrollHoriz can move the viewport backwards.
 	; P1 and P2 each maintain an independent, monotonic minimum.
-	jsr	(ArenaOOZLatch17N).l
+	jsr	(CPZRespawnScroll18U).l
 	; 16RK: native ScrollHoriz then the independent 1P exit lock.
 	; 16QU: while Sonic is on the LEFT boss platform, stabilize P1
 	; through one controller which owns both position and delta.
@@ -16413,7 +16414,7 @@ DeformBgLayerAfterScrollVert:
 	lea	(Camera_Delay_P2).w,a5
 	lea	(Tails_Pos_Record_Buf).w,a6
 	; 16RL: latch Tails' own left edge before its ScrollHoriz.
-	jsr	(ArenaOOZLatch17N).l
+	jsr	(CPZRespawnScroll18U).l
 	; 16RN: cap the RIGHT bound inside native ScrollHoriz (never snap back).
 	; The prior version changed camera X after block-scrolling calculations.
 	bsr.w	CoopOOZ2ScrollHoriz16RN
@@ -26247,9 +26248,11 @@ CoopCPZ2BossEvent16JA:
 .waitBoth16JA:
 	cmpi.b	#4,d0
 	bhs.w	.loadArt16JA
-	; Until both players arrive, use the existing stage framing.
-	move.w	#$4A0,(Camera_Max_Y_pos_target).w
-	move.w	#$4A0,(Tails_Max_Y_pos).w
+	; 18U: retain full stage depth until EACH player reaches the final approach.
+	jsr	(CPZ2ApproachDepth18U).l
+	nop
+	nop
+	nop
 	cmpi.w	#$2A10,(Camera_X_pos).w
 	blo.w	.done16JA
 	cmpi.w	#$2A10,(Camera_X_pos_P2).w
@@ -26301,17 +26304,17 @@ CoopCPZ2BossEvent16JA:
 	move.b	(Boss_spawn_delay).w,d0
 	cmpi.w	#0,d0
 	bne.w	.check15_16JA
-	; 16KO: confirmed with bug(1).gsx that $58EA..$5D7F overwrites
-	; 19/24 of the first A-bank interlace patterns; capsule A24..31 intact.
-	; Route upper mechanism A0..7 to persistent CPZ2 arena buffer $3780.
+	; 18Y: save 20261203-041535 confirms both old banks corrupt Plane B.
+	; Both players have entered the arena; shield/invincibility art is inactive.
+	; Upper mechanism A0..7 -> $97C0-$99BF. Wait for old power PLCs first.
 	lea	(ArtUnc_CPZ2PBossA16JA).l,a1
-	move.w	#tiles_to_bytes($1BC),d2
+	move.w	#tiles_to_bytes($4BE),d2
 	move.w	#(8*64)/2,d3
 	move.l	a1,d1
-	jsr	(CPZQueueFour17W).l
-	; Cable artwork A8..22 -> VRAM $5100..$54BF, 15 8x16 patterns.
+	jsr	(CPZBossBGQueue18Y).l
+	; Cable A8..22 -> $99C0-$9D7F, independent of level art.
 	lea	(ArtUnc_CPZ2PBossA16JA+8*64).l,a1
-	move.w	#tiles_to_bytes($288),d2
+	move.w	#tiles_to_bytes($4CE),d2
 	move.w	#(15*64)/2,d3
 	move.l	a1,d1
 	jsr	(CPZQueueBoss17W).l
@@ -35058,9 +35061,8 @@ BreakObjectToPieces:	; splits up one object into its current mapping frame piece
 ; ===========================================================================
 ; loc_15E3E:
 BreakObjectToPieces_Loop:
-	bsr.w	AllocateObjectAfterCurrent
-	bne.s	loc_15E82
-	addq.w	#8,a3	; next mapping piece
+	jmp	(OOZFragments18S).l
+	nop
 ; loc_15E46:
 BreakObjectToPieces_InitObject:
 	move.b	#4,routine(a1)
@@ -38858,11 +38860,11 @@ ObjectsManager_2P_Init:
 	move.b	d0,(Object_manager_2P_RAM+.c).w
     endif
 
-	jsr	(MTZ2P_IsZone16WU).l
+	jsr	(CPZOrMTZ18X).l
 	bne.s	.stockInit16XD
 	move.w	#-1,(Camera_X_pos_last).w
 	move.w	#-1,(Camera_X_pos_last_P2).w
-	jmp	(MTZ2P_ObjectsManager16XD).l
+	jmp	(CoopSectorManager18X).l
 .stockInit16XD:
 	move.w	#0,(Camera_X_pos_last).w
 	move.w	#0,(Camera_X_pos_last_P2).w
@@ -38898,9 +38900,9 @@ ObjectsManager_2P_Init:
 
 ; loc_17CCC
 ObjectsManager_2P_Main:
-	jsr	(MTZ2P_IsZone16WU).l
+	jsr	(CPZOrMTZ18X).l
 	bne.s	.stock16XD
-	jmp	(MTZ2P_ObjectsManager16XD).l
+	jmp	(CoopSectorManager18X).l
 .stock16XD:
 	move.w	(Camera_X_pos).w,d1
 	andi.w	#$FF00,d1
@@ -39385,8 +39387,9 @@ return_17FD8:
 
 ; loc_17FDA: ; allocObject: ; SingleObjLoad:
 AllocateObject:
-	lea	(Dynamic_Object_RAM).w,a1 ; a1=object
-	move.w	#(Dynamic_Object_RAM_End-Dynamic_Object_RAM)/object_size-1,d0 ; search to end of table
+	jmp	(CPZAllocate18X).l
+	nop
+AllocateObjectContinue18X:
 	tst.w	(Two_player_mode).w
 	beq.s	+
 	move.w	#(Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size-1,d0 ; search to $BF00 exclusive
@@ -39409,8 +39412,8 @@ return_17FF8:
 
 ; loc_17FFA: ; allocObjectAfterCurrent: ; SingleObjLoad2:
 AllocateObjectAfterCurrent:
-	movea.l	a0,a1
-	move.w	#Dynamic_Object_RAM_End,d0	; $D000
+	jmp	(CPZAllocateAfter18X).l
+AllocateAfterContinue18X:
 	sub.w	a0,d0	; subtract current object location
     if object_size=$40
 	lsr.w	#object_size_bits,d0	; divide by $40
@@ -42363,8 +42366,8 @@ return_1A18C:
 ; ---------------------------------------------------------------------------
 ; loc_1A18E:
 Obj01_InWater:
-	move.w	(Water_Level_1).w,d0
-	cmp.w	y_pos(a0),d0	; is Sonic above the water?
+	jsr	(CoopWaterSurfaceCompare18W).l
+	nop	; preserve original addresses
 	bge.s	Obj01_OutWater	; if yes, branch
 
 	bset	#status.player.underwater,status(a0)	; set underwater flag
@@ -43337,8 +43340,7 @@ Sonic_Jump:
 	move.b	(Ctrl_1_Press_Logical).w,d0
 	andi.b	#button_B_mask|button_C_mask|button_A_mask,d0 ; is A, B or C pressed?
 	beq.w	return_1AAE6	; if not, return
-	moveq	#0,d0
-	move.b	angle(a0),d0
+	jsr	(CoopWaterSurfaceBeforeJump18W).l
 	addi.b	#$80,d0
 	bsr.w	CalcRoomOverHead
 	cmpi.w	#6,d1			; does Sonic have enough room to jump?
@@ -44730,7 +44732,7 @@ Obj01_ResetLevel_Part2:
 	; 16IV: a morte na agua limpa underwater, mas nao as estatisticas.
 	; Restaurar apenas CPZ2/2P, incluindo Super e Speed Shoes ativos.
 	jsr	(CPZ2P_RestoreSonicPhysics16IV).l
-	jsr	(CPZ2P_ResetAirAtRespawn16IY).l
+	jsr	(CPZRespawnPrepare18U).l
 	move.w	#0,restart_countdown(a0)
 
 return_1B31A:
@@ -46056,8 +46058,8 @@ return_1BF58:
 ; ---------------------------------------------------------------------------
 ; loc_1BF5A:
 Obj02_InWater:
-	move.w	(Water_Level_1).w,d0
-	cmp.w	y_pos(a0),d0	; is Sonic above the water?
+	jsr	(CoopWaterSurfaceCompare18W).l
+	nop	; preserve original addresses
 	bge.s	Obj02_OutWater	; if yes, branch
 
 	bset	#status.player.underwater,status(a0)	; set underwater flag
@@ -46910,8 +46912,7 @@ Tails_Jump:
 	move.b	(Ctrl_2_Press_Logical).w,d0
 	andi.b	#button_B_mask|button_C_mask|button_A_mask,d0 ; is A, B or C pressed?
 	beq.w	return_1C6C2	; if not, return
-	moveq	#0,d0
-	move.b	angle(a0),d0
+	jsr	(CoopWaterSurfaceBeforeJump18W).l
 	addi.b	#$80,d0
 	bsr.w	CalcRoomOverHead
 	cmpi.w	#6,d1		; does Tails have enough room to jump?
@@ -47843,7 +47844,7 @@ Obj02_ResetLevel_Part3:
 	move.w	#0,move_lock(a0)
 	; 16IV: evitar reaparecer com aceleracao/velocidade de agua.
 	jsr	(CPZ2P_RestoreTailsPhysics16IV).l
-	jsr	(CPZ2P_ResetAirAtRespawn16IY).l
+	jsr	(CPZRespawnPrepare18U).l
 
 return_1CD8E:
 	rts
@@ -55526,8 +55527,10 @@ Obj1D_Index:	offsetTable
 ; ===========================================================================
 ; loc_22428:
 Obj1D_Init:
-	addq.b	#2,routine(a0) ; => Obj1D_Wait
-	move.w	#-$480,y_vel(a0)
+	jmp	(CPZDropsInit18X).l
+	nop
+	nop
+CPZDropsInitContinue18X:
 	moveq	#0,d1
 	move.b	subtype(a0),d1
 	move.b	d1,d0
@@ -58510,9 +58513,11 @@ loc_24EE8:
 	bsr.s	loc_24EB8
 
 loc_24F04:
-	andi.b	#~standing_mask,status(a0)
-	jsrto	JmpTo9_AllocateObjectAfterCurrent
-	bne.s	loc_24F28
+	jmp	(OOZLaunchAllocate18S).l
+	nop
+	nop
+	nop
+OOZLaunchCopy18S:
 	moveq	#0,d0
 	move.w	#bytesToLcnt(objoff_2C),d1 ; Copy everything up until 'objoff_2C', which is where the sub-object's own scratch RAM begins.
 
@@ -58524,7 +58529,7 @@ loc_24F16:
 	move.w	(a0,d0.w),(a1,d0.w)
     endif
 
-	move.b	#6,routine(a1)
+	jsr	(OOZLaunchInit18S).l
 
 loc_24F28:
 	lea	(word_2507A).l,a4
@@ -58562,9 +58567,8 @@ Obj3D_InvisibleLauncher:
 ; ===========================================================================
 
 loc_24F74:
-	moveq	#0,d0
-	move.b	(a4),d0
-	move.w	off_24F80(pc,d0.w),d0
+	jsr	(OOZLaunchMode18S).l
+	nop
 	jmp	off_24F80(pc,d0.w)
 ; ===========================================================================
 off_24F80:	offsetTable
@@ -58635,8 +58639,8 @@ return_25034:
 ; ===========================================================================
 
 loc_25036:
-	_btst	#render_flags.on_screen,render_flags(a1)
-	_bne.s	Obj3D_MoveCharacter
+	jmp	(OOZLaunchTravel18S).l
+OOZLaunchRelease18S:
 	move.b	#0,obj_control(a1)
 	bset	#status.player.in_air,status(a1)
 	bclr	#status.player.on_object,status(a1)
@@ -58683,7 +58687,10 @@ word_2507A:
 Obj3D_MapUnc_250BA:	include "mappings/sprite/obj3D.asm"
 ; ===========================================================================
 
-	jmpTos JmpTo14_DisplaySprite,JmpTo26_DeleteObject,JmpTo13_MarkObjGone,JmpTo9_AllocateObjectAfterCurrent,JmpTo3_MarkObjGone3,JmpTo22_Adjust2PArtPointer,JmpTo2_BreakObjectToPieces,JmpTo7_SolidObject,JmpTo10_ObjectMove
+	jmpTos JmpTo14_DisplaySprite,JmpTo26_DeleteObject,JmpTo13_MarkObjGone,JmpTo9_AllocateObjectAfterCurrent
+JmpTo3_MarkObjGone3:
+	jmp (OOZLaunchIdle18S).l
+	jmpTos JmpTo22_Adjust2PArtPointer,JmpTo2_BreakObjectToPieces,JmpTo7_SolidObject,JmpTo10_ObjectMove
 
 
 
@@ -58774,9 +58781,8 @@ Obj48_Main:
 	moveq	#objoff_36,d2
 
 loc_252DC:
-	moveq	#0,d0
-	move.b	(a4),d0
-	move.w	Obj48_Modes(pc,d0.w),d0
+	jsr	(OOZBallMode18S).l
+	nop
 	jmp	Obj48_Modes(pc,d0.w)
 ; ===========================================================================
 ; off_252E8:
@@ -58820,7 +58826,7 @@ loc_252F0:
     endif
 	addi.l	#Object_RAM,d0
 	movea.l	d0,a3	; a3=object
-	move.b	#0,(a3,d2.w)
+	jsr	(OOZBallTransfer18S).l
 +
     if object_size<>$40
 	moveq	#0,d0 ; Clear the high word for the coming division.
@@ -58922,8 +58928,8 @@ word_25464:
 ; ===========================================================================
 
 loc_25474:
-	_btst	#render_flags.on_screen,render_flags(a1)
-	_bne.s	loc_25492
+	jmp	(OOZBallTravel18S).l
+OOZBallRelease18S:
 	move.b	#0,obj_control(a1)
 	bset	#status.player.in_air,status(a1)
 	bclr	#status.player.on_object,status(a1)
@@ -61988,7 +61994,7 @@ Obj6B_Main:
 	beq.s	.cpzOtherZone16GL
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
 	bne.s	.cpzOtherZone16GL
-	jmp	(MarkObjGone_P2).l
+	jmp	(DisplaySprite).l
 .cpzOtherZone16GL:
 	jmpto	JmpTo4_MarkObjGone2
 ; ===========================================================================
@@ -63618,8 +63624,8 @@ Obj78_Index:	offsetTable
 ; ===========================================================================
 ; loc_291E8:
 Obj78_Init:
-	addq.b	#2,routine(a0)
-	moveq	#objoff_34,d3
+	jmp	(CPZStairInit18X).l
+CPZStairInitContinue18X:
 	moveq	#2,d4
 	btst	#status.npc.x_flip,status(a0)
 	beq.s	+
@@ -63834,8 +63840,11 @@ Obj7A_Properties:
 ; ===========================================================================
 ; loc_293CC:
 Obj7A_Init:
-	addq.b	#2,routine(a0)
-	move.l	#Obj7A_MapUnc_29564,mappings(a0)
+	jmp	(CPZFloatInit18X).l
+	nop
+	nop
+	nop
+CPZFloatInitContinue18X:
 	move.w	#make_art_tile(ArtTile_ArtNem_CPZStairBlock,3,1),art_tile(a0)
 	cmpi.b	#mystic_cave_zone,(Current_Zone).w
 	bne.s	+
@@ -71706,8 +71715,10 @@ loc_2F3A2:	; Obj56_VehicleMain_SubA_0:
 .bossTileOriginal_chop_0:
 	jsrto	JmpTo9_Adjust2PArtPointer2
 	move.b	#1<<render_flags.level_fg,render_flags(a1)
-	move.b	#$20,width_pixels(a1)
-	move.b	#3,priority(a1)
+	jsr	(EHZEscapePropeller18R).l
+	nop
+	nop
+	nop
 	move.l	x_pos(a0),x_pos(a1)
 	move.l	y_pos(a0),y_pos(a1)
 	addi.w	#$C,y_pos(a1)
@@ -85704,11 +85715,11 @@ ObjA7_Index:	offsetTable
 ; ===========================================================================
 ; loc_38DCC:
 ObjA7_Init:
-	; 16GL Step 8: Grabber 2P custom 8x16 art/mappings only.
-	tst.w	(Two_player_mode).w
-	beq.s	.cpzGrabber1P16GL
-	move.b	#$B4,subtype(a0)
-.cpzGrabber1P16GL:
+	jmp	(CPZGrabberInit18X).l
+	nop
+	nop
+	nop
+GrabberInitContinue18X:
 	bsr.w	LoadSubObject
 	move.w	#-$40,d0
 	btst	#render_flags.x_flip,render_flags(a0)
@@ -85732,16 +85743,24 @@ ObjA7_Main:
 	move.w	off_38E46(pc,d0.w),d1
 	jsr	off_38E46(pc,d1.w)
 	jsrto	JmpTo26_ObjectMove
-	moveq	#0,d0
-	moveq	#$10,d1
-	movea.w	objoff_3C(a0),a1 ; a1=object
-	bsr.w	Obj_AlignChildXY
-	movea.w	parent(a0),a1 ; a1=object
-	move.w	x_pos(a0),x_pos(a1)
-	movea.w	objoff_3A(a0),a1 ; a1=object
-	move.w	x_pos(a0),x_pos(a1)
-	lea	objoff_3A(a0),a2 ; a2=object
-	bra.w	loc_39182
+	jmp	(CPZGrabberAlign18X).l
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
+	nop
 ; ===========================================================================
 off_38E46:	offsetTable
 		offsetTableEntry.w loc_38E52	;  0
@@ -105022,7 +105041,7 @@ ARZMobileLoad16VJ:
 .loaded:
 	jmp (ChkLoadObj_2P_LoadData).l
 .original:
-	jmp (ARZGrounderLoad16VI).l
+	jmp (OOZLayoutLoad18S).l
 	even
 
 ; Dynamic mobile enemies survive outside their original chunk until outside both camera ranges.
@@ -112246,16 +112265,15 @@ FlatScroll4_17K:
     nop
     even
 
-; 17L: RIGHT+A+B+START -> CPZ2 normal spawn; LEFT+A+B+START -> old water test.
-; No emeralds or rings granted, as for the old water chord. Title already clears FF61.
+; 18P: RIGHT+A+B+START -> CPZ2 normal spawn, two emeralds, 4/2 lives.
+; Other title combinations and normal campaign are unchanged.
 CPZTitleStart17L:
     cmpi.b #button_right_mask|button_A_mask|button_B_mask,d0
     bne.s .stock
     move.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
     clr.b (Current_Zone_2P).w
     move.b #1,(Current_Act_2P).w
-    clr.b ($FFFFFF61).w
-    rts
+    jmp (CPZLifeTest18P).l
 .stock:
     jmp (MTZ2P_Title16WU).l
     even
@@ -112824,7 +112842,7 @@ ArenaShortcutStart17N:
     bne.s .stock
     move.w #$29E0,d1
     move.w #$04DC,d0
-    bra.s .start
+    bra.s .setPosition ; 18Z: preserve flag until post-init shield grant
 .ooz:
     cmpi.b #13,($FFFFFF61).w
     bne.s .stock
@@ -112834,6 +112852,7 @@ ArenaShortcutStart17N:
     move.w #$0239,d0
 .start:
     clr.b ($FFFFFF61).w
+.setPosition:
     move.w d1,(MainCharacter+x_pos).w
     move.w d0,(MainCharacter+y_pos).w
     rts
@@ -114469,6 +114488,1097 @@ CNZWallPatchChunk18M:
 .done:
     movem.l (sp)+,d0-d7/a0-a6
     rts
+    even
+
+; 18O: LEFT+C+START on 2P title only. MTZ3 before arena gate.
+; One-shot spawn flag; original checkpoints, boss, camera, rings and other chords unchanged.
+MTZBossTestTitle18N:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_left_mask|button_C_mask,d0
+    bne.w .stock
+    move.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    move.b #14,($FFFFFF61).w
+    rts
+.stock:
+    jmp (ArenaTitle17N).l
+MTZBossTestSpawn18N:
+    tst.w (Two_player_mode).w
+    beq.w .stock2
+    cmpi.b #14,($FFFFFF61).w
+    bne.w .stock2
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    bne.w .stock2
+    clr.b ($FFFFFF61).w
+    move.w #$2A20,d1
+    move.w #$04AD,d0
+    move.w d1,(MainCharacter+x_pos).w
+    move.w d0,(MainCharacter+y_pos).w
+    rts
+.stock2:
+    jmp (ArenaShortcutStart17N).l
+    even
+
+; 18P: title-only CPZ2 test; no respawn hook or persistent test flag.
+CPZLifeTest18P:
+    clr.b ($FFFFFF61).w
+    move.b #4,(Life_count).w
+    move.b #2,(Life_count_2P).w
+    move.b #2,(Emerald_count).w
+    move.l #$01010000,(Got_Emeralds_array).w
+    clr.l (Got_Emeralds_array+4).w
+    move.w #$0200,(Current_Special_StageAndAct).w
+    rts
+    even
+
+ ; 18Q: RIGHT+B+C+START on 2 PLAYERS only. B+C alone remains HTZ2.
+OOZLifeTestGate18Q:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_B_mask|button_C_mask,d0
+    beq.s .done
+    cmpi.b #button_left_mask|button_B_mask|button_C_mask,d0
+.done:
+    rts
+OOZLifeTestTitle18Q:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask|button_B_mask|button_C_mask,d0
+    bne.s .stock
+    move.w #oil_ocean_zone_act_2,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    move.b #1,(Current_Act_2P).w
+    clr.b ($FFFFFF61).w
+    move.b #10,(Life_count).w
+    move.b #3,(Life_count_2P).w
+    move.b #7,(Emerald_count).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.stock:
+    jmp (MTZBossTestTitle18N).l
+    even
+
+; 18R: EHZ escape propeller only. Lost rings use priority 3 and can
+; crowd the SAT / scanline. Submit the blades with priority 2 in 2P,
+; without changing ring objects, art, palettes or the capsule sequence.
+; Frame 1/5 reaches +82px (x=$32 plus 32px); use a symmetric
+; 82px culling radius so a visible blade is not dropped at screen edges.
+; Preserve the original 1P initialization exactly.
+EHZEscapePropeller18R:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    move.b #$52,width_pixels(a1)
+    move.b #2,priority(a1)
+    rts
+.stock:
+    move.b #$20,width_pixels(a1)
+    move.b #3,priority(a1)
+    rts
+    even
+
+; 18S: OOZ1 split-screen launcher lifetime and signpost protection.
+OOZAct1Title18S:
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_right_mask,d0
+    bne.s .stock
+    move.w #oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    clr.b ($FFFFFF61).w
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.stock:
+    jmp (OOZLifeTestTitle18Q).l
+
+OOZAct1Check18S:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.w #oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+    rts
+.no:
+    moveq #1,d0
+    rts
+
+; Long launcher routes can exceed the origin camera block's lifetime.
+; Use tracked dynamic slots; retain normal block fallback when full.
+; Signpost stays in dynamic RAM if possible, without duplicate instances.
+OOZLayoutLoad18S:
+    cmpi.w #oil_ocean_zone_act_1,(Current_ZoneAndAct).w
+    bne.w .stock
+    cmpi.b #ObjID_LauncherBall,4(a0)
+    bne.s .sign
+    tst.b 2(a0)
+    bpl.w .stock
+    jsr (AllocateObject).l
+    beq.s .load
+    jsr (AllocateObject_2P).l
+    beq.s .load
+    bclr #7,2(a2,d2.w)
+    moveq #1,d0
+    rts
+.sign:
+    cmpi.b #ObjID_Signpost,4(a0)
+    bne.s .stock
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+.scan:
+    cmpi.b #ObjID_Signpost,id(a1)
+    bne.s .next
+    move.w x_pos(a1),d1
+    cmp.w (a0),d1
+    beq.s .already
+.next:
+    lea next_object(a1),a1
+    dbf d0,.scan
+    jsr (AllocateObject).l
+    beq.s .load
+    bra.s .stock
+.already:
+    addq.w #6,a0
+    moveq #0,d0
+    rts
+.load:
+    jmp (ChkLoadObj_2P_LoadData).l
+.stock:
+    jmp (ARZGrounderLoad16VI).l
+
+; Temporary launcher/fragment allocation must not occupy camera blocks.
+OOZLaunchAllocate18S:
+    andi.b #~standing_mask,status(a0)
+    bsr.w OOZAct1Check18S
+    bne.s .stock
+    jsr (AllocateObject).l
+    beq.s .copy
+    jmp (MarkObjGone).l
+.stock:
+    jsr (AllocateObjectAfterCurrent).l
+    beq.s .copy
+    jmp (loc_24F28).l
+.copy:
+    jmp (OOZLaunchCopy18S).l
+OOZLaunchInit18S:
+    move.b #6,routine(a1)
+    bsr.w OOZAct1Check18S
+    bne.s .done
+    clr.b respawn_index(a1)
+.done:
+    rts
+OOZFragments18S:
+    cmpi.b #ObjID_OOZLauncher,id(a0)
+    bne.s .stock
+    bsr.w OOZAct1Check18S
+    bne.s .stock
+    jsr (AllocateObject).l
+    bra.s .check
+.stock:
+    jsr (AllocateObjectAfterCurrent).l
+.check:
+    bne.s .done
+    addq.w #8,a3
+    jmp (BreakObjectToPieces_InitObject).l
+.done:
+    jmp (loc_15E82).l
+OOZLaunchIdle18S:
+    bsr.w OOZAct1Check18S
+    bne.s .stock
+    move.w x_pos(a0),d0
+    andi.w #$FF00,d0
+    addi.w #$100,d0
+    move.w d0,d1
+    sub.w (Camera_X_pos_coarse).w,d0
+    cmpi.w #$300,d0
+    bls.s .keep
+    sub.w (Camera_X_pos_coarse_P2).w,d1
+    cmpi.w #$300,d1
+    bls.s .keep
+    jmp (DeleteObject).l
+.keep:
+    rts
+.stock:
+    jmp (MarkObjGone3).l
+
+; Validate movement ownership independently. State 6 is a cooldown.
+OOZLaunchMode18S:
+    bsr.w OOZAct1Check18S
+    bne.s .dispatch
+    cmpi.b #2,(a4)
+    bne.s .dispatch
+    bsr.w OOZOwnerValid18S
+    beq.s .dispatch
+    clr.b (a4)
+.dispatch:
+    moveq #0,d0
+    move.b (a4),d0
+    move.l a3,-(sp)
+    lea (off_24F80).l,a3
+    move.w (a3,d0.w),d0
+    movea.l (sp)+,a3
+    rts
+OOZBallMode18S:
+    bsr.w OOZAct1Check18S
+    bne.s .dispatch
+    cmpi.b #2,(a4)
+    beq.s .owner
+    cmpi.b #4,(a4)
+    bne.s .dispatch
+.owner:
+    bsr.w OOZOwnerValid18S
+    beq.s .dispatch
+    clr.b (a4)
+.dispatch:
+    moveq #0,d0
+    move.b (a4),d0
+    move.l a3,-(sp)
+    lea (Obj48_Modes).l,a3
+    move.w (a3,d0.w),d0
+    movea.l (sp)+,a3
+    rts
+OOZOwnerValid18S:
+    cmpi.b #2,routine(a1)
+    bne.s .no
+    cmpi.b #$81,obj_control(a1)
+    bne.s .no
+    btst #status.player.on_object,status(a1)
+    beq.s .no
+    move.w a0,d0
+    subi.w #Object_RAM,d0
+    lsr.w #object_size_bits,d0
+    cmp.b interact(a1),d0
+    rts
+.no:
+    moveq #1,d0
+    rts
+OOZBallTransfer18S:
+    bsr.w OOZAct1Check18S
+    bne.s .clear
+    cmpi.b #$81,obj_control(a1)
+    bne.s .done
+    cmpa.l #Dynamic_Object_RAM,a3
+    blo.s .done
+    cmpa.l #Dynamic_Object_RAM_End,a3
+    bhs.s .done
+    cmpi.b #ObjID_LauncherBall,id(a3)
+    bne.s .block
+    cmpi.b #2,routine(a3)
+    bne.s .done
+    bra.s .clear
+.block:
+    cmpi.b #ObjID_OOZLauncher,id(a3)
+    bne.s .done
+    cmpi.b #6,routine(a3)
+    bne.s .done
+.clear:
+    move.b #0,(a3,d2.w)
+.done:
+    rts
+    even
+
+; Do not detach a player solely because a split-screen render flag was
+; absent this frame. Bound the movement by the verified layout distances.
+OOZLaunchTravel18S:
+    bsr.w OOZAct1Check18S
+    bne.s .stock
+    move.w #$200,d0
+    bsr.s OOZTravelRange18S
+    bhi.s .release
+    jmp (Obj3D_MoveCharacter).l
+.stock:
+    tst.b render_flags(a1)
+    bmi.s .move
+.release:
+    jmp (OOZLaunchRelease18S).l
+.move:
+    jmp (Obj3D_MoveCharacter).l
+OOZBallTravel18S:
+    bsr.w OOZAct1Check18S
+    bne.s .stock
+    move.w #$440,d0
+    bsr.s OOZTravelRange18S
+    bhi.s .release
+    jmp (loc_25492).l
+.stock:
+    tst.b render_flags(a1)
+    bmi.s .move
+.release:
+    jmp (OOZBallRelease18S).l
+.move:
+    jmp (loc_25492).l
+OOZTravelRange18S:
+    move.w x_pos(a1),d1
+    sub.w x_pos(a0),d1
+    bpl.s .xpos
+    neg.w d1
+.xpos:
+    cmp.w d0,d1
+    bhi.s .done
+    move.w y_pos(a1),d1
+    sub.w y_pos(a0),d1
+    bpl.s .ypos
+    neg.w d1
+.ypos:
+    cmp.w d0,d1
+.done:
+    rts
+    even
+
+
+; 18U: CPZ2 pre-boss death floor and camera bounds must be local.
+; Native level max Y=$720; checkpoint 3 is at ($1180,$628).
+; The old shared $4A0 limit killed a player below $580 anywhere in the act.
+; Keep established boss framing from resize state 4 onward.
+CPZ2ApproachDepth18U:
+    cmpi.w #$2A00,(MainCharacter+x_pos).w
+    bhs.s .sonicApproach
+    move.w #$720,(Camera_Max_Y_pos_target).w
+    move.w #$720,(Camera_Max_Y_pos).w
+    bra.s .tails
+.sonicApproach:
+    move.w #$4A0,(Camera_Max_Y_pos_target).w
+.tails:
+    cmpi.w #$2A00,(Sidekick+x_pos).w
+    bhs.s .tailsApproach
+    move.w #$720,(Tails_Max_Y_pos).w
+    rts
+.tailsApproach:
+    ; If a viewport was below the approach bound, ease the reduction
+    ; rather than forcing a large jump in incremental tile streaming.
+    move.w (Camera_Y_pos_P2).w,d0
+    cmpi.w #$4A2,d0
+    bls.s .tailsAtApproach
+    subq.w #2,d0
+    move.w d0,(Tails_Max_Y_pos).w
+    rts
+.tailsAtApproach:
+    move.w #$4A0,(Tails_Max_Y_pos).w
+    rts
+
+; The native split-screen P2 minimum is overwritten with current camera X
+; every frame. During a CPZ checkpoint return only, allow the returning
+; camera to travel left. Use its own boundary pointer; never the partner's.
+CPZRespawnScroll18U:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    bne.s .stock
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    bhs.s .stock
+    cmpi.b #$A,routine(a0)
+    bne.s .stock
+    clr.w Camera_Min_X_pos-Camera_Boundaries(a2)
+.stock:
+    jmp (ArenaOOZLatch17N).l
+
+; Before a normal CPZ checkpoint return, discard stale camera look/lag and
+; restore the returning player's own original depth immediately. Do not
+; change the selected checkpoint, lives, powers, air logic or boss return.
+CPZRespawnPrepare18U:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    bne.s .stock
+    cmpi.b #4,(Dynamic_Resize_Routine).w
+    bhs.s .stock
+    cmpa.w #Sidekick,a0
+    beq.s .tails
+    clr.w (Camera_Min_X_pos).w
+    clr.w (Horiz_scroll_delay_val).w
+    move.w #(screen_height/2)-16,(Camera_Y_pos_bias).w
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    cmpi.w #$2A00,x_pos(a0)
+    bhs.s .stock
+    move.w #$720,(Camera_Max_Y_pos).w
+    move.w #$720,(Camera_Max_Y_pos_target).w
+    bra.s .stock
+.tails:
+    clr.w (Tails_Min_X_pos).w
+    clr.w (Horiz_scroll_delay_val_P2).w
+    move.w #(screen_height/2)-16,(Camera_Y_pos_bias_P2).w
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    cmpi.w #$2A00,x_pos(a0)
+    bhs.s .stock
+    move.w #$720,(Tails_Max_Y_pos).w
+.stock:
+    jmp (CPZ2P_ResetAirAtRespawn16IY).l
+    even
+
+
+; 18W: extend the 18V surface fix to all water-enabled cooperative levels.
+; Grounded jump changes the collision center DOWN by 5 (Sonic) / 1
+; (Tails) pixel(s) before actual upward movement. Native post-movement
+; water detection interprets this as entry and quarters the launch speed.
+; No extra RAM, no modified water level, gravity, or native jump constants.
+; Return CCR from CMP exactly as original caller expects (BGE = dry).
+CoopWaterSurfaceCompare18W:
+    move.w (Water_Level_1).w,d0
+    cmp.w y_pos(a0),d0
+    bge.s .compare
+    tst.w (Two_player_mode).w
+    beq.s .compare
+    tst.b (Water_flag).w
+    beq.s .compare
+    cmpi.b #2,routine(a0)
+    bne.s .compare
+    btst #status.player.underwater,status(a0)
+    bne.s .compare
+    btst #status.player.in_air,status(a0)
+    beq.s .compare
+    btst #0,jumping(a0)
+    beq.s .compare
+    tst.w y_vel(a0)
+    bpl.s .compare
+    cmpa.w #MainCharacter,a0
+    bne.s .tails
+    addq.w #5,d0
+    bra.s .compare
+.tails:
+    addq.w #1,d0
+.compare:
+    cmp.w y_pos(a0),d0
+    rts
+
+; Platforms can move a grounded player after his water test. Refresh a
+; mismatched flag before the jump chooses its strength; use the stock
+; water transition so speed/air/splash/Super behavior remains consistent.
+; Reproduce the two overwritten instructions on every path.
+CoopWaterSurfaceBeforeJump18W:
+    tst.w (Two_player_mode).w
+    beq.s .done
+    tst.b (Water_flag).w
+    beq.s .done
+    cmpi.b #2,routine(a0)
+    bne.s .done
+    btst #status.player.in_air,status(a0)
+    bne.s .done
+    move.w (Water_Level_1).w,d0
+    cmp.w y_pos(a0),d0
+    bge.s .dry
+    btst #status.player.underwater,status(a0)
+    bne.s .done
+    bra.s .refresh
+.dry:
+    btst #status.player.underwater,status(a0)
+    beq.s .done
+.refresh:
+    movem.l d1-d7/a1-a6,-(sp)
+    cmpa.w #MainCharacter,a0
+    bne.s .refreshTails
+    jsr (Sonic_Water).l
+    bra.s .restore
+.refreshTails:
+    jsr (Tails_Water).l
+.restore:
+    movem.l (sp)+,d1-d7/a1-a6
+.done:
+    moveq #0,d0
+    move.b angle(a0),d0
+    rts
+    even
+
+; 18X: CPZ cooperative object ownership. Existing object RAM only.
+; Six reserved slots: metadata only at $28-$3F, leaving collision fields zero.
+; 106 usable slots. 40 normal dynamic slots unchanged.
+CPZPoolEnd18X = Dynamic_Object_RAM_End-6*object_size
+CPZOwnerA18X = CPZPoolEnd18X
+CPZCursors18X = Dynamic_Object_RAM_End-object_size+$28
+CPZRetry18X = CPZPoolEnd18X+4*object_size+$3F
+
+CPZZone18X:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    rts
+.no:
+    cmpi.w #1,(Two_player_mode).w
+    rts
+
+CPZPoolActive18X:
+    tst.w (Two_player_mode).w
+    beq.s .no
+    cmpi.b #chemical_plant_zone,(Current_Zone).w
+    bne.s .done
+    cmpi.b #GameModeID_Level,(Game_Mode).w
+    beq.s .done
+    cmpi.b #GameModeID_Level|GameModeID_TitleCard,(Game_Mode).w
+    beq.s .done
+    cmpi.b #GameModeID_Demo,(Game_Mode).w
+    beq.s .done
+    cmpi.b #GameModeID_Demo|GameModeID_TitleCard,(Game_Mode).w
+.done:
+    rts
+.no:
+    cmpi.w #1,(Two_player_mode).w
+    rts
+CPZOrMTZ18X:
+    bsr.s CPZZone18X
+    beq.s .done
+    jmp (MTZ2P_IsZone16WU).l
+.done:
+    rts
+CoopSectorManager18X:
+    bsr.s CPZZone18X
+    beq.w CPZSectorManager18X
+    jmp (MTZ2P_ObjectsManager16XD).l
+
+; a1 = live pool slot. Metadata never touches ID or collision fields.
+CPZOwnerPtr18X:
+    move.w a1,d0
+    subi.w #Dynamic_Object_RAM,d0
+    lsr.w #object_size_bits,d0
+    lea (CPZOwnerA18X+$28).w,a2
+.loop:
+    cmpi.w #24,d0
+    blo.s .address
+    subi.w #24,d0
+    lea object_size(a2),a2
+    bra.s .loop
+.address:
+    adda.w d0,a2
+    rts
+; d1.b = owner, a1 = allocated slot. Returns Z (success).
+CPZSetOwner18X:
+    movem.l d0/a2,-(sp)
+    bsr.s CPZOwnerPtr18X
+    move.b d1,(a2)
+    movem.l (sp)+,d0/a2
+    tst.b id(a1)
+    rts
+CPZFindAny18X:
+    lea (Dynamic_Object_RAM_2P_End).w,a1
+    moveq #((CPZPoolEnd18X-Dynamic_Object_RAM_2P_End)/object_size)-1,d0
+    bsr.s CPZScanFree18X
+    beq.s .done
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+    bsr.s CPZScanFree18X
+.done:
+    rts
+CPZScanFree18X:
+    tst.b id(a1)
+    beq.s .done
+    lea next_object(a1),a1
+    dbf d0,CPZScanFree18X
+    moveq #1,d0
+.done:
+    rts
+
+; AllocateObject: preserve the native 40-slot dynamic search and erase
+; any old owner on reuse. The 1P and other-zone paths are stock.
+CPZAllocate18X:
+    bsr.w CPZPoolActive18X
+    beq.s .cpz
+    lea (Dynamic_Object_RAM).w,a1
+    move.w #((Dynamic_Object_RAM_End-Dynamic_Object_RAM)/object_size)-1,d0
+    jmp (AllocateObjectContinue18X).l
+.cpz:
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_2P_End-Dynamic_Object_RAM)/object_size)-1,d0
+    bsr.s CPZScanFree18X
+    bne.s .done
+    movem.l d1,-(sp)
+    moveq #0,d1
+    bsr.s CPZSetOwner18X
+    movem.l (sp)+,d1
+.done:
+    rts
+
+; Native AfterCurrent crossed sector boundaries and created dangling links.
+; Keep the parent's owner on every allocation, regardless of physical slot.
+; Prefer forward allocation for normal parent-before-child update ordering.
+CPZAllocateAfter18X:
+    bsr.w CPZPoolActive18X
+    beq.s .cpz
+    movea.l a0,a1
+    move.w #Dynamic_Object_RAM_End,d0
+    jmp (AllocateAfterContinue18X).l
+.cpz:
+    movem.l d1/a2,-(sp)
+    moveq #0,d1
+    movea.l a0,a1
+    cmpa.w #Dynamic_Object_RAM,a1
+    blo.s .any
+    cmpa.w #CPZPoolEnd18X,a1
+    bhs.s .any
+    bsr.w CPZOwnerPtr18X
+    move.b (a2),d1
+    lea next_object(a0),a1
+    move.w #CPZPoolEnd18X,d0
+    sub.w a1,d0
+    lsr.w #object_size_bits,d0
+    subq.w #1,d0
+    bmi.s .any
+    bsr.w CPZScanFree18X
+    beq.s .found
+.any:
+    bsr.w CPZFindAny18X
+    bne.s .done
+.found:
+    bsr.w CPZSetOwner18X
+.done:
+    movem.l (sp)+,d1/a2
+    rts
+
+; Z if d6 sector is wanted by either camera. No registers modified.
+CPZSectorWanted18X:
+    cmp.b (Player_1_loaded_object_blocks).w,d6
+    beq.s .done
+    cmp.b (Player_1_loaded_object_blocks+1).w,d6
+    beq.s .done
+    cmp.b (Player_1_loaded_object_blocks+2).w,d6
+    beq.s .done
+    cmp.b (Player_2_loaded_object_blocks).w,d6
+    beq.s .done
+    cmp.b (Player_2_loaded_object_blocks+1).w,d6
+    beq.s .done
+    cmp.b (Player_2_loaded_object_blocks+2).w,d6
+.done:
+    rts
+
+CPZSectorManager18X:
+    movem.l d0-d7/a0-a6,-(sp)
+    move.w (Camera_X_pos).w,d0
+    andi.w #$FF00,d0
+    move.w d0,(Camera_X_pos_coarse).w
+    lsr.w #8,d0
+    move.w (Camera_X_pos_P2).w,d1
+    andi.w #$FF00,d1
+    move.w d1,(Camera_X_pos_coarse_P2).w
+    lsr.w #8,d1
+    cmp.w (Camera_X_pos_last).w,d0
+    bne.s .changed
+    cmp.w (Camera_X_pos_last_P2).w,d1
+    bne.s .changed
+    tst.b (CPZRetry18X).w
+    beq.w .done
+    move.b (Level_frame_counter+1).w,d0
+    andi.b #7,d0
+    bne.w .done
+    bra.s .service
+.changed:
+    move.w d0,(Camera_X_pos_last).w
+    move.w d1,(Camera_X_pos_last_P2).w
+    lea (Player_1_loaded_object_blocks).w,a0
+    move.b d0,(a0)+
+    addq.b #1,d0
+    move.b d0,(a0)+
+    addq.b #1,d0
+    move.b d0,(a0)+
+    move.b d1,(a0)+
+    addq.b #1,d1
+    move.b d1,(a0)+
+    addq.b #1,d1
+    move.b d1,(a0)
+.service:
+    clr.b (CPZRetry18X).w
+    bsr.w CPZUnloadOwners18X
+    ; Free the six logical sector records (not fixed physical blocks).
+    lea (Object_RAM_block_indices).w,a4
+    moveq #5,d7
+.forget:
+    moveq #0,d6
+    move.b (a4),d6
+    bmi.s .forgetNext
+    bsr.w CPZSectorWanted18X
+    beq.s .forgetNext
+    st.b (a4)
+.forgetNext:
+    addq.w #1,a4
+    dbf d7,.forget
+    ; Register new desired sectors once. Set their exact layout cursors.
+    lea (Player_1_loaded_object_blocks).w,a0
+    moveq #5,d7
+.register:
+    moveq #0,d6
+    move.b (a0)+,d6
+    lea (Object_RAM_block_indices).w,a4
+    lea (CPZCursors18X).w,a5
+    moveq #5,d5
+    suba.l a3,a3
+.find:
+    cmp.b (a4),d6
+    beq.s .registerNext
+    tst.b (a4)
+    bpl.s .nextRecord
+    cmpa.w #0,a3
+    bne.s .nextRecord
+    movea.l a4,a3
+    movea.l a5,a2
+.nextRecord:
+    addq.w #1,a4
+    addq.w #4,a5
+    dbf d5,.find
+    cmpa.w #0,a3
+    beq.s .registerNext
+    move.b d6,(a3)
+    bsr.w CPZSectorCursor18X
+.registerNext:
+    dbf d7,.register
+    ; Load pending placements. Retry a failed allocation without losing
+    ; the cursor or setting the respawn bit prematurely.
+    lea (Object_RAM_block_indices).w,a4
+    lea (CPZCursors18X).w,a5
+    lea (Object_Respawn_Table).w,a2
+    lea (Objects_CPZ1_2P_16FW).l,a6
+    tst.b (Current_Act).w
+    beq.s .listReady
+    lea (Objects_CPZ2_2P_16FW).l,a6
+.listReady:
+    moveq #5,d7
+.load:
+    moveq #0,d6
+    move.b (a4)+,d6
+    bmi.s .loadNext
+    cmpi.w #$FFFF,(a5)
+    beq.s .loadNext
+    bsr.w CPZLoadSector18X
+.loadNext:
+    addq.w #4,a5
+    dbf d7,.load
+.done:
+    movem.l (sp)+,d0-d7/a0-a6
+    rts
+
+CPZSectorCursor18X:
+    lea (Objects_CPZ1_2P_16FW).l,a6
+    tst.b (Current_Act).w
+    beq.s .list
+    lea (Objects_CPZ2_2P_16FW).l,a6
+.list:
+    movea.l a6,a1
+    moveq #1,d0
+.scan:
+    cmpi.w #$FFFF,(a1)
+    beq.s .empty
+    cmp.b (a1),d6
+    beq.s .found
+    bcs.s .empty
+    tst.b 2(a1)
+    bpl.s .next
+    addq.w #1,d0
+.next:
+    addq.w #6,a1
+    bra.s .scan
+.found:
+    move.w d0,2(a2)
+    move.l a1,d0
+    sub.l a6,d0
+    move.w d0,(a2)
+    rts
+.empty:
+    move.w #$FFFF,(a2)
+    rts
+
+CPZLoadSector18X:
+    movea.l a6,a0
+    adda.w (a5),a0
+    move.w 2(a5),d2
+.entry:
+    cmpi.w #$FFFF,(a0)
+    beq.s .complete
+    cmp.b (a0),d6
+    bne.s .complete
+    tst.b 2(a0)
+    bpl.s .allocate
+    btst #7,2(a2,d2.w)
+    bne.s .skip
+.allocate:
+    bsr.w CPZFindAny18X
+    bne.s .retry
+    move.w d6,d1
+    addq.b #1,d1
+    bsr.w CPZSetOwner18X
+    tst.b 2(a0)
+    bpl.s .load
+    bset #7,2(a2,d2.w)
+.load:
+    move.l a0,-(sp)
+    jsr (ChkLoadObj_2P_LoadData).l
+    movea.l (sp)+,a0
+.skip:
+    tst.b 2(a0)
+    bpl.s .next
+    addq.w #1,d2
+.next:
+    addq.w #6,a0
+    bra.s .entry
+.retry:
+    move.l a0,d0
+    sub.l a6,d0
+    move.w d0,(a5)
+    move.w d2,2(a5)
+    st.b (CPZRetry18X).w
+    rts
+.complete:
+    move.w #$FFFF,(a5)
+    rts
+
+CPZUnloadOwners18X:
+    lea (Dynamic_Object_RAM).w,a1
+    lea (CPZOwnerA18X+$28).w,a3
+    lea (Object_Respawn_Table).w,a2
+    moveq #((CPZPoolEnd18X-Dynamic_Object_RAM)/object_size)-1,d7
+.loop:
+    moveq #0,d6
+    move.b (a3),d6
+    beq.s .next
+    tst.b id(a1)
+    beq.s .clearTag
+    subq.b #1,d6
+    bsr.w CPZSectorWanted18X
+    beq.s .next
+    ; Pin active CPZ tubes until both travellers are released.
+    cmpi.b #ObjID_CPZSpinTube,id(a1)
+    bne.s .remove
+    move.b objoff_2C(a1),d0
+    cmpi.b #2,d0
+    beq.s .pin
+    cmpi.b #4,d0
+    beq.s .pin
+    move.b objoff_36(a1),d0
+    cmpi.b #2,d0
+    beq.s .pin
+    cmpi.b #4,d0
+    bne.s .remove
+.pin:
+    st.b (CPZRetry18X).w
+    bra.s .next
+.remove:
+    bsr.w CPZReleaseOwner18X
+    moveq #0,d0
+    move.b respawn_index(a1),d0
+    beq.s .erase
+    bclr #7,2(a2,d0.w)
+.erase:
+    movea.l a1,a0
+    moveq #0,d0
+    moveq #15,d1
+.zero:
+    move.l d0,(a0)+
+    dbf d1,.zero
+.clearTag:
+    clr.b (a3)
+.next:
+    lea next_object(a1),a1
+    addq.w #1,a3
+    move.w a3,d0
+    andi.w #$3F,d0
+    bne.s .advance
+    lea $28(a3),a3
+.advance:
+    dbf d7,.loop
+    rts
+
+; Detach only the character actually standing on the departing slot.
+; Grabber unload also releases its own captive (never the other player).
+CPZReleaseOwner18X:
+    move.w a1,d0
+    subi.w #Object_RAM,d0
+    lsr.w #object_size_bits,d0
+    lea (MainCharacter).w,a0
+    bsr.s .detach
+    lea (Sidekick).w,a0
+    bsr.s .detach
+    cmpi.b #ObjID_Grabber,id(a1)
+    bne.s .done
+    tst.b objoff_30(a1)
+    beq.s .done
+    move.w objoff_32(a1),d0
+    cmpi.w #MainCharacter,d0
+    beq.s .captive
+    cmpi.w #Sidekick,d0
+    bne.s .done
+.captive:
+    movea.w d0,a0
+    cmpi.b #$81,obj_control(a0)
+    bne.s .done
+    cmpi.b #AniIDSonAni_Float,anim(a0)
+    bne.s .done
+    clr.b obj_control(a0)
+    bset #status.player.in_air,status(a0)
+.done:
+    rts
+.detach:
+    cmp.b interact(a0),d0
+    bne.s .done
+    btst #status.player.on_object,status(a0)
+    beq.s .done
+    bclr #status.player.on_object,status(a0)
+    bset #status.player.in_air,status(a0)
+    clr.b interact(a0)
+    rts
+
+; All-or-nothing child reservation before writing any parent pointer.
+; d0=count, preserve all caller regs other than condition codes and d0.
+CPZRoom18X:
+    movem.l d1-d2/a1,-(sp)
+    move.w d0,d2
+    bsr.w CPZPoolActive18X
+    bne.s .yes
+    tst.w d2
+    beq.s .yes
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((CPZPoolEnd18X-Dynamic_Object_RAM)/object_size)-1,d1
+.scan:
+    tst.b id(a1)
+    bne.s .next
+    subq.w #1,d2
+    beq.s .yes
+.next:
+    lea next_object(a1),a1
+    dbf d1,.scan
+    moveq #1,d0
+    bra.s .done
+.yes:
+    moveq #0,d0
+.done:
+    movem.l (sp)+,d1-d2/a1
+    rts
+
+CPZGrabberInit18X:
+    moveq #3,d0
+    bsr.s CPZRoom18X
+    bne.s .wait
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    move.b #$B4,subtype(a0)
+.stock:
+    jmp (GrabberInitContinue18X).l
+.wait:
+    rts
+CPZStairInit18X:
+    moveq #3,d0
+    bsr.s CPZRoom18X
+    bne.s .wait
+    addq.b #2,routine(a0)
+    moveq #objoff_34,d3
+    jmp (CPZStairInitContinue18X).l
+.wait:
+    rts
+CPZFloatInit18X:
+    moveq #0,d0
+    cmpi.b #6,subtype(a0)
+    beq.s .one
+    cmpi.b #$C,subtype(a0)
+    bne.s .check
+.one:
+    moveq #1,d0
+.check:
+    bsr.w CPZRoom18X
+    bne.s .wait
+    addq.b #2,routine(a0)
+    move.l #Obj7A_MapUnc_29564,mappings(a0)
+    jmp (CPZFloatInitContinue18X).l
+.wait:
+    rts
+CPZDropsInit18X:
+    moveq #0,d0
+    move.b subtype(a0),d0
+    andi.w #$F,d0
+    bsr.w CPZRoom18X
+    bne.s .wait
+    addq.b #2,routine(a0)
+    move.w #-$480,y_vel(a0)
+    jmp (CPZDropsInitContinue18X).l
+.wait:
+    rts
+
+; Validate each child before the Grabber root writes coordinates.
+; Normal mode reproduces stock writes exactly.
+CPZGrabberAlign18X:
+    bsr.w CPZPoolActive18X
+    bne.s .stock
+    moveq #0,d0
+    moveq #$10,d1
+    movea.w objoff_3C(a0),a1
+    move.w #ObjID_GrabberLegs,d4
+    bsr.s .valid
+    bne.s .box
+    jsr (Obj_AlignChildXY).l
+.box:
+    movea.w parent(a0),a1
+    move.w #ObjID_GrabberBox,d4
+    bsr.s .valid
+    bne.s .string
+    move.w x_pos(a0),x_pos(a1)
+.string:
+    movea.w objoff_3A(a0),a1
+    move.w #ObjID_GrabberString,d4
+    bsr.s .valid
+    bne.s .done
+    move.w x_pos(a0),x_pos(a1)
+.done:
+    lea objoff_3A(a0),a2
+    jmp (loc_39182).l
+.stock:
+    moveq #0,d0
+    moveq #$10,d1
+    movea.w objoff_3C(a0),a1
+    jsr (Obj_AlignChildXY).l
+    movea.w parent(a0),a1
+    move.w x_pos(a0),x_pos(a1)
+    movea.w objoff_3A(a0),a1
+    move.w x_pos(a0),x_pos(a1)
+    bra.s .done
+.valid:
+    cmpa.w #Dynamic_Object_RAM,a1
+    blo.s .bad
+    cmpa.w #CPZPoolEnd18X,a1
+    bhs.s .bad
+    cmp.b id(a1),d4
+    bne.s .return
+    cmpa.w objoff_2C(a1),a0
+.return:
+    rts
+.bad:
+    moveq #1,d2
+    rts
+
+    even
+    even
+
+
+; 18Y: do not overwrite a pending shield PLC with the first boss transfer.
+; Called only at boss load frame 0; reuse existing stack-safe retry path.
+CPZBossBGQueue18Y:
+    tst.l (Plc_Buffer).w
+    bne.s .wait
+    tst.w (Plc_PatternsLeft).w
+    bne.s .wait
+    tst.w (PLCExtraCount17M).w
+    bne.s .wait
+    jmp (CPZQueueFour17W).l
+.wait:
+    jmp (CPZBossRetry17W).l
+    even
+
+ ; 18Z: CPZ2 arena shortcut only, grant one normal shield per player.
+; Called after InitPlayers, HUD reset and initial RunObjects. Consume flag
+; before granting; normal respawns and other shortcuts are unchanged.
+CPZBossShieldGrant18Z:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.b #12,($FFFFFF61).w
+    bne.s .stock
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    bne.s .stock
+    clr.b ($FFFFFF61).w
+    bset #status_secondary.shield,(MainCharacter+status_secondary).w
+    bset #status_secondary.shield,(Sidekick+status_secondary).w
+    move.b #ObjID_Shield,(Sonic_Shield+id).w
+    move.w #MainCharacter,(Sonic_Shield+parent).w
+    move.b #ObjID_Shield,(Tails_Shield+id).w
+    move.w #Sidekick,(Tails_Shield+parent).w
+    rts
+.stock:
+    jmp (CoopCPZShortcutGrant16IZ).l
     even
 
 ; end of 'ROM'  

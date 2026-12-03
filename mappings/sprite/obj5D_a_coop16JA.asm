@@ -84,7 +84,7 @@ Map_obj5D_a_Coop16JA_00BA_End
 
 Map_obj5D_a_Coop16JA_00C4:	spriteHeader
 	spritePiece2P 0, 0, 4, 4, $15, 0, 0, 0, 0, $340, 0, 0, 0, 0
-	spritePiece2P $18, 8, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
+	spritePiece2P $18, 8, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_00C4_End
 
 Map_obj5D_a_Coop16JA_00D6:	spriteHeader
@@ -110,69 +110,69 @@ Map_obj5D_a_Coop16JA_00FE:	spriteHeader
 Map_obj5D_a_Coop16JA_00FE_End
 
 Map_obj5D_a_Coop16JA_0108:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $63, 0, 0, 0, 0, $14A, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $63, 0, 0, 0, 0, $26D, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0108_End
 
 Map_obj5D_a_Coop16JA_0112:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $66, 0, 0, 0, 0, $14D, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $66, 0, 0, 0, 0, $270, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0112_End
 
 Map_obj5D_a_Coop16JA_011C:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $69, 0, 0, 0, 0, $150, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $69, 0, 0, 0, 0, $273, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_011C_End
 
 Map_obj5D_a_Coop16JA_0126:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0126_End
 
 Map_obj5D_a_Coop16JA_0130:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $63, 0, 0, 0, 0, $14A, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $63, 0, 0, 0, 0, $26D, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0130_End
 
 Map_obj5D_a_Coop16JA_0142:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $66, 0, 0, 0, 0, $14D, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $66, 0, 0, 0, 0, $270, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0142_End
 
 Map_obj5D_a_Coop16JA_0154:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $69, 0, 0, 0, 0, $150, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $69, 0, 0, 0, 0, $273, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0154_End
 
 Map_obj5D_a_Coop16JA_0166:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0166_End
 
 Map_obj5D_a_Coop16JA_0178:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 0, 3, 1, $63, 0, 0, 0, 0, $14A, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 0, 3, 1, $63, 0, 0, 0, 0, $26D, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0178_End
 
 Map_obj5D_a_Coop16JA_0192:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 0, 3, 1, $66, 0, 0, 0, 0, $14D, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 0, 3, 1, $66, 0, 0, 0, 0, $270, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0192_End
 
 Map_obj5D_a_Coop16JA_01AC:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 0, 3, 1, $69, 0, 0, 0, 0, $150, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 0, 3, 1, $69, 0, 0, 0, 0, $273, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_01AC_End
 
 Map_obj5D_a_Coop16JA_01C6:	spriteHeader
-	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
-	spritePiece2P 0, 0, 3, 1, $6C, 0, 0, 0, 0, $144, 0, 0, 0, 0
+	spritePiece2P 0, $10, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 8, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
+	spritePiece2P 0, 0, 3, 1, $6C, 0, 0, 0, 0, $267, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_01C6_End
 
 Map_obj5D_a_Coop16JA_01E0:	spriteHeader
 	spritePiece2P 0, 0, 4, 4, $15, 0, 0, 0, 0, $340, 0, 0, 0, 0
-	spritePiece2P $18, 8, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
-	spritePiece2P $30, 8, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
+	spritePiece2P $18, 8, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
+	spritePiece2P $30, 8, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_01E0_End
 
 Map_obj5D_a_Coop16JA_01FA:	spriteHeader
@@ -181,9 +181,9 @@ Map_obj5D_a_Coop16JA_01FA_End
 
 Map_obj5D_a_Coop16JA_0204:	spriteHeader
 	spritePiece2P 0, 0, 4, 4, $15, 0, 0, 0, 0, $340, 0, 0, 0, 0
-	spritePiece2P $18, 8, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
-	spritePiece2P $30, 8, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
-	spritePiece2P $48, 8, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
+	spritePiece2P $18, 8, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
+	spritePiece2P $30, 8, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
+	spritePiece2P $48, 8, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0204_End
 
 Map_obj5D_a_Coop16JA_0226:	spriteHeader
@@ -195,7 +195,7 @@ Map_obj5D_a_Coop16JA_0230:	spriteHeader
 Map_obj5D_a_Coop16JA_0230_End
 
 Map_obj5D_a_Coop16JA_023A:	spriteHeader
-	spritePiece2P 0, 0, 3, 1, $21, 0, 0, 0, 0, $147, 0, 0, 0, 0
+	spritePiece2P 0, 0, 3, 1, $21, 0, 0, 0, 0, $26A, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_023A_End
 
 Map_obj5D_a_Coop16JA_0244:	spriteHeader
@@ -215,12 +215,12 @@ Map_obj5D_a_Coop16JA_0262:	spriteHeader
 Map_obj5D_a_Coop16JA_0262_End
 
 Map_obj5D_a_Coop16JA_026C:	spriteHeader
-	spritePiece2P -$10, -$18, 4, 2, $53, 0, 0, 0, 0, $DE, 0, 0, 0, 0
+	spritePiece2P -$10, -$18, 4, 2, $53, 0, 0, 0, 0, $25F, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_026C_End
 
 Map_obj5D_a_Coop16JA_0276:	spriteHeader
-	spritePiece2P -$10, -$18, 2, 2, $5B, 0, 0, 0, 0, $E2, 0, 0, 0, 0
-	spritePiece2P 0, -$18, 2, 2, $5F, 0, 0, 0, 0, $144, 0, 0, 0, 0
+	spritePiece2P -$10, -$18, 2, 2, $5B, 0, 0, 0, 0, $263, 0, 0, 0, 0
+	spritePiece2P 0, -$18, 2, 2, $5F, 0, 0, 0, 0, $267, 0, 0, 0, 0
 Map_obj5D_a_Coop16JA_0276_End
 
 	even
