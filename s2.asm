@@ -4864,7 +4864,7 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(OOZAct1Title18S).l
+	jsr	(CoopContinueTestTitle19D).l
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -12030,8 +12030,8 @@ CoopApplyActBonuses:
 	move.w	(Ring_count).w,d1
 	mulu.w	#10,d1
 	add.l	d1,d0
-	; 16AE: bonus de resultado ja chega em pontos completos (100 por anel).
-	jsr	(CoopMultiplyPoints16AE).l
+	; 19D: test-only seeded bonus, then normal full-point accounting.
+	jsr	(CoopContinueTestBonus19D).l
 	move.l	d0,(sp)	; bonus individual do Sonic (valor completo)
 	jsr	(AddPoints).l
 	; Tails: cronometro individual, mesmas regras
@@ -12188,14 +12188,11 @@ Setup2PResults_Act:
 	bsr.w	CoopClearResultRow
 	lea	(Chunk_Table+$6E0).l,a2	; linha 22: TOTAL competitivo antigo
 	bsr.w	CoopClearResultRow
-	; TESTE 16BT: usar essa linha para CONTINUE 0/1, compartilhado.
-	move.w	#$6E6,d2	; linha 22, coluna 3, alinhada com TOTAL RINGS
-	lea	(Text2P_Continue16BT).l,a1
-	bsr.w	loc_8698
-	moveq	#0,d1
-	move.b	($FFFFFF3C).w,d1
-	move.w	#$708,d2	; linha 22, colunas 20..25, igual aos totais
-	bsr.w	sub_86F6
+	; 19D: shared stock and the actual award for this act.
+	jsr	(CoopContinueResult19D).l
+	rept 11
+	nop
+	endm
 	; Apagar apenas a antiga coluna de vencedores nas linhas preservadas.
 	move.w	#$2C4,d2
 	lea	(Text2P_Blank).l,a1
@@ -40541,7 +40538,8 @@ Obj0D:
 	move.b	routine(a0),d0
 	move.w	Obj0D_Index(pc,d0.w),d1
 	jsr	Obj0D_Index(pc,d1.w)
-	lea	(Ani_obj0D).l,a1
+	jmp	(SignpostAfterDispatch19E).l
+SignpostAnimate19E:
 	bsr.w	AnimateSprite
 	bsr.w	PLCLoad_Signpost
 	bra.w	MarkObjGone
@@ -115719,6 +115717,129 @@ CoopLifeAwardCommon19B:
     move.b #1,(Update_HUD_lives_2P).w
 .done:
     rts
+    even
+
+; 19D: cumulative Continue stock in the cooperative act Result.
+; Font occupies $10..$67, Win art starts at $70. Use only $68..$6A.
+; The three punctuation glyphs are loaded while interrupts/display are off.
+CoopContinueResult19D:
+    move.w #$6E6,d2
+    lea (CoopContinuesText19D).l,a1
+    moveq #0,d0
+    jsr (loc_8698).l
+    moveq #0,d1
+    move.b (Continue_count).w,d1
+    move.w #$708,d2
+    tst.b d1
+    bne.s .stockDigits
+    move.w #$10,(Chunk_Table+$712).l ; explicit zero, same final column
+    bra.s .award
+.stockDigits:
+    moveq #0,d0
+    jsr (sub_86F6).l
+.award:
+    moveq #0,d1
+    move.b ($FFFFFF3C).w,d1
+    beq.w .done
+    lea (Chunk_Table+$716).l,a2 ; row 22, column 27
+    move.w #$68,(a2)+ ; (
+    move.w #$69,(a2)+ ; +
+    ; Unsigned byte, print 1..255 without leading zeroes.
+    move.w d1,d3
+    moveq #0,d0
+    cmpi.w #100,d3
+    blo.s .tens
+    move.w d3,d0
+    divu.w #100,d0
+    move.w d0,d4
+    addi.w #$10,d4
+    move.w d4,(a2)+
+    swap d0
+    move.w d0,d3
+    bra.s .forceTens
+.tens:
+    cmpi.w #10,d3
+    blo.s .units
+.forceTens:
+    moveq #0,d0
+    move.w d3,d0
+    divu.w #10,d0
+    move.w d0,d4
+    addi.w #$10,d4
+    move.w d4,(a2)+
+    swap d0
+    move.w d0,d3
+.units:
+    addi.w #$10,d3
+    move.w d3,(a2)+
+    move.w #$6A,(a2) ; )
+    move.l #vdpComm(tiles_to_bytes($68),VRAM,WRITE),(VDP_control_port).l
+    lea (CoopContinuePunctuation19D).l,a1
+    moveq #24-1,d7
+.load:
+    move.l (a1)+,(VDP_data_port).l
+    dbf d7,.load
+.done:
+    rts
+CoopContinuesText19D:
+    dc.b 8,$20,$2C,$2B,$31,$26,$2B,$32,$22,$30 ; CONTINUES
+    even
+CoopContinuePunctuation19D:
+    dc.l $00066000,$00660000,$06600000,$06600000,$06600000,$06600000,$00660000,$00066000
+    dc.l $00000000,$00066000,$00066000,$06666660,$06666660,$00066000,$00066000,$00000000
+    dc.l $00660000,$00066000,$00006600,$00006600,$00006600,$00006600,$00066000,$00660000
+    even
+
+; Test-only A+START in 2 PLAYERS, before all existing shortcut handlers.
+; FF3D was unused in the supplied source. Clear on every normal 2P start.
+; Seed 20,000 eligible bonus points, not previous SCORE or a direct Continue.
+CoopContinueTestFlag19D = $FFFFFF3D
+CoopContinueTestTitle19D:
+    clr.b (CoopContinueTestFlag19D).w
+    move.b (Ctrl_1_Held).w,d0
+    andi.b #$7F,d0
+    cmpi.b #button_A_mask,d0
+    bne.s .stock
+    move.w #emerald_hill_zone_act_1,(Current_ZoneAndAct).w
+    clr.b (Current_Zone_2P).w
+    clr.b (Current_Act_2P).w
+    clr.b ($FFFFFF61).w
+    clr.b (Continue_count).w
+    move.b #1,(CoopContinueTestFlag19D).w
+    ; Maintain the previous debug shortcut's seven emeralds.
+    move.b #7,(Emerald_count).w
+    clr.b (Got_Emerald).w
+    move.l #$01010101,(Got_Emeralds_array).w
+    move.l #$01010100,(Got_Emeralds_array+4).w
+    rts
+.stock:
+    jmp (OOZAct1Title18S).l
+
+; Only the first Result of the test act gets a seeded bonus. AddPoints and
+; the original >=20,000/one-Continue rule still perform the actual award.
+CoopContinueTestBonus19D:
+    jsr (CoopMultiplyPoints16AE).l
+    tst.b (CoopContinueTestFlag19D).w
+    beq.s .done
+    clr.b (CoopContinueTestFlag19D).w
+    cmpi.w #emerald_hill_zone_act_1,(Current_ZoneAndAct).w
+    bne.s .done
+    addi.l #20000,d0
+.done:
+    rts
+    even
+
+ ; 19E: Obj0D_Init suppresses signposts in boss acts by clearing id.
+; Never animate, queue DPLC, or submit a deleted object to the SAT.
+; In EHZ2 frame 2 writes $BD00-$BFFF, destroying the escape propeller
+; at $BD80-$BFFF. Legitimate signposts retain the original path.
+SignpostAfterDispatch19E:
+    tst.b id(a0)
+    beq.s .deleted
+    lea (Ani_obj0D).l,a1
+    jmp (SignpostAnimate19E).l
+.deleted:
+    jmp (DeleteObject).l
     even
 
 ; end of 'ROM'  
