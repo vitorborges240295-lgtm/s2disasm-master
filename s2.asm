@@ -547,9 +547,9 @@ V_Int:
 	jsr	Vint_SwitchTbl(pc,d0.w)
 
 VintRet:
-	addq.l	#1,(Vint_runcount).w
-	movem.l	(sp)+,d0-a6
-	rte
+	jmp (CoopSignVintRet19F).l
+	nop
+	nop
 ; ===========================================================================
 Vint_SwitchTbl: offsetTable
 Vint_Lag_ptr		offsetTableEntry.w Vint_Lag		;   0
@@ -1422,7 +1422,7 @@ CPZ16HD_StockBody:
 	dma68kToVDP Sprite_Table_P2_Alternate,VRAM_Sprite_Attribute_Table,VRAM_Sprite_Attribute_Table_Size,VRAM
 +
     else
-	jsr (SatBottomFront17M).l
+	jsr (CoopSignBottom19F).l
 	bra.s *+30
 	nop
 	nop
@@ -1727,7 +1727,7 @@ ClearScreen:
 	clearRAM Horiz_Scroll_Buf,Horiz_Scroll_Buf+HorizontalScrollBuffer.len
     else
 	; These '+4's shouldn't be here; clearRAM accidentally clears an additional 4 bytes
-	jsr (SatClear17M).l
+	jsr (CoopSignClear19F).l
 	bra.s *+10
 	nop
 	nop
@@ -36352,7 +36352,7 @@ BuildSprites_2P:
 	lea	(Sprite_Table_Alternate).w,a2
 +
     else
-	jsr (SatTopBack17M).l
+	jsr (CoopSignTopBack19F).l
     endif
 	moveq	#0,d4
 	move.l	#$1D80F01,(a2)+	; mask all sprites
@@ -36480,7 +36480,7 @@ BuildSprites_P1_DrawSprite:
 .oneup_show:
 	moveq	#2,d1
 .oneup_done:
-	jsr	(RenderFrame17H).l
+	jsr	(CoopSignRenderP1_19F).l
 	move.w	(a1)+,d1
 	subq.w	#1,d1
 	bmi.s	++
@@ -36681,7 +36681,7 @@ BuildSprites_P2_DrawSprite:
 .oneup_show:
 	moveq	#3,d1
 .oneup_done:
-	jsr	(RenderFrame17H).l
+	jsr	(CoopSignRenderP2_19F).l
 	cmpa.w	#TitleCard_ZoneName,a0
 	bne.s	.wfzNameDone16XV
 	cmpi.b	#wing_fortress_zone,(Current_Zone).w
@@ -40623,7 +40623,7 @@ Obj0D_Main:
 	jsr	(PlayMusic).l	; play spinning sound
 	clr.b	(Update_HUD_timer).w
 	; TESTE 16FC: cancelar os poderes de monitor apenas de Sonic.
-	jsr	(CoopSignpostClearMonitorPowers16FC).l
+	jsr	(CoopSignPassP1_19F).l
 	move.w	#(0<<8)|(1<<0),anim(a0)
 	move.w	#0,obj0D_spinframe(a0)
 	move.w	(Camera_Max_X_pos).w,(Camera_Min_X_pos).w	; lock screen
@@ -40666,7 +40666,7 @@ loc_192D6:
 	jsr	(PlayMusic).l
 	clr.b	(Update_HUD_timer_2P).w
 	; TESTE 16FC: cancelar os poderes de monitor apenas de Tails.
-	jsr	(CoopSignpostClearMonitorPowers16FC).l
+	jsr	(CoopSignPassP2_19F).l
 	move.w	#(0<<8)|(1<<0),anim(a0)
 	move.w	#0,obj0D_spinframe(a0)
 	move.w	(Tails_Max_X_pos).w,(Tails_Min_X_pos).w
@@ -107025,7 +107025,7 @@ MTZ16WU_BuildSprites_2P:
 	lea	(Sprite_Table_Alternate).w,a2
 +
     else
-	jsr (SatTopBack17M).l
+	jsr (CoopSignTopBack19F).l
     endif
 	moveq	#0,d4
 	move.l	#$1D80F01,(a2)+	; mask all sprites
@@ -107168,7 +107168,7 @@ MTZ16WU_BuildSprites_P1_DrawSprite:
 .oneup_show:
 	moveq	#2,d1
 .oneup_done:
-	jsr	(RenderFrame17H).l
+	jsr	(CoopSignRenderP1_19F).l
 	move.w	(a1)+,d1
 	subq.w	#1,d1
 	bmi.s	++
@@ -107377,7 +107377,7 @@ MTZ16WU_BuildSprites_P2_DrawSprite:
 .oneup_show:
 	moveq	#3,d1
 .oneup_done:
-	jsr	(RenderFrame17H).l
+	jsr	(CoopSignRenderP2_19F).l
     cmpa.w #TitleCard_ZoneName,a0
     bne.s .wfzNameDone16XX
     cmpi.b #wing_fortress_zone,(Current_Zone).w
@@ -115837,9 +115837,245 @@ SignpostAfterDispatch19E:
     tst.b id(a0)
     beq.s .deleted
     lea (Ani_obj0D).l,a1
-    jmp (SignpostAnimate19E).l
+    jmp (CoopSignAnimate19F).l
 .deleted:
     jmp (DeleteObject).l
+    even
+
+; 19F: individual signpost faces, tied to the committed split SAT page.
+; Only the original $BD00..$BFFF face bank is used. Pole stays unchanged.
+; Frame code 0 = no sign in viewport, 1..6 = normalized mapping frames.
+CoopSignPage0_19F = $FFFFFFAC
+CoopSignPage1_19F = $FFFFFFAE
+CoopSignSpinP1_19F = objoff_38
+CoopSignSpinP2_19F = objoff_39
+
+CoopSignPassP1_19F:
+    tst.w (Two_player_mode).w
+    beq.s .old
+    tst.w (Level_Has_Signpost).w
+    beq.s .old
+    move.b #1,CoopSignSpinP1_19F(a0)
+.old:
+    jmp (CoopSignpostClearMonitorPowers16FC).l
+CoopSignPassP2_19F:
+    tst.w (Two_player_mode).w
+    beq.s .old
+    tst.w (Level_Has_Signpost).w
+    beq.s .old
+    move.b #1,CoopSignSpinP2_19F(a0)
+.old:
+    jmp (CoopSignpostClearMonitorPowers16FC).l
+
+CoopSignAnimate19F:
+    tst.w (Two_player_mode).w
+    beq.s .old
+    tst.w (Level_Has_Signpost).w
+    beq.s .old
+    cmpi.l #Obj0D_MapUnc_19656,mappings(a0)
+    bne.s .old
+    jsr (AnimateSprite).l
+    tst.b CoopSignSpinP1_19F(a0)
+    beq.s .p2
+    cmpi.b #121,CoopSignSpinP1_19F(a0)
+    bhs.s .p2
+    addq.b #1,CoopSignSpinP1_19F(a0)
+.p2:
+    tst.b CoopSignSpinP2_19F(a0)
+    beq.s .done
+    cmpi.b #121,CoopSignSpinP2_19F(a0)
+    bhs.s .done
+    addq.b #1,CoopSignSpinP2_19F(a0)
+.done:
+    jmp (MarkObjGone).l
+.old:
+    jmp (SignpostAnimate19E).l
+
+CoopSignClear19F:
+    clr.l (CoopSignPage0_19F).w
+    jmp (SatClear17M).l
+CoopSignTopBack19F:
+    jsr (SatTopBack17M).l
+    tst.b (SatPage17M).w
+    bne.s .page0
+    clr.w (CoopSignPage1_19F).w
+    rts
+.page0:
+    clr.w (CoopSignPage0_19F).w
+    rts
+
+; Keep d0 intact: the renderer may still need its position value.
+; d1 is disposable after mapping selection; save d0 in special path only.
+CoopSignRenderP1_19F:
+    cmpi.b #ObjID_Signpost,id(a0)
+    bne.s .old
+    cmpa.l #Obj0D_MapUnc_19656,a1
+    bne.s .old
+    tst.w (Level_Has_Signpost).w
+    beq.s .old
+    tst.b (Level_started_flag).w
+    beq.s .old
+    move.l d0,-(sp)
+    moveq #0,d1
+    move.b CoopSignSpinP1_19F(a0),d1
+    moveq #1,d0
+    bsr.w CoopSignFrame19F
+    tst.b (SatPage17M).w
+    bne.s .page0
+    move.b d0,(CoopSignPage1_19F).w
+    bra.s .done
+.page0:
+    move.b d0,(CoopSignPage0_19F).w
+.done:
+    move.l (sp)+,d0
+    bra.w CoopSignFixedMap19F
+.old:
+    jmp (RenderFrame17H).l
+CoopSignRenderP2_19F:
+    cmpi.b #ObjID_Signpost,id(a0)
+    bne.s .old
+    cmpa.l #Obj0D_MapUnc_19656,a1
+    bne.s .old
+    tst.w (Level_Has_Signpost).w
+    beq.s .old
+    tst.b (Level_started_flag).w
+    beq.s .old
+    move.l d0,-(sp)
+    moveq #0,d1
+    move.b CoopSignSpinP2_19F(a0),d1
+    moveq #2,d0
+    bsr.w CoopSignFrame19F
+    tst.b (SatPage17M).w
+    bne.s .page0
+    move.b d0,(CoopSignPage1_19F+1).w
+    bra.s .done
+.page0:
+    move.b d0,(CoopSignPage0_19F+1).w
+.done:
+    move.l (sp)+,d0
+    bra.s CoopSignFixedMap19F
+.old:
+    jmp (RenderFrame17H).l
+CoopSignFixedMap19F:
+    lea (Obj0D_MapUnc_19656).l,a1
+    adda.w (a1),a1
+    rts
+CoopSignFrame19F:
+    tst.b d1
+    bne.s .passed
+    moveq #3,d0 ; Eggman until this player crosses.
+    rts
+.passed:
+    cmpi.b #121,d1
+    bhs.s .done
+    subq.w #1,d1
+    lsr.w #1,d1
+    divu.w #12,d1
+    swap d1
+    move.b .spin(pc,d1.w),d0
+.done:
+    rts
+.spin:
+    dc.b 3,4,5,6,2,4,5,6,1,4,5,6
+    even
+
+; 19G: the committed split SAT remains visible during the fade to RESULT.
+; ClearScreen clears both face pages before loading the next screen.
+CoopSignFront19F:
+    moveq #0,d0
+    tst.w (Two_player_mode).w
+    beq.s .done
+    jsr (CoopSignVisibleMode19G).l
+    bne.s .done
+    tst.w (Level_Has_Signpost).w
+    beq.s .done
+    tst.b (Level_started_flag).w
+    beq.s .done
+    tst.b (SatPage17M).w
+    bne.s .page1
+    move.w (CoopSignPage0_19F).w,d0
+    rts
+.page1:
+    move.w (CoopSignPage1_19F).w,d0
+.done:
+    rts
+CoopSignVintRet19F:
+    bsr.s CoopSignFront19F
+    tst.w d0
+    beq.s .done
+    move.w d0,d1
+    lsr.w #8,d0
+    bne.s .load
+    moveq #0,d0
+    move.b d1,d0
+.load:
+    stopZ80
+    bsr.w CoopSignDMA19F
+    startZ80
+.done:
+    addq.l #1,(Vint_runcount).w
+    movem.l (sp)+,d0-a6
+    rte
+CoopSignBottom19F:
+    jsr (SatBottomFront17M).l
+    bsr.w CoopSignFront19F
+    tst.b d0
+    beq.s .done
+    move.w d0,-(sp)
+    lsr.w #8,d0
+    beq.s .pop
+    cmp.b 1(sp),d0
+    beq.s .pop
+    moveq #0,d0
+    move.b 1(sp),d0
+    addq.l #2,sp
+    bra.s CoopSignDMA19F
+.pop:
+    addq.l #2,sp
+.done:
+    rts
+CoopSignDMA19F:
+    subq.w #1,d0
+    cmpi.w #5,d0
+    bhi.s .done
+    add.w d0,d0
+    move.w .table(pc,d0.w),d0
+    jmp .table(pc,d0.w)
+.done:
+    rts
+.table:
+    dc.w .f0-.table,.f1-.table,.f2-.table,.f3-.table,.f4-.table,.f5-.table
+.f0:
+    dma68kToVDP CoopSignArt19F+$0,$BD00,$300,VRAM
+    rts
+.f1:
+    dma68kToVDP CoopSignArt19F+$300,$BD00,$300,VRAM
+    rts
+.f2:
+    dma68kToVDP CoopSignArt19F+$600,$BD00,$300,VRAM
+    rts
+.f3:
+    dma68kToVDP CoopSignArt19F+$900,$BD00,$300,VRAM
+    rts
+.f4:
+    dma68kToVDP CoopSignArt19F+$C00,$BD00,$300,VRAM
+    rts
+.f5:
+    dma68kToVDP CoopSignArt19F+$F00,$BD00,$300,VRAM
+    rts
+; Preserve the exact original instruction footprint and all existing addresses.
+; Z=1 for the live level or its act-result transition, Z=0 otherwise.
+CoopSignVisibleMode19G:
+    cmpi.b #GameModeID_Level,(Game_Mode).w
+    beq.s .done
+    cmpi.b #GameModeID_2PResults,(Game_Mode).w
+    bne.s .done
+    tst.w (Results_Screen_2P).w
+.done:
+    rts
+    cnop 0,$2000
+CoopSignArt19F:
+    BINCLUDE "art/uncompressed/Signpost_Coop_19F.bin"
     even
 
 ; end of 'ROM'  
