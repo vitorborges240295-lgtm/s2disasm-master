@@ -30061,8 +30061,8 @@ CollectRing_1P:
 	bset	#2,(Extra_life_flags).w	; test and set the flag for the second extra life
 	bne.s	JmpTo_PlaySound2	; if it was set before, play the ring sound
 +
-	addq.b	#1,(Life_count).w	; add 1 to the life count
-	addq.b	#1,(Update_HUD_lives).w	; add 1 to the displayed life count
+	jsr	(CoopLifeAwardSonic19A).l
+	nop	; 19A: preserve original instruction footprint
 	move.w	#MusID_ExtraLife,d0	; prepare to play the extra life jingle
 
 JmpTo_PlaySound2 ; JmpTo
@@ -30098,8 +30098,8 @@ CollectRing_Tails:
 	bset	#2,(Extra_life_flags_2P).w	; test and set the flag for the second extra life
 	bne.s	JmpTo2_PlaySound2		; if it was set before, play the ring sound
 +
-	addq.b	#1,(Life_count_2P).w		; add 1 to the life count
-	addq.b	#1,(Update_HUD_lives_2P).w	; add 1 to the displayed life count
+	jsr	(CoopLifeAwardTails19A).l
+	nop	; 19A: preserve original instruction footprint
 	move.w	#MusID_ExtraLife,d0		; prepare to play the extra life jingle
 
 JmpTo2_PlaySound2 ; JmpTo
@@ -30889,8 +30889,8 @@ robotnik_monitor:
 ; ---------------------------------------------------------------------------
 sonic_1up:
 	addq.w	#1,(Monitors_Broken).w
-	addq.b	#1,(Life_count).w
-	addq.b	#1,(Update_HUD_lives).w
+	jsr	(CoopLifeAwardSonic19A).l
+	nop	; 19A: preserve original instruction footprint
 	move.w	#MusID_ExtraLife,d0
 	jmp	(PlayMusic).l	; Play extra life music
 ; ===========================================================================
@@ -30900,8 +30900,8 @@ sonic_1up:
 ; ---------------------------------------------------------------------------
 tails_1up:
 	addq.w	#1,(Monitors_Broken_2P).w
-	addq.b	#1,(Life_count_2P).w
-	addq.b	#1,(Update_HUD_lives_2P).w
+	jsr	(CoopLifeAwardTails19A).l
+	nop	; 19A: preserve original instruction footprint
 	move.w	#MusID_ExtraLife,d0
 	jmp	(PlayMusic).l	; Play extra life music
 ; ===========================================================================
@@ -44607,14 +44607,15 @@ CheckGameOver:
 .normalDeath16GP:
 	move.b	#8,routine(a0)	; => Obj01_Gone
 	move.w	#60,restart_countdown(a0)
-	addq.b	#1,(Update_HUD_lives).w	; update lives counter
-	subq.b	#1,(Life_count).w	; subtract 1 from number of lives
-	; 16AM: na Sky Chase coop a morte do Sonic custa uma vida dos dois.
+	jsr	(CoopLifeDebitSonic19B).l
+	nop	; preserve original footprint
+	; 19B: Sky Chase team debit already performed above; no second charge.
 	tst.b	($FFFFFF7E).w
 	beq.s	.checkNormalDeath16AM
 	tst.b	(Life_count_2P).w
 	beq.w	.coopGameOverSonic15Q
-	subq.b	#1,(Life_count_2P).w
+	nop
+	nop
 	move.b	#1,(Update_HUD_lives_2P).w
 	tst.b	(Life_count).w
 	beq.w	.coopGameOverSonic15Q
@@ -44661,7 +44662,7 @@ CheckGameOver:
 	bclr	#0,($FFFFFF6E).w
 	bra.w	Obj01_ResetLevel_Part2
 .coopGameOverSonic15Q:
-	move.w	#0,restart_countdown(a0)
+	jsr	(CoopLifeGameOverOnce19B).l
 	move.b	#ObjID_GameOver,(GameOver_GameText+id).w ; load Obj39 (game over text)
 	move.b	#ObjID_GameOver,(GameOver_OverText+id).w ; load Obj39 (game over text)
 	move.b	#1,(GameOver_OverText+mapping_frame).w
@@ -47729,8 +47730,8 @@ Obj02_CheckGameOver:
 ; ---------------------------------------------------------------------------
 ; loc_1CCA2:
 Obj02_CheckGameOver_2Pmode:
-	addq.b	#1,(Update_HUD_lives_2P).w
-	subq.b	#1,(Life_count_2P).w
+	jsr	(CoopLifeDebitTails19B).l
+	nop
 	beq.s	.coopGameOverTails15Q
     jsr (WFZBossActive16YJ).l
     beq.w .htzWaitTails16FF
@@ -47764,7 +47765,7 @@ Obj02_CheckGameOver_2Pmode:
 	move.w	#Sidekick,(Tails_Tails+parent).w
 	bra.w	Obj02_ResetLevel_Part3
 .coopGameOverTails15Q:
-	move.w	#0,restart_countdown(a0)
+	jsr	(CoopLifeGameOverOnce19B).l
 	move.b	#ObjID_GameOver,(GameOver_GameText+id).w ; load Obj39
 	move.b	#ObjID_GameOver,(GameOver_OverText+id).w ; load Obj39
 	move.b	#1,(GameOver_OverText+mapping_frame).w
@@ -97953,8 +97954,8 @@ AddPoints:
 	cmp.l	(Next_Extra_life_score).w,d0
 	blo.s	+	; rts
 	addi.l	#5000,(Next_Extra_life_score).w
-	addq.b	#1,(Life_count).w
-	addq.b	#1,(Update_HUD_lives).w
+	jsr	(CoopLifeAwardSonic19A).l
+	nop	; 19A: preserve original instruction footprint
 	move.w	#MusID_ExtraLife,d0
 	jmp	(PlayMusic).l
 ; ===========================================================================
@@ -98051,8 +98052,8 @@ AddPoints2:
 	cmp.l	(Next_Extra_life_score_2P).w,d0
 	blo.s	+	; rts
 	addi.l	#5000,(Next_Extra_life_score_2P).w
-	addq.b	#1,(Life_count_2P).w
-	addq.b	#1,(Update_HUD_lives_2P).w
+	jsr	(CoopLifeAwardTails19A).l
+	nop	; 19A: preserve original instruction footprint
 	move.w	#MusID_ExtraLife,d0
 	jmp	(PlayMusic).l
 ; ===========================================================================
@@ -98108,23 +98109,14 @@ CoopActAwardLives16BR:
 	beq.s	.doneAct16BR
 	move.b	#1,(Update_HUD_lives_2P).w
 .doneAct16BR:
-	movem.l	(sp)+,d0-d2/a0-a2
-	rts
+	jmp	(CoopLifeResultTotals19A).l
 
 ; d1: pontuacao acumulada apos o bonus
 ; a1: contador de vidas; a2: proximo limite de 50000
 ; d2: quantidade de vidas concedidas; nenhum som e solicitado.
 CoopAwardThresholds16BR:
-	moveq	#0,d2
-.checkThreshold16BR:
-	cmp.l	(a2),d1
-	blo.s	.doneThreshold16BR
-	addq.b	#1,(a1)
-	addi.l	#50000,(a2)
-	addq.w	#1,d2
-	bra.s	.checkThreshold16BR
-.doneThreshold16BR:
-	rts
+	jmp	(CoopLifeThresholds19A).l
+	dc.w $4E71,$4E71,$4E71,$4E71,$4E71,$4E71,$4E71 ; preserve 20-byte original footprint
 
 CoopSSAwardSonic16BQ:
 	movem.l	d0-d3/a0-a2,-(sp)
@@ -98504,7 +98496,8 @@ CoopTimeOver16GP:
 	beq.s	.checkTails16GP
 	tst.b	(Life_count).w
 	beq.s	.sonicNoDebit16GP
-	subq.b	#1,(Life_count).w
+	nop
+	nop	; 19B: timeout debit handled at stopTimers
 .sonicNoDebit16GP:
 	move.b	#1,(Update_HUD_lives).w
 	move.b	#1,(Time_Over_flag).w
@@ -98526,7 +98519,8 @@ CoopTimeOver16GP:
 .debitTails16GP:
 	tst.b	(Life_count_2P).w
 	beq.s	.tailsNoDebit16GP
-	subq.b	#1,(Life_count_2P).w
+	nop
+	nop	; 19B: timeout debit handled at stopTimers
 .tailsNoDebit16GP:
 	move.b	#1,(Update_HUD_lives_2P).w
 	move.b	#1,(Time_Over_flag_2P).w
@@ -98538,8 +98532,8 @@ CoopTimeOver16GP:
 	movea.l	a0,a2
 	jsr	(KillCharacter).l
 .stopTimers16GP:
-	clr.b	(Update_HUD_timer).w
-	clr.b	(Update_HUD_timer_2P).w
+	jsr	(CoopLifeTimeout19B).l
+	nop
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
 	clr.b	(Saved_Last_star_pole_hit).w
@@ -110689,8 +110683,9 @@ SCZ2Damage16YQ:
     jsr (PlaySound).l
     tst.b (Life_count_2P).w
     beq.s .done
-    subq.b #1,(Life_count_2P).w
-    move.b #1,(Update_HUD_lives_2P).w
+    jsr (CoopLifeDebitBoth19B).l
+    nop
+    nop
     tst.b (Life_count_2P).w
     beq.s .gameover
     move.w #120,(SCZ2Freeze16YQ).w
@@ -114525,7 +114520,7 @@ MTZBossTestSpawn18N:
 CPZLifeTest18P:
     clr.b ($FFFFFF61).w
     move.b #4,(Life_count).w
-    move.b #2,(Life_count_2P).w
+    move.b #4,(Life_count_2P).w
     move.b #2,(Emerald_count).w
     move.l #$01010000,(Got_Emeralds_array).w
     clr.l (Got_Emeralds_array+4).w
@@ -114552,7 +114547,7 @@ OOZLifeTestTitle18Q:
     move.b #1,(Current_Act_2P).w
     clr.b ($FFFFFF61).w
     move.b #10,(Life_count).w
-    move.b #3,(Life_count_2P).w
+    move.b #10,(Life_count_2P).w
     move.b #7,(Emerald_count).w
     move.l #$01010101,(Got_Emeralds_array).w
     move.l #$01010100,(Got_Emeralds_array+4).w
@@ -115579,6 +115574,151 @@ CPZBossShieldGrant18Z:
     rts
 .stock:
     jmp (CoopCPZShortcutGrant16IZ).l
+    even
+
+ ; 19A: individual qualification, shared extra-life reward.
+; Ordinary 1P retains its exact counters and HUD update semantics.
+; The persistent cooperative flag survives full-screen arenas and Sky Chase.
+; DEZ has a separate campaign flag because both 2P flags are clear there.
+CoopLifeAwardSonic19A:
+    tst.w (Two_player_mode_copy).w
+    bne.s .share
+    tst.w (Two_player_mode).w
+    bne.s .share
+    cmpi.b #1,(DEZCoopState16YO).w
+    beq.s .share
+    addq.b #1,(Life_count).w
+    addq.b #1,(Update_HUD_lives).w
+    rts
+.share:
+    bra.s CoopLifeAwardBoth19A
+
+CoopLifeAwardTails19A:
+    tst.w (Two_player_mode_copy).w
+    bne.s .share
+    tst.w (Two_player_mode).w
+    bne.s .share
+    cmpi.b #1,(DEZCoopState16YO).w
+    beq.s .share
+    addq.b #1,(Life_count_2P).w
+    addq.b #1,(Update_HUD_lives_2P).w
+    rts
+.share:
+CoopLifeAwardBoth19A:
+    jmp (CoopLifeAwardCommon19B).l
+    nop
+    move.b #1,(Update_HUD_lives).w
+    move.b #1,(Update_HUD_lives_2P).w
+    rts
+
+; Only called by the cooperative result and cooperative Special Stage.
+; a2 remains the qualifying player's next score threshold, never the partner's.
+; Keep d2 as the number of qualifying events for music/result handling.
+CoopLifeThresholds19A:
+    moveq #0,d2
+.loop:
+    cmp.l (a2),d1
+    blo.s .done
+    bsr.s CoopLifeAwardBoth19A
+    addi.l #50000,(a2)
+    addq.w #1,d2
+    bra.s .loop
+.done:
+    rts
+
+; EXTRA LIFE on the result screen reports actual lives credited to each.
+; Both columns receive the sum of the two independent qualification counts.
+CoopLifeResultTotals19A:
+    move.b ($FFFFFF3A).w,d0
+    add.b ($FFFFFF3B).w,d0
+    move.b d0,($FFFFFF3A).w
+    move.b d0,($FFFFFF3B).w
+    movem.l (sp)+,d0-d2/a0-a2
+    rts
+    even
+
+ ; 19B: one cooperative stock; Sonic's byte authoritative, Tails mirrors it.
+; No new RAM, and no changes to the existing qualification or respawn paths.
+CoopLifeDebitSonic19B:
+    tst.w (Two_player_mode_copy).w
+    bne.s CoopLifeDebitBoth19B
+    tst.w (Two_player_mode).w
+    bne.s CoopLifeDebitBoth19B
+    cmpi.b #1,(DEZCoopState16YO).w
+    beq.s CoopLifeDebitBoth19B
+    tst.b ($FFFFFF60).w
+    bne.s CoopLifeDebitBoth19B
+    tst.b ($FFFFFF7E).w
+    bne.s CoopLifeDebitBoth19B
+    addq.b #1,(Update_HUD_lives).w
+    subq.b #1,(Life_count).w
+    rts
+
+; This entry is reached only by the original 2P / coop arena death path.
+CoopLifeDebitTails19B:
+CoopLifeDebitBoth19B:
+    tst.b (Life_count).w
+    beq.s .mirror
+    subq.b #1,(Life_count).w
+.mirror:
+    move.b (Life_count).w,(Life_count_2P).w
+    move.b #1,(Update_HUD_lives).w
+    move.b #1,(Update_HUD_lives_2P).w
+    tst.b (Life_count).w ; return Z for Game Over branch
+    rts
+
+CoopLifeTimeout19B:
+    tst.b (Time_Over_flag).w
+    bne.s .debit
+    tst.b (Time_Over_flag_2P).w
+    beq.s .stop
+.debit:
+    bsr.s CoopLifeDebitBoth19B
+    ; Split-screen: two active players expiring cost two lives.
+    ; Sky Chase shared aircraft / single-screen arena: one team attempt.
+    tst.w (Two_player_mode).w
+    beq.s .stop
+    tst.b ($FFFFFF7E).w
+    bne.s .stop
+    tst.b (Time_Over_flag).w
+    beq.s .stop
+    tst.b (Time_Over_flag_2P).w
+    beq.s .stop
+    bsr.s CoopLifeDebitBoth19B
+.stop:
+    clr.b (Update_HUD_timer).w
+    clr.b (Update_HUD_timer_2P).w
+    rts
+
+; Do not recreate/reset the Game Over text on a second fatal fall.
+; Called in place of the six-byte restart_countdown clear.
+CoopLifeGameOverOnce19B:
+    move.w #0,restart_countdown(a0)
+    tst.b (GameOver_GameText+id).w
+    beq.s .normal
+    tst.w (Two_player_mode_copy).w
+    bne.s .already
+    tst.w (Two_player_mode).w
+    bne.s .already
+    cmpi.b #1,(DEZCoopState16YO).w
+    beq.s .already
+    tst.b ($FFFFFF60).w
+    beq.s .normal
+.already:
+    move.b #8,routine(a0)
+    addq.l #4,sp ; discard hook return, return from CheckGameOver
+.normal:
+    rts
+
+CoopLifeAwardCommon19B:
+    tst.b (GameOver_GameText+id).w
+    bne.s .done
+    addq.b #1,(Life_count).w
+    move.b (Life_count).w,(Life_count_2P).w
+    move.b #1,(Update_HUD_lives).w
+    move.b #1,(Update_HUD_lives_2P).w
+.done:
+    rts
     even
 
 ; end of 'ROM'  
