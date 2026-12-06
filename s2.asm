@@ -12057,9 +12057,9 @@ CoopApplyActBonuses:
 	; obtidos durante o ato, que nao deram vida imediatamente.
 	jsr	(CoopActAwardLives16BR).l
 	move.l	(sp)+,d0	; soma exata dos dois bonus deste encerramento
-	; Um Continue compartilhado por ato se soma >= 20.000 pontos.
+	; Um Continue compartilhado por ato se soma >= 12.000 pontos.
 	; Nunca conceder por SCORE anterior ou pelo Special Stage.
-	cmpi.l	#20000,d0
+	cmpi.l	#12000,d0
 	blo.s	.noContinue16BT
 	cmpi.b	#$FF,(Continue_count).w
 	beq.s	.noContinue16BT
@@ -115824,7 +115824,7 @@ CoopContinueTestTitle19D:
     jmp (OOZAct1Title18S).l
 
 ; Only the first Result of the test act gets a seeded bonus. AddPoints and
-; the original >=20,000/one-Continue rule still perform the actual award.
+; the current >=12,000/one-Continue rule still perform the actual award.
 CoopContinueTestBonus19D:
     jsr (CoopMultiplyPoints16AE).l
     tst.b (CoopContinueTestFlag19D).w
