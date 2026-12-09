@@ -1,0 +1,40 @@
+{
+  "base": "20T",
+  "base_sha256": "75bdc54bd4f90c121e1e1eebc54653e57ed172d292b8acd02de49c5d4cd51dd6",
+  "sha256": "6af9893f44f188c0b4d25537573737d6687cd7294831c0f4d4196bdba25fe931",
+  "checksum": "70F1",
+  "hooks": {
+    "Obj24": "0x02439C",
+    "Obj83_Main": "0x02F77A",
+    "CPZScanFree18X": "0x311492",
+    "Coop20U_SplitPaletteHook": "0x00117A"
+  },
+  "area_nova": [
+    "0x3da000",
+    "0x3de1e8"
+  ],
+  "bytes_alterados": 9563,
+  "posicoes_plataforma_verificadas": 3072,
+  "casos_alocacao_modelados": 6440,
+  "save": {
+    "obj24": 23,
+    "decorativas": 16,
+    "descartadas": 9,
+    "respiracao": 4,
+    "geradores": 3
+  },
+  "slots_descartados": [
+    "0xb400",
+    "0xb740",
+    "0xb840",
+    "0xb8c0",
+    "0xb900",
+    "0xb940",
+    "0xb980",
+    "0xbac0",
+    "0xbb00"
+  ],
+  "limite_aneis": 16,
+  "emulador_testado": false,
+  "windows_testado": false
+}

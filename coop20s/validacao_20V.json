@@ -1,0 +1,37 @@
+{
+  "base": "20U",
+  "sha256_base": "6af9893f44f188c0b4d25537573737d6687cd7294831c0f4d4196bdba25fe931",
+  "sha256": "a880828cc81ac6e68de891996629feb077ae1322e0fd3ce5a7baad388af6d05c",
+  "checksum": "AD9E",
+  "new_rom_range": [
+    "0x3de200",
+    "0x3df6f4"
+  ],
+  "changed_bytes": 4613,
+  "decoded_scan_entries": 112,
+  "ring_overlap_cases": 4716144,
+  "broadphase_cases": 16777216,
+  "ordered_collision_pool_cases": 12000,
+  "save": {
+    "zone_act": "0F00",
+    "dynamic_slots_active": 52,
+    "dynamic_slots_total": 112,
+    "collision_flags": 10,
+    "candidates": {
+      "Sonic": {
+        "flags": 10,
+        "apos_filtro_x": 2,
+        "rejeitados": 8
+      },
+      "Tails": {
+        "flags": 10,
+        "apos_filtro_x": 3,
+        "rejeitados": 7
+      }
+    }
+  },
+  "ring_spill_limit": 16,
+  "compile_linux": true,
+  "emulator_tested": false,
+  "windows_tested": false
+}

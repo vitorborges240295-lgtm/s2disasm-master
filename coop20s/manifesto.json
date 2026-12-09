@@ -1,0 +1,76 @@
+{
+  "stages": [
+    {
+      "from": "19O",
+      "to": "20M",
+      "file": "20M_recuperado.asm",
+      "base_sha256": "87ff3db9e1ed601dad898f3fc4a89ebfc19311a378b79dc2e9b0268c5ac39a1e",
+      "result_sha256": "7a5536e5e4999dae4edab0c2cc3c8ccaa0285161f2bfe4f36bf8b303d5534f46",
+      "changed_bytes_including_checksum": 569874,
+      "recovered_ranges": 179,
+      "explicit_assembly_bytes": 0
+    },
+    {
+      "from": "20M",
+      "to": "20N",
+      "file": "20N_recuperado.asm",
+      "base_sha256": "7a5536e5e4999dae4edab0c2cc3c8ccaa0285161f2bfe4f36bf8b303d5534f46",
+      "result_sha256": "3151d06d3281700b66aaf3e5dbfd3e2d60821cf38bb436934511fab57a244dbb",
+      "changed_bytes_including_checksum": 460,
+      "recovered_ranges": 13,
+      "explicit_assembly_bytes": 0
+    },
+    {
+      "from": "20N",
+      "to": "20O",
+      "file": "20O_recuperado.asm",
+      "base_sha256": "3151d06d3281700b66aaf3e5dbfd3e2d60821cf38bb436934511fab57a244dbb",
+      "result_sha256": "4eb84a4d9a292c2bce1186d4ceef2b738c4b3e147455801c1554d355ed62a245",
+      "changed_bytes_including_checksum": 173,
+      "recovered_ranges": 5,
+      "explicit_assembly_bytes": 0
+    },
+    {
+      "from": "20O",
+      "to": "20P",
+      "file": "20P_recuperado.asm",
+      "base_sha256": "4eb84a4d9a292c2bce1186d4ceef2b738c4b3e147455801c1554d355ed62a245",
+      "result_sha256": "bb10eaf15080c6ad43ec5ac724fa8d695534a31054759add7e3e331a27c4bc29",
+      "changed_bytes_including_checksum": 1031,
+      "recovered_ranges": 17,
+      "explicit_assembly_bytes": 0
+    },
+    {
+      "from": "20P",
+      "to": "20Q",
+      "file": "20Q_recuperado.asm",
+      "base_sha256": "bb10eaf15080c6ad43ec5ac724fa8d695534a31054759add7e3e331a27c4bc29",
+      "result_sha256": "de7e36cbe038f9a84f60e81c885497889e2565555653959a17cedc20b487b61d",
+      "changed_bytes_including_checksum": 379,
+      "recovered_ranges": 0,
+      "explicit_assembly_bytes": 492
+    },
+    {
+      "from": "20Q",
+      "to": "20R",
+      "file": "20R_recuperado.asm",
+      "base_sha256": "de7e36cbe038f9a84f60e81c885497889e2565555653959a17cedc20b487b61d",
+      "result_sha256": "5476ceae682f00c19266f07017ee5e88f328b3e8c66fc4ebf132e2efe4e41971",
+      "changed_bytes_including_checksum": 2,
+      "recovered_ranges": 0,
+      "explicit_assembly_bytes": 2
+    },
+    {
+      "from": "20R",
+      "to": "20S",
+      "file": "20S_recuperado.asm",
+      "base_sha256": "5476ceae682f00c19266f07017ee5e88f328b3e8c66fc4ebf132e2efe4e41971",
+      "result_sha256": "e476904f637db83af569ba6b06a025b7a6f5f906970ef632752b590d01374806",
+      "changed_bytes_including_checksum": 1081,
+      "recovered_ranges": 12,
+      "explicit_assembly_bytes": 1196
+    }
+  ],
+  "target_sha256": "e476904f637db83af569ba6b06a025b7a6f5f906970ef632752b590d01374806",
+  "target_checksum": "34A3"
+}

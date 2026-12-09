@@ -1,0 +1,56 @@
+{
+  "base_sha256": "e476904f637db83af569ba6b06a025b7a6f5f906970ef632752b590d01374806",
+  "rom_sha256": "75bdc54bd4f90c121e1e1eebc54653e57ed172d292b8acd02de49c5d4cd51dd6",
+  "checksum": "0x7BBF",
+  "bytes_alterados": 1274,
+  "offsets_hooks": {
+    "CoopSuperHudLast16ZX": "0x30888A",
+    "ARZSignPublish19J": "0x31328A",
+    "SatTopFront17M": "0x30F3CE",
+    "SatBottomFront17M": "0x30F426",
+    "CPZ16HD_CopyCRAM": "0x24093A",
+    "ARZ2P_StreamBanks_16SU": "0x00E6DE"
+  },
+  "novo_codigo_final": "0x3D99FC",
+  "limite_aneis_offset_3D7906": "7010",
+  "arz": [
+    {
+      "banco": "Sonic1",
+      "transicoes_direcionais": 126,
+      "sem_dma": 0,
+      "dma_parcial": 16,
+      "dma_integral": 110,
+      "bytes_evitados": 14968,
+      "hash_dados": "2c0aecf075fae669e07b9efe9679da9fb05d309ad711c1dd0a5c99839a352fda"
+    },
+    {
+      "banco": "Tails1",
+      "transicoes_direcionais": 254,
+      "sem_dma": 0,
+      "dma_parcial": 40,
+      "dma_integral": 214,
+      "bytes_evitados": 40788,
+      "hash_dados": "d77ab5979f677bf8b06373c33cd46b4d39d2f7cb5a0c437b51454c8c382c12f0"
+    },
+    {
+      "banco": "Sonic2",
+      "transicoes_direcionais": 158,
+      "sem_dma": 32,
+      "dma_parcial": 30,
+      "dma_integral": 96,
+      "bytes_evitados": 104072,
+      "hash_dados": "07b233a656ce4e18791bda17bbc6192c2fcdf33733bc564934d82100b9b3c84c"
+    },
+    {
+      "banco": "Tails2",
+      "transicoes_direcionais": 318,
+      "sem_dma": 66,
+      "dma_parcial": 66,
+      "dma_integral": 186,
+      "bytes_evitados": 219268,
+      "hash_dados": "f67420e1b41c01a21bf6424dacee788211767f6f56b22d373061d0e7878da866"
+    }
+  ],
+  "modelos_sat": 6561,
+  "teste_emulador": false
+}

@@ -1444,12 +1444,12 @@ CPZ16HD_StockBody:
 	cmpi.w	#chemical_plant_zone_act_2,(Current_ZoneAndAct).w
 	beq.s	.arzSplitPalette16RR
 	cmpi.b	#aquatic_ruin_zone,(Current_Zone).w
-	bne.w	.cpzSplitDone16GV
+	bne.w	Coop20U_SplitDone
 .arzSplitPalette16RR:
 	tst.b	(Water_flag).w
-	beq.w	.cpzSplitDone16GV
+	beq.w	Coop20U_SplitDone
 	tst.b	(Level_started_flag).w
-	beq.w	.cpzSplitDone16GV
+	beq.w	Coop20U_SplitDone
 	; Tails starts below water? If yes, only set U if upper viewport
 	; was normal at its end. Otherwise choose normal at the divider.
 	btst	#2,(CPZ16HD_ActiveFlags).w
@@ -1458,12 +1458,12 @@ CPZ16HD_StockBody:
 	bne.s	.cpzNeedNormal16HD
 	btst	#1,(CPZ16HD_ActiveFlags).w
 	bne.s	.cpzNeedNormal16HD
-	bra.s	.cpzSplitDone16GV
+	bra.s	Coop20U_SplitDone
 .cpzBottomUnder16HD:
 	btst	#0,(CPZ16HD_ActiveFlags).w
-	bne.s	.cpzSplitDone16GV
+	bne.s	Coop20U_SplitDone
 	btst	#1,(CPZ16HD_ActiveFlags).w
-	bne.s	.cpzSplitDone16GV
+	bne.s	Coop20U_SplitDone
 	movem.l	a0-a1,-(sp)
 	lea	(Underwater_palette).w,a0
 	bra.s	.cpzApplySplitPalette16HD
@@ -1471,13 +1471,15 @@ CPZ16HD_StockBody:
 	movem.l	a0-a1,-(sp)
 	lea	(Normal_palette).w,a0
 .cpzApplySplitPalette16HD:
+Coop20U_SplitPaletteHook equ *
 	lea	(VDP_data_port).l,a1
 	move.l	#vdpComm($0000,CRAM,WRITE),VDP_control_port-VDP_data_port(a1)
     rept 32
 	move.l	(a0)+,(a1)
     endm
+Coop20U_SplitPaletteReturn equ *
 	movem.l	(sp)+,a0-a1
-.cpzSplitDone16GV:
+Coop20U_SplitDone:
 	startZ80
 
 -	move.w	(VDP_control_port).l,d0 ; loop start: Wait until we're in the H-blank region
@@ -36377,6 +36379,7 @@ BuildSprites_P1_LevelLoop:
 BuildSprites_P1_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
 	; 16XV: the extra act number belongs only to Tails.
+Coop20V_P1Check equ *
 	cmpa.w	#TitleCard_ActNumber,a0
 	bne.s	.wfzActDone16XV
 	cmpi.b	#wing_fortress_zone,(Current_Zone).w
@@ -36395,6 +36398,7 @@ BuildSprites_P1_ObjLoop:
 	; These is a sanity check, to detect invalid objects which should not
 	; have been queued for display. S3K gets rid of this, since it
 	; should not be needed and it just slows this code down.
+Coop20V_P1Sanity equ *
 	tst.b	id(a0)
 	beq.w	BuildSprites_P1_NextObj
 
@@ -36588,6 +36592,7 @@ BuildSprites_P2_LevelLoop:
 BuildSprites_P2_ObjLoop:
 	movea.w	(a4,d6.w),a0 ; a0=object
 	; 16GS: don't render the Sonic surface objects on the Tails view.
+Coop20V_P2Check equ *
 	cmpa.w	#WaterSurface1,a0
 	beq.w	BuildSprites_P2_NextObj
 	cmpa.w	#WaterSurface2,a0
@@ -36597,6 +36602,7 @@ BuildSprites_P2_ObjLoop:
 	; These is a sanity check, to detect invalid objects which should not
 	; have been queued for display. S3K gets rid of this, since it
 	; should not be needed and it just slows this code down.
+Coop20V_P2Sanity equ *
 	tst.b	id(a0)
 	beq.w	BuildSprites_P2_NextObj
 
@@ -37498,6 +37504,7 @@ Touch_Rings_Loop:
 	cmp.w	d4,d0		; has Sonic crossed the ring?
 	bhi.w	Touch_NextRing	; if he has, branch
 +
+Coop20V_RingY equ *
 	move.w	4(a1),d0	; get ring Y pos
 	sub.w	d1,d0		; get ring top edge pos
 	sub.w	d3,d0		; subtract Sonic's top edge pos
@@ -65246,6 +65253,7 @@ Obj83_Main:
 	move.w	d5,x_pos(a1)
 	move.w	d4,y_pos(a1)
 
+Coop20U_Obj83Collision equ *
 	moveq	#0,d1
 	move.b	width_pixels(a0),d1
 	addi.w	#$B,d1
@@ -94651,6 +94659,7 @@ loc_3F5D6:
 Touch_CheckHeight:
 	moveq	#0,d1
 	move.b	(a2)+,d1
+Coop20V_StockHeight equ *
 	cmpi.b	#ObjID_LavaMarker,id(a1)
 	bne.s	.stockHeight16XD
 	jsr	(MTZ2P_IsZone16WU).l
@@ -107067,6 +107076,7 @@ MTZ16WU_BuildSprites_P1_ObjLoop:
     ; 16YA: the Tornado is a persistent world object. Both cameras may
     ; render it normally, including during descent. No forced P1 hide.
     ; Retain the independent 16XV title cards in the converted renderer.
+Coop20V_MP1Check equ *
     cmpa.w #TitleCard_ActNumber,a0
     bne.s .wfzActDone16XX
     cmpi.b #wing_fortress_zone,(Current_Zone).w
@@ -107085,6 +107095,7 @@ MTZ16WU_BuildSprites_P1_ObjLoop:
 	; These is a sanity check, to detect invalid objects which should not
 	; have been queued for display. S3K gets rid of this, since it
 	; should not be needed and it just slows this code down.
+Coop20V_MP1Sanity equ *
 	tst.b	id(a0)
 	beq.w	MTZ16WU_BuildSprites_P1_NextObj
 
@@ -107286,6 +107297,7 @@ MTZ16WU_BuildSprites_P2_ObjLoop:
     jsr (SCZ2P2Filter16YQ).l
     bne.w MTZ16WU_BuildSprites_P2_NextObj
 	; 16GS: don't render the Sonic surface objects on the Tails view.
+Coop20V_MP2Check equ *
 	cmpa.w	#WaterSurface1,a0
 	beq.w	MTZ16WU_BuildSprites_P2_NextObj
 	cmpa.w	#WaterSurface2,a0
@@ -107295,6 +107307,7 @@ MTZ16WU_BuildSprites_P2_ObjLoop:
 	; These is a sanity check, to detect invalid objects which should not
 	; have been queued for display. S3K gets rid of this, since it
 	; should not be needed and it just slows this code down.
+Coop20V_MP2Sanity equ *
 	tst.b	id(a0)
 	beq.w	MTZ16WU_BuildSprites_P2_NextObj
 
@@ -116826,6 +116839,8 @@ paddingSoFar	:= paddingSoFar+1
 	else
 		even
 	endif
+; 20S: source-integrated recovered changes (19O -> 20M -> 20S).
+	include "coop20s/update.asm"
 EndOfRom:
 	if MOMPASS=2
 		; "About" because it will be off by the same amount that Size_of_Snd_driver_guess is incorrect (if you changed it), and because I may have missed a small amount of internal padding somewhere
@@ -116833,4 +116848,48 @@ EndOfRom:
 	endif
 	; share these symbols externally (WARNING: don't rename, move or remove these labels!)
 	shared movewZ80CompSize
+	shared CoopSuperHudLast16ZX
+	shared ARZSignPublish19J
+	shared SatTopFront17M
+	shared SatBottomFront17M
+	shared CPZ16HD_CopyCRAM
+	shared ARZ2P_StreamBanks_16SU
+	shared Coop20T_End
+	shared Coop20T_TopPublish
+	shared Coop20T_BottomPublish
+	shared Coop20T_TopFront
+	shared Coop20T_BottomFront
+	shared Coop20T_CopyCRAM
+	shared Coop20T_StreamBanks
+	shared ARZ2P_ROM_Banks_16SX
+	shared ARZ2P_ROM_Banks_Tails_16TF
+	shared ARZ2P_ROM_Banks_Act2_16UA
+	shared ARZ2P_ROM_Banks_Tails_Act2_16UA
+	shared Sprite_Table_End
+	shared Sprite_Table
+	shared Sprite_Table_P2
+	shared SatAltTop17M
+	shared SatAltBottom17M
+	shared ARZSignCount0_19J
+
+	shared RunObjects
+	shared RunObject
+	shared RunNextObject
+	shared RunObjects_End
+	shared Obj_Index
+	shared ObjNull
+	shared Obj24
+	shared Obj83_Main
+	shared DeleteObject
+	shared CPZ16HD_ActiveFlags
+	shared Water_Level_1
+	shared Game_Mode
+	shared Camera_X_pos
+	shared Camera_Y_pos
+	shared Camera_X_pos_P2
+	shared Camera_Y_pos_P2
+	shared Two_player_mode
+	shared Level_started_flag
+	shared TouchScan17J
+
 	END
