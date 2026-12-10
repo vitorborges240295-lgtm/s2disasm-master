@@ -2422,8 +2422,8 @@ ProcessDPLC:
 
 ; loc_16FC:
 ProcessDPLC2:
-	tst.w	(Plc_PatternsLeft).w
-	beq.s	+	; rts
+	jmp	(CoopPLCQuotaSafe).l
+CoopPLCQuotaResume:
 	move.w	#3,(Plc_FramePatternsLeft).w
 	moveq	#0,d0
 	move.w	(Plc_Buffer+4).w,d0
@@ -16760,8 +16760,8 @@ SwScrl_RippleData:
 ; loc_C6C4:
 SwScrl_EHZ_2P:
 	; Make the 'ripple' animate every 8 frames.
-	move.b	(Vint_runcount+3).w,d1
-	andi.w	#7,d1
+	jmp	(EHZFastHScroll).l
+	nop
 	bne.s	+
 	subq.w	#1,(TempArray_LayerDef).w
 +
@@ -16808,9 +16808,8 @@ SwScrl_EHZ_2P:
 
 ; sub_C71A:
 .doBackground:
-	neg.w	d0
-	move.w	d0,d2
-	swap	d0
+	; Keep the original ROM layout. The rest of the old routine is retained.
+	jmp	(EHZ2P_DrawBackgroundFast).l
 	move.w	#0,d0
 
 -	move.l	d0,(a1)+
@@ -35135,8 +35134,8 @@ RunObjects:
 	bne.s	RunObject ; if not in a level, branch to RunObject
 +
 	move.w	#(LevelOnly_Object_RAM_End-Object_RAM)/object_size-1,d7	; run the first $90 objects in levels
-	tst.w	(Two_player_mode).w
-	bne.s	RunObject ; if in 2 player competition mode, branch to RunObject
+	jmp	(EHZ2P_SelectObjectLoop).l
+RunObjectsStockSingle:
 
 	cmpi.b	#6,(MainCharacter+routine).w
 	blo.s	RunObject	; Sonic ainda esta vivo: atualizar objetos normalmente
@@ -53039,6 +53038,7 @@ loc_2013C:
 	jmpto	JmpTo3_MarkObjGone
 ; ---------------------------------------------------------------------------
 +
+CPZ2TrapdoorOpenNative equ *
 	move.b	status(a0),d0
 	andi.b	#standing_mask,d0
 	beq.s	BranchTo_JmpTo3_MarkObjGone
@@ -101215,7 +101215,8 @@ CoopSuper2P_MapData:		include		"mappings/sprite/Sonic super coop 2P.asm"
 CoopSuper2P_ArtData:		include		"mappings/sprite/Sonic super coop 2P data.asm"
 
 ArtNem_Shield:			BINCLUDE	"art/nemesis/Shield.nem"
-ArtNem_CoopSuperTailsShield16FA: BINCLUDE "art/nemesis/Coop Super Tails shield 16FA.nem"
+	; Retain the original asset bytes to preserve the ROM layout.
+	BINCLUDE "art/nemesis/Coop Super Tails shield 16FA.nem"
 	even
 ArtNem_Invincible_stars:	BINCLUDE	"art/nemesis/Invincibility stars.nem"
 	even
@@ -101625,7 +101626,8 @@ ArtNem_EggpodJets:		BINCLUDE	"art/nemesis/Horizontal jet.nem"
 ArtNem_BossSmoke:		BINCLUDE	"art/nemesis/Smoke trail from CPZ and HTZ bosses.nem"
 	even
 ArtNem_EHZBoss:			BINCLUDE	"art/nemesis/EHZ boss.nem"
-ArtNem_EHZBoss_CoopCompact:	BINCLUDE	"art/nemesis/EHZ boss coop compact 16GJ.nem"
+	; Retain the original asset bytes to preserve the ROM layout.
+	BINCLUDE	"art/nemesis/EHZ boss coop compact 16GJ.nem"
 	even
 ArtNem_EggChoppers:		BINCLUDE	"art/nemesis/Chopper blades for EHZ boss.nem"
 	even
@@ -102638,13 +102640,29 @@ Objects_SCZ_2:	BINCLUDE	"level/objects/SCZ_2.bin"
 Objects_Null:
 	ObjectLayoutBoundary
 	; TESTE 16DU: mapas especificos para 2P, mantendo os mapas 1P intocados.
-Objects_EHZ2_2P:	BINCLUDE	"level/objects/EHZ_2_2P.bin"
+Objects_EHZ2_2P:
+	BINCLUDE "level/objects/EHZ_2_2P.bin"
+	; Recovered code uses fixed ROM addresses. Reserve the original layout size.
+	if *-Objects_EHZ2_2P>$3AE
+		error "EHZ Act 2 2P objects exceed reserved layout"
+	endif
+	rept ($3AE-(*-Objects_EHZ2_2P))/6
+	dc.w -1,-1,-1
+	endm
 	ObjectLayoutBoundary
 Objects_MCZ2_2P:	BINCLUDE	"level/objects/MCZ_2_2P.bin"
 	ObjectLayoutBoundary
 
 ; Arquivos de objetos independentes no SonLVL para cada ato 2P.
-Objects_EHZ1_2P:	BINCLUDE	"level/objects/EHZ_1_2P.bin"
+Objects_EHZ1_2P:
+	BINCLUDE "level/objects/EHZ_1_2P.bin"
+	; Recovered code uses fixed ROM addresses. Reserve the original layout size.
+	if *-Objects_EHZ1_2P>$32A
+		error "EHZ Act 1 2P objects exceed reserved layout"
+	endif
+	rept ($32A-(*-Objects_EHZ1_2P))/6
+	dc.w -1,-1,-1
+	endm
 	ObjectLayoutBoundary
 Objects_MCZ1_2P:	BINCLUDE	"level/objects/MCZ_1_2P.bin"
 	ObjectLayoutBoundary
@@ -104104,7 +104122,7 @@ CPZ16HD_DeferredUpdates:
 	beq.s	.done
 	clr.b	(Do_Updates_in_H_int).w
 	movem.l	d0-a6,-(sp)
-	jsr	(Do_Updates).l
+	jsr	(CPZ2DoRasterUpdates).l
 	movem.l	(sp)+,d0-a6
 .done:
 	rts
@@ -112212,7 +112230,7 @@ CPZScrollBands17K:
     sub.w d2,d7
     subq.w #1,d2
 .write:
-    jsr (FillScrollBand17Q).l ; 17Q: grouped writes, exact band length
+    jsr (CPZ1WriteScrollBand).l
     tst.w d7
     bne.s .next
     move.w d1,d6
@@ -116841,6 +116859,929 @@ paddingSoFar	:= paddingSoFar+1
 	endif
 ; 20S: source-integrated recovered changes (19O -> 20M -> 20S).
 	include "coop20s/update.asm"
+	; Fixed-layout optimization within reserved ROM space.
+	if Coop20V_End>$3DF800
+		error "PLC helper overlaps 20V"
+	endif
+	!org $3DF800
+; Layout-safe quota helper: no existing ROM labels before this point move.
+CoopPLCQuotaSafe:
+	tst.w	(Plc_PatternsLeft).w
+	beq.s	.done
+	tst.w	(Two_player_mode).w
+	bne.s	.two
+	jmp	(CoopPLCQuotaResume).l
+.two:
+	move.w	#2,(Plc_FramePatternsLeft).w
+	moveq	#0,d0
+	move.w	(Plc_Buffer+4).w,d0
+	addi.w	#$40,(Plc_Buffer+4).w
+	jmp	(ProcessDPLC_Main).l
+.done:
+	rts
+	even
+	if *>$3E0000
+		error "PLC helper exceeds reserved space"
+	endif
+	include "coop20s/fps_lab.asm"
+
+	; Emerald Hill split-screen horizontal scroll, both acts.
+	; Place the helper in the same ROM space as the tested binary patch.
+	!org $3E1600
+EHZ2P_DrawBackgroundFast:
+	; Each viewport keeps its own foreground and background scroll offsets.
+	; A single background speed removes the raster-gradient calculation.
+	movem.l d4-d7/a2-a4,-(sp)
+	neg.w	d0
+	move.w	d0,d2
+	swap	d0
+	move.w	d2,d0
+	asr.w	#3,d0
+	move.l	d0,d4
+	move.l	d0,d5
+	move.l	d0,d6
+	move.l	d0,d7
+	movea.l	d0,a2
+	movea.l	d0,a3
+	movea.l	d0,a4
+	; The top viewport fills 112 lines. The bottom starts four lines earlier.
+	cmpi.w	#10,d1
+	beq.s	.fill
+	rept 4
+	move.l	d0,(a1)+
+	endm
+.fill:
+	lea	112*4(a1),a1
+	rept 14
+	movem.l	d0/d4-d7/a2-a4,-(a1)
+	endm
+	lea	112*4(a1),a1
+	move.w	#-1,d1
+	movem.l	(sp)+,d4-d7/a2-a4
+	rts
+
+	; The Nemesis readers fetch the pattern count as a 68000 word.
+	; The original compact boss asset starts at an odd address.
+	if *>$3E2000
+		error "EHZ 2P scroll overlaps aligned boss art"
+	endif
+	!org $3E2000
+ArtNem_EHZBoss_CoopCompact:
+	BINCLUDE "art/nemesis/EHZ boss coop compact 16GJ.nem"
+	even
+
+	; Keep the Super Tails PLC header on an even address too.
+ArtNem_CoopSuperTailsShield16FA:
+	BINCLUDE "art/nemesis/Coop Super Tails shield 16FA.nem"
+	even
+	if *>$400000
+		error "EHZ 2P aligned art exceeds reserved ROM"
+	endif
+
+	!org $3E6000
+
+EHZ2P_SelectObjectLoop:
+	tst.w	(Two_player_mode).w
+	bne.s	.twoPlayers
+	jmp	(RunObjectsStockSingle).l
+.twoPlayers:
+	tst.b	(Current_Zone).w
+	bne.s	.stockLoop
+	cmpi.b	#GameModeID_Level,(Game_Mode).w
+	beq.s	.scan
+.stockLoop:
+	jmp	(CPZ1ObjectDispatch).l
+.scan:
+	move.b	(a0),d0
+	lea	next_object(a0),a0
+	dbne	d7,.scan
+	beq.s	.done
+	lea	-next_object(a0),a0
+	add.w	d0,d0
+	add.w	d0,d0
+	lea	(Obj_Index-4).l,a1
+	movea.l	(a1,d0.w),a1
+	jsr	(a1)
+	moveq	#0,d0
+	lea	next_object(a0),a0
+	dbf	d7,.scan
+.done:
+	rts
+
+	; The recovered debug panel shows FPS, dropped frames, and object count.
+	; During EHZ co-op retain FPS and omit the other two rows.
+	!org $314BE4
+	jmp (EHZ2P_FPSCount).l
+	!org $314C74
+	jmp (EHZ2P_FPSDraw).l
+	!org $3E6200
+EHZ2P_FPSCount:
+	tst.b (Current_Zone).w
+	bne.s .stock
+	jmp ($314C16).l
+.stock:
+    cmpi.w #chemical_plant_zone_act_2,(Current_ZoneAndAct).w
+    beq.s .cpz2
+	move.l a0,-(sp)
+	lea (Object_RAM).w,a0
+	jmp ($314BEA).l
+
+.cpz2:
+    jmp (CPZ2CountActiveSlots).l
+
+EHZ2P_FPSDraw:
+	movem.l d0-d3/d6/a0,-(sp)
+	lea ($FFFFFF00).w,a0
+	tst.b (Current_Zone).w
+	bne.s .stock
+	move.w #$1A8,d3
+	move.w #$1E8,d2
+	moveq #1,d6
+	jsr ($314CAE).l
+	jmp ($314CA0).l
+.stock:
+	jmp ($314C7C).l
+
+
+	; Keep the capsule and results sequence but spread out the decorative animals.
+	!org $046550
+	jsr (EHZBudgetCapsuleFan).l
+	!org $0466BA
+	jsr (EHZBudgetCapsulePulse).l
+	nop
+	!org $3E5140
+EHZBudgetCapsuleFan:
+	moveq #7,d6
+	tst.w (Two_player_mode).w
+	beq.s .ready
+	cmpi.w #emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s .ready
+	moveq #3,d6
+.ready:
+	move.w #$9A,d5
+	rts
+	!org $3E5160
+EHZBudgetCapsulePulse:
+	move.b (Vint_runcount+3).w,d0
+	tst.w (Two_player_mode).w
+	beq.s .stock
+	cmpi.w #emerald_hill_zone_act_2,(Current_ZoneAndAct).w
+	bne.s .stock
+	andi.b #31,d0
+	rts
+.stock:
+	andi.b #7,d0
+	rts
+
+; EHZ 2P reuse of the 20M full-plane horizontal scroll path. The top
+; and bottom views keep distinct foreground X offsets, with one smooth
+; background X offset per view. VINT/HINT already publish the two offsets.
+EHZFastHScrollReady equ $FFFFE7D9
+
+    !org $3424AC
+    jmp (EHZFastHScrollZone).l
+
+    !org $3EC000
+EHZFastHScrollZone:
+    tst.b (Current_Zone).w
+    bne.s .other
+    moveq #1,d1
+    rts
+.other:
+    jmp ($3437A8).l
+
+EHZFastHScroll:
+    jsr ($34247C).l      ; 20M gameplay VDP state and supported-zone test
+    beq.s .stock
+
+    move.w (Camera_BG_Y_pos).w,(Vscroll_Factor_BG).w
+    andi.l #$FFFEFFFE,(Vscroll_Factor).w
+
+    move.w #-screen_height,(Vscroll_Factor_P2_BG).w
+    move.w (Camera_Y_pos_P2).w,(Vscroll_Factor_P2_FG).w
+    subi.w #screen_height,(Vscroll_Factor_P2_FG).w
+    andi.l #$FFFEFFFE,(Vscroll_Factor_P2).w
+
+    move.w (Camera_X_pos).w,d0
+    neg.w d0
+    move.w d0,d2
+    swap d0
+    asr.w #4,d2
+    move.w d2,d0
+    move.l d0,(Horiz_Scroll_Buf).w
+
+    move.w (Camera_X_pos_P2).w,d0
+    neg.w d0
+    move.w d0,d2
+    swap d0
+    asr.w #4,d2
+    move.w d2,d0
+    move.l d0,(Horiz_Scroll_Buf+(screen_height/2-4)*4).w
+    st.b (EHZFastHScrollReady).w
+    rts
+
+.stock:
+    clr.b (EHZFastHScrollReady).w
+    move.b (Vint_runcount+3).w,d1
+    andi.w #7,d1
+    jmp (SwScrl_EHZ_2P+8).l
+
+    !org $3EC100
+; Write each band without a per-group loop branch. Values, group boundaries,
+; A1 and the final word of D2 match FillScrollBand17Q.
+CPZ1WriteScrollBand:
+    cmpi.w #chemical_plant_zone_act_1,(Current_ZoneAndAct).w
+    bne.w .stock
+    cmpi.w #47,d2
+    blo.w .stock
+    move.w sr,-(sp)
+    move.l d6,-(sp)
+    move.w #115,d6
+    sub.w d2,d6
+    add.w d6,d6
+    jmp .write(pc,d6.w)
+.write:
+    rept 116
+    move.l d0,(a1)+
+    endm
+    move.w #-1,d2
+    move.l (sp)+,d6
+    move.w (sp)+,ccr
+    tst.l d0
+    rts
+.stock:
+    jmp (FillScrollBand17Q).l
+
+; Emerald Hill co-op ring SAT fast path. The one-piece ring mappings have
+; identical Y offsets. Keep each frame's shape, orientation, art and X offset.
+    !org BuildRings_P1
+    jmp (EHZRenderRingsP1).l
+    nop
+
+    !org BuildRings_P2+10
+    jmp (EHZRenderRingsP2).l
+    nop
+
+    !org $3E8000
+EHZRenderRingsP1:
+    lea (Camera_X_pos).w,a3
+    tst.b (Current_Zone).w
+    bne.s .stock
+    move.w #spriteScreenPositionY2P(-8),d6
+    movea.w (Ring_start_addr).w,a0
+    movea.w (Ring_end_addr).w,a4
+    bra.s EHZRenderRings
+.stock:
+    move.w #spriteScreenPositionY(-8),d6
+    jmp (BuildRings_P1+8).l
+
+EHZRenderRingsP2:
+    lea (Camera_X_pos_P2).w,a3
+    tst.b (Current_Zone).w
+    bne.s .stock
+    move.w #spriteScreenPositionY2P(screen_height-8),d6
+    movea.w (Ring_start_addr_P2).w,a0
+    movea.w (Ring_end_addr_P2).w,a4
+    bra.s EHZRenderRings
+.stock:
+    move.w #spriteScreenPositionY(screen_height-8),d6
+    jmp (BuildRings_P2+18).l
+
+EHZRenderRings:
+    cmpa.l a0,a4
+    beq.s .return
+    move.w #spriteScreenPositionX(0),d4
+    sub.w (a3),d4
+    move.w 4(a3),d7
+    moveq #0,d3
+    move.b (Rings_anim_frame).w,d3
+    lsl.w #2,d3
+    lea .cells(pc),a1
+.ring:
+    cmpi.b #80,d5
+    bhs.s .return
+    tst.w (a0)
+    bmi.s .next
+    move.w 4(a0),d2
+    sub.w d7,d2
+    andi.w #$7FF,d2
+    cmpi.w #screen_height+8,d2
+    bhs.s .next
+    add.w d6,d2
+    move.w d2,(a2)+
+    moveq #0,d1
+    move.b 1(a0),d1
+    bne.s .custom
+    move.w d3,d1
+    bra.s .emit
+.custom:
+    lsl.w #2,d1
+.emit:
+    moveq #4,d2
+    cmpi.w #8,d1
+    bne.s .shape
+    moveq #0,d2
+.shape:
+    move.b d2,(a2)+
+    addq.b #1,d5
+    move.b d5,(a2)+
+    move.l (a1,d1.w),d0
+    add.w 2(a0),d0
+    add.w d4,d0
+    move.l d0,(a2)+
+.next:
+    addq.w #6,a0
+    cmpa.l a0,a4
+    bne.s .ring
+.return:
+    rts
+.cells:
+    dc.w $235E,-8,$2360,-8,$2362,-4,$2B60,-8
+    dc.w $2363,-8,$3B63,-8,$2B63,-8,$3363,-8
+
+    !org BuildSprites_P1_LevelLoop-6
+    jmp (EHZBuildP1).l
+    !org BuildSprites_P2_LevelLoop-6
+    jmp (EHZBuildP2).l
+
+    !org $3E8200
+
+EHZBuildP1:
+    lea (Object_Display_Lists).w,a4
+    moveq #total_object_display_lists-1,d7
+    tst.b (Current_Zone).w
+    bne.w EHZBuildP1_Stock
+    tst.b (Level_started_flag).w
+    beq.w EHZBuildP1_Stock
+    lea (Camera_X_pos).w,a6
+.priority:
+    move.w (a4),d6
+    beq.w EHZBuildP1_NextPriority
+    lea 2(a4),a5
+    lsr.w #1,d6
+    subq.w #1,d6
+.object:
+    movea.w (a5)+,a0
+    moveq #0,d0
+    move.b id(a0),d0
+    beq.w EHZBuildP1_NextObject
+    moveq #0,d4
+    move.b render_flags(a0),d4
+    bclr #render_flags.on_screen,render_flags(a0)
+    btst #render_flags.multi_sprite,d4
+    bne.w EHZBuildP1_MultiDraw
+    move.b d4,d1
+    andi.b #1<<render_flags.level_fg|1<<render_flags.level_bg,d1
+    beq.s .fixedPosition
+    moveq #0,d0
+    move.b width_pixels(a0),d0
+    move.w x_pos(a0),d3
+    sub.w (a6),d3
+    move.w d3,d1
+    add.w d0,d1
+    bmi.w EHZBuildP1_NextObject
+    move.w d3,d1
+    sub.w d0,d1
+    cmpi.w #screen_width,d1
+    bge.w EHZBuildP1_NextObject
+    addi.w #spriteScreenPositionX(0),d3
+    move.w y_pos(a0),d2
+    sub.w 4(a6),d2
+    btst #render_flags.explicit_height,d4
+    beq.s .approximateY
+    moveq #0,d0
+    move.b y_radius(a0),d0
+    move.w d2,d1
+    add.w d0,d1
+    bmi.w EHZBuildP1_NextObject
+    move.w d2,d1
+    sub.w d0,d1
+    cmpi.w #screen_height,d1
+    bge.w EHZBuildP1_NextObject
+    addi.w #spriteScreenPositionY2P(0),d2
+    bra.s .mapping
+.approximateY:
+    addi.w #32,d2
+    cmpi.w #screen_height+64,d2
+    bhs.w EHZBuildP1_NextObject
+    addi.w #spriteScreenPositionY2P(0)-32,d2
+    bra.s .mapping
+.fixedPosition:
+    move.w y_pixel(a0),d2
+    move.w x_pixel(a0),d3
+    addi.w #spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2
+.mapping:
+    movea.l mappings(a0),a1
+    moveq #0,d1
+    btst #render_flags.static_mappings,d4
+    bne.s .draw
+    move.b mapping_frame(a0),d1
+    cmpi.b #ObjID_TailsSS,id(a0)
+    bls.s .special
+    cmpi.b #ObjID_BossExplosion,id(a0)
+    beq.s .special
+    cmpi.b #ObjID_Monitor,id(a0)
+    bne.s .ordinary
+    cmpi.b #1,subtype(a0)
+    beq.s .life
+    cmpi.b #2,subtype(a0)
+    bne.s .ordinary
+.life:
+    cmpi.b #2,d1
+    beq.s .setLife
+    cmpi.b #3,d1
+    bne.s .ordinary
+.setLife:
+    moveq #2,d1
+.ordinary:
+    add.w d1,d1
+    adda.w (a1,d1.w),a1
+    bra.s .pieces
+.special:
+    jsr (CoopSignRenderP1_19F).l
+.pieces:
+    move.w (a1)+,d1
+    subq.w #1,d1
+    bmi.s .mark
+.draw:
+    move.b d4,d0
+    andi.b #3,d0
+    bne.s .flip
+    movea.w art_tile(a0),a3
+    bsr.w EHZDrawSpriteNoFlip
+    bra.s .mark
+.flip:
+    jsr (DrawSprite_2P).l
+.mark:
+    bset #render_flags.on_screen,render_flags(a0)
+EHZBuildP1_NextObject:
+    dbf d6,EHZBuildP1.object
+EHZBuildP1_NextPriority:
+    lea object_display_list_size(a4),a4
+    dbf d7,EHZBuildP1.priority
+    moveq #-1,d7
+    jmp (BuildSprites_P1_NextLevel+8).l
+EHZBuildP1_Stock:
+    jmp (CPZ1SelectFastP1).l
+
+EHZBuildP1_MultiDraw:
+    cmpi.b #ObjID_Bridge,id(a0)
+    beq.w EHZBuildP1_Bridge
+
+	movem.l	a4-a6,-(sp)
+	movea.l	a6,a4
+	movea.w	art_tile(a0),a3
+	movea.l	mappings(a0),a5
+	moveq	#0,d0
+	move.b	mainspr_width(a0),d0
+	move.w	x_pos(a0),d3
+	sub.w	(a4),d3
+	move.w	d3,d1
+	add.w	d0,d1
+	bmi.w	EHZBuildP1_MultiDraw_NextObj
+	move.w	d3,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_width,d1
+	bge.w	EHZBuildP1_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionX(0),d3
+	btst	#4,d4
+	beq.s	+
+	moveq	#0,d0
+	move.b	mainspr_height(a0),d0
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	move.w	d2,d1
+	add.w	d0,d1
+	bmi.w	EHZBuildP1_MultiDraw_NextObj
+	move.w	d2,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_height,d1
+	bge.w	EHZBuildP1_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(0),d2
+	bra.s	++
++
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	addi.w	#spriteScreenPositionY(0),d2
+	cmpi.w	#spriteScreenPositionY(0-32),d2
+	blo.s	EHZBuildP1_MultiDraw_NextObj
+	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
+	bhs.s	EHZBuildP1_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(0)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
++
+	moveq	#0,d1
+	move.b	mainspr_mapframe(a0),d1
+	beq.s	+
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	jsr	(ChkDrawSprite_2P).l
+	move.w	(sp)+,d4
++
+	ori.b	#1<<render_flags.on_screen,render_flags(a0)
+	lea	subspr_data(a0),a6
+	moveq	#0,d0
+	move.b	mainspr_childsprites(a0),d0
+	subq.w	#1,d0
+	bcs.s	EHZBuildP1_MultiDraw_NextObj
+
+-	swap	d0
+	move.w	(a6)+,d3
+	sub.w	(a4),d3
+	addi.w	#spriteScreenPositionX(0),d3
+	move.w	(a6)+,d2
+	sub.w	4(a4),d2
+	addi.w	#spriteScreenPositionY2P(0),d2
+	addq.w	#1,a6
+	moveq	#0,d1
+	move.b	(a6)+,d1
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	jsr	(ChkDrawSprite_2P).l
+	move.w	(sp)+,d4
++
+	swap	d0
+	dbf	d0,-
+; loc_16C7E:
+EHZBuildP1_MultiDraw_NextObj:
+	movem.l	(sp)+,a4-a6
+	bra.w	EHZBuildP1_NextObject
+; EHZ bridge children have a fixed, single-piece, 16x16 log mapping.
+; Keep object culling and on-screen state, but bypass per-child mapping.
+EHZBuildP1_Bridge:
+    move.w x_pos(a0),d3
+    sub.w (a6),d3
+    addi.w #64,d3
+    cmpi.w #screen_width+128,d3
+    bhs.w EHZBuildP1_NextObject
+    move.w y_pos(a0),d2
+    sub.w 4(a6),d2
+    addi.w #32,d2
+    cmpi.w #screen_height+64,d2
+    bhs.w EHZBuildP1_NextObject
+    bset #render_flags.on_screen,render_flags(a0)
+    moveq #0,d1
+    move.b mainspr_childsprites(a0),d1
+    beq.w EHZBuildP1_NextObject
+    moveq #80,d0
+    sub.b d5,d0
+    bls.w EHZBuildP1_NextObject
+    cmp.w d0,d1
+    bls.s .count
+    move.w d0,d1
+.count:
+    subq.w #1,d1
+    move.w #spriteScreenPositionY2P(0)-8,d4
+    sub.w 4(a6),d4
+    move.w #spriteScreenPositionX(-8),d3
+    sub.w (a6),d3
+    move.w art_tile(a0),d2
+    addq.w #2,d2
+    lea subspr_data(a0),a3
+.log:
+    move.w (a3)+,d0
+    add.w d3,d0
+    andi.w #$1FF,d0
+    bne.s .x
+    moveq #1,d0
+.x:
+    move.w d0,6(a2)
+    move.w (a3)+,d0
+    add.w d4,d0
+    move.w d0,(a2)+
+    move.b #4,(a2)+
+    addq.b #1,d5
+    move.b d5,(a2)+
+    move.w d2,(a2)+
+    addq.w #2,a2
+    addq.w #2,a3
+    dbf d1,.log
+    bra.w EHZBuildP1_NextObject
+
+
+EHZBuildP2:
+    lea (Object_Display_Lists).w,a4
+    moveq #total_object_display_lists-1,d7
+    tst.b (Current_Zone).w
+    bne.w EHZBuildP2_Stock
+    tst.b (Level_started_flag).w
+    beq.w EHZBuildP2_Stock
+    lea (Camera_X_pos_P2).w,a6
+.priority:
+    move.w (a4),d6
+    beq.w EHZBuildP2_NextPriority
+    lea 2(a4),a5
+    lsr.w #1,d6
+    subq.w #1,d6
+.object:
+    movea.w (a5)+,a0
+    moveq #0,d0
+    move.b id(a0),d0
+    beq.w EHZBuildP2_NextObject
+    moveq #0,d4
+    move.b render_flags(a0),d4
+    btst #render_flags.multi_sprite,d4
+    bne.w EHZBuildP2_MultiDraw
+    move.b d4,d1
+    andi.b #1<<render_flags.level_fg|1<<render_flags.level_bg,d1
+    beq.s .fixedPosition
+    moveq #0,d0
+    move.b width_pixels(a0),d0
+    move.w x_pos(a0),d3
+    sub.w (a6),d3
+    move.w d3,d1
+    add.w d0,d1
+    bmi.w EHZBuildP2_NextObject
+    move.w d3,d1
+    sub.w d0,d1
+    cmpi.w #screen_width,d1
+    bge.w EHZBuildP2_NextObject
+    addi.w #spriteScreenPositionX(0),d3
+    move.w y_pos(a0),d2
+    sub.w 4(a6),d2
+    btst #render_flags.explicit_height,d4
+    beq.s .approximateY
+    moveq #0,d0
+    move.b y_radius(a0),d0
+    move.w d2,d1
+    add.w d0,d1
+    bmi.w EHZBuildP2_NextObject
+    move.w d2,d1
+    sub.w d0,d1
+    cmpi.w #screen_height,d1
+    bge.w EHZBuildP2_NextObject
+    addi.w #spriteScreenPositionY2P(screen_height),d2
+    bra.s .mapping
+.approximateY:
+    addi.w #32,d2
+    cmpi.w #screen_height+64,d2
+    bhs.w EHZBuildP2_NextObject
+    addi.w #spriteScreenPositionY2P(screen_height)-32,d2
+    bra.s .mapping
+.fixedPosition:
+    move.w y_pixel(a0),d2
+    move.w x_pixel(a0),d3
+    addi.w #spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2
+.mapping:
+    movea.l mappings(a0),a1
+    moveq #0,d1
+    btst #render_flags.static_mappings,d4
+    bne.s .draw
+    move.b mapping_frame(a0),d1
+    cmpi.b #ObjID_TailsSS,id(a0)
+    bls.s .special
+    cmpi.b #ObjID_BossExplosion,id(a0)
+    beq.s .special
+    cmpi.b #ObjID_Monitor,id(a0)
+    bne.s .ordinary
+    cmpi.b #1,subtype(a0)
+    beq.s .life
+    cmpi.b #2,subtype(a0)
+    bne.s .ordinary
+.life:
+    cmpi.b #2,d1
+    beq.s .setLife
+    cmpi.b #3,d1
+    bne.s .ordinary
+.setLife:
+    moveq #3,d1
+.ordinary:
+    add.w d1,d1
+    adda.w (a1,d1.w),a1
+    bra.s .pieces
+.special:
+    jsr (CoopSignRenderP2_19F).l
+.pieces:
+    move.w (a1)+,d1
+    subq.w #1,d1
+    bmi.s .mark
+.draw:
+    move.b d4,d0
+    andi.b #3,d0
+    bne.s .flip
+    movea.w art_tile(a0),a3
+    bsr.w EHZDrawSpriteNoFlip
+    bra.s .mark
+.flip:
+    jsr (DrawSprite_2P).l
+.mark:
+    bset #render_flags.on_screen,render_flags(a0)
+EHZBuildP2_NextObject:
+    dbf d6,EHZBuildP2.object
+    tst.b (Teleport_flag).w
+    bne.s EHZBuildP2_NextPriority
+    clr.w (a4)
+EHZBuildP2_NextPriority:
+    lea object_display_list_size(a4),a4
+    dbf d7,EHZBuildP2.priority
+    moveq #-1,d7
+    jmp (BuildSprites_P2_NextLevel+8).l
+EHZBuildP2_Stock:
+    jmp (CPZ1SelectFastP2).l
+
+EHZBuildP2_MultiDraw:
+    cmpi.b #ObjID_Bridge,id(a0)
+    beq.w EHZBuildP2_Bridge
+
+	movem.l	a4-a6,-(sp)
+	movea.l	a6,a4
+	movea.w	art_tile(a0),a3
+	movea.l	mappings(a0),a5
+	moveq	#0,d0
+	move.b	mainspr_width(a0),d0
+	move.w	x_pos(a0),d3
+	sub.w	(a4),d3
+	move.w	d3,d1
+	add.w	d0,d1
+	bmi.w	EHZBuildP2_MultiDraw_NextObj
+	move.w	d3,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_width,d1
+	bge.w	EHZBuildP2_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionX(0),d3
+	btst	#4,d4
+	beq.s	+
+	moveq	#0,d0
+	move.b	mainspr_height(a0),d0
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	move.w	d2,d1
+	add.w	d0,d1
+	bmi.w	EHZBuildP2_MultiDraw_NextObj
+	move.w	d2,d1
+	sub.w	d0,d1
+	cmpi.w	#screen_height,d1
+	bge.w	EHZBuildP2_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(screen_height),d2
+	bra.s	++
++
+	move.w	y_pos(a0),d2
+	sub.w	4(a4),d2
+	addi.w	#spriteScreenPositionY(0),d2
+	cmpi.w	#spriteScreenPositionY(0-32),d2
+	blo.s	EHZBuildP2_MultiDraw_NextObj
+	cmpi.w	#spriteScreenPositionY(screen_height+32),d2
+	bhs.s	EHZBuildP2_MultiDraw_NextObj
+	addi.w	#spriteScreenPositionY2P(screen_height)-spriteScreenPositionY(0),d2 ; Rebase from 1p to 2p coordinate space
++
+	moveq	#0,d1
+	move.b	mainspr_mapframe(a0),d1
+	beq.s	+
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	jsr	(ChkDrawSprite_2P).l
+	move.w	(sp)+,d4
++
+	ori.b	#1<<render_flags.on_screen,render_flags(a0)
+	lea	subspr_data(a0),a6
+	moveq	#0,d0
+	move.b	mainspr_childsprites(a0),d0
+	subq.w	#1,d0
+	bcs.s	EHZBuildP2_MultiDraw_NextObj
+
+-	swap	d0
+	move.w	(a6)+,d3
+	sub.w	(a4),d3
+	addi.w	#spriteScreenPositionX(0),d3
+	move.w	(a6)+,d2
+	sub.w	4(a4),d2
+	addi.w	#spriteScreenPositionY2P(screen_height),d2
+	addq.w	#1,a6
+	moveq	#0,d1
+	move.b	(a6)+,d1
+	add.w	d1,d1
+	movea.l	a5,a1
+	adda.w	(a1,d1.w),a1
+	move.w	(a1)+,d1
+	subq.w	#1,d1
+	bmi.s	+
+	move.w	d4,-(sp)
+	jsr	(ChkDrawSprite_2P).l
+	move.w	(sp)+,d4
++
+	swap	d0
+	dbf	d0,-
+; loc_16D68:
+EHZBuildP2_MultiDraw_NextObj:
+	movem.l	(sp)+,a4-a6
+	bra.w	EHZBuildP2_NextObject
+; EHZ bridge children have a fixed, single-piece, 16x16 log mapping.
+; Keep object culling and on-screen state, but bypass per-child mapping.
+EHZBuildP2_Bridge:
+    move.w x_pos(a0),d3
+    sub.w (a6),d3
+    addi.w #64,d3
+    cmpi.w #screen_width+128,d3
+    bhs.w EHZBuildP2_NextObject
+    move.w y_pos(a0),d2
+    sub.w 4(a6),d2
+    addi.w #32,d2
+    cmpi.w #screen_height+64,d2
+    bhs.w EHZBuildP2_NextObject
+    bset #render_flags.on_screen,render_flags(a0)
+    moveq #0,d1
+    move.b mainspr_childsprites(a0),d1
+    beq.w EHZBuildP2_NextObject
+    moveq #80,d0
+    sub.b d5,d0
+    bls.w EHZBuildP2_NextObject
+    cmp.w d0,d1
+    bls.s .count
+    move.w d0,d1
+.count:
+    subq.w #1,d1
+    move.w #spriteScreenPositionY2P(screen_height)-8,d4
+    sub.w 4(a6),d4
+    move.w #spriteScreenPositionX(-8),d3
+    sub.w (a6),d3
+    move.w art_tile(a0),d2
+    addq.w #2,d2
+    lea subspr_data(a0),a3
+.log:
+    move.w (a3)+,d0
+    add.w d3,d0
+    andi.w #$1FF,d0
+    bne.s .x
+    moveq #1,d0
+.x:
+    move.w d0,6(a2)
+    move.w (a3)+,d0
+    add.w d4,d0
+    move.w d0,(a2)+
+    move.b #4,(a2)+
+    addq.b #1,d5
+    move.b d5,(a2)+
+    move.w d2,(a2)+
+    addq.w #2,a2
+    addq.w #2,a3
+    dbf d1,.log
+    bra.w EHZBuildP2_NextObject
+
+
+EHZDrawSpriteNoFlip:
+    ; Clamp the piece count once rather than testing it for every sprite.
+    moveq #79,d0
+    sub.b d5,d0
+    bmi.s .done
+    cmp.w d0,d1
+    bls.s .draw
+    move.w d0,d1
+.draw:
+    move.b (a1)+,d0
+    ext.w d0
+    add.w d2,d0
+    move.w d0,(a2)+
+    move.b (a1)+,d4
+    move.b EHZSpriteSizes(pc,d4.w),(a2)+
+    addq.b #1,d5
+    move.b d5,(a2)+
+    addq.w #2,a1
+    move.w (a1)+,d0
+    add.w a3,d0
+    move.w d0,(a2)+
+    move.w (a1)+,d0
+    add.w d3,d0
+    andi.w #$1FF,d0
+    bne.s .x
+    addq.w #1,d0
+.x:
+    move.w d0,(a2)+
+    dbf d1,.draw
+.done:
+    rts
+EHZSpriteSizes:
+    dc.b 0,0,1,1,4,4,5,5,8,8,9,9,$C,$C,$D,$D
+
+    if *>$3EC000
+        error "EHZ sprite renderer exceeds reserved ROM"
+    endif
+
+    include "coop20s/cpz1_performance.asm"
+    include "coop20s/cpz1_prefetch.asm"
+    include "coop20s/cpz1_object_updates.asm"
+    include "coop20s/cpz1_contacts.asm"
+    include "coop20s/cpz1_level_loop.asm"
+    include "coop20s/cpz1_sprites.asm"
+    include "coop20s/cpz2_core.asm"
+    include "coop20s/cpz2_sprites.asm"
+    include "coop20s/cpz2_wet_pilot.asm"
+    include "coop20s/cpz2_early_sat.asm"
+
+	!org $400000
 EndOfRom:
 	if MOMPASS=2
 		; "About" because it will be off by the same amount that Size_of_Snd_driver_guess is incorrect (if you changed it), and because I may have missed a small amount of internal padding somewhere

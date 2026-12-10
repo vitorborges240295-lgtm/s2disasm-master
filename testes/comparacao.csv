@@ -1,0 +1,5 @@
+rota,versao,janelas_validas,atualizacoes,vints,fps_nominal,minimo
+juntos,20X,35,859,1050,49.086,30
+juntos,21H,35,956,1050,54.629,34
+separados,20X,100,2394,3000,47.880,30
+separados,21H,100,2753,3001,55.042,30
