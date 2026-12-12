@@ -117780,6 +117780,7 @@ EHZSpriteSizes:
     include "coop20s/cpz2_sprites.asm"
     include "coop20s/cpz2_wet_pilot.asm"
     include "coop20s/cpz2_early_sat.asm"
+    include "coop20s/arz_optional_includes.asm"
 
 	!org $400000
 EndOfRom:

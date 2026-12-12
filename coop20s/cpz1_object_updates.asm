@@ -315,3 +315,5 @@ CPZ1MonitorCollision:
 .return:
     rts
 
+    include "coop20s/arz_performance.asm"
+
