@@ -21,36 +21,31 @@ HTZDrawZiplineScenery:
         error "Hill Top zipline scenery exceeds its ROM reserve"
     endif
 
-; HTZ1 2P: only the first lift returns along its cable, never falls.
+; HTZ 2P, both acts: every layout lift returns along its cable, never falls.
 ; No changes to the native object size, layout or fixed engine addresses.
     if Obj16_Main+$26<>$26B14
-        error "HTZ first lift despawn hook moved"
+        error "HTZ lift despawn hook moved"
     endif
     if Obj16_RunSecondaryRoutine<>$26B1E
-        error "HTZ first lift state hook moved"
+        error "HTZ lift state hook moved"
     endif
     !org Obj16_Main+$26
-    jmp (HTZFirstLiftKeep).l
+    jmp (HTZReusableLiftKeep).l
     !org Obj16_RunSecondaryRoutine
-    jmp (HTZFirstLiftDispatch).l
+    jmp (HTZReusableLiftDispatch).l
 
     !org $3EE480
-HTZFirstLiftTest:
+HTZReusableLiftTest:
     tst.w (Two_player_mode).w
-    beq.s .notFirst
-    cmpi.w #hill_top_zone_act_1,(Current_ZoneAndAct).w
-    bne.s .done
-    cmpi.w #$1A0,objoff_30(a0)
-    bne.s .done
-    cmpi.w #$3BE,objoff_32(a0)
-.done:
+    beq.s .stock
+    cmpi.b #hill_top_zone,(Current_Zone).w
     rts
-.notFirst:
+.stock:
     moveq #1,d0
     rts
 
-HTZFirstLiftDispatch:
-    bsr.s HTZFirstLiftTest
+HTZReusableLiftDispatch:
+    bsr.s HTZReusableLiftTest
     bne.s .stock
     moveq #0,d0
     move.b routine_secondary(a0),d0
@@ -59,7 +54,7 @@ HTZFirstLiftDispatch:
     beq.s .slide
     cmpi.b #4,d0
     beq.s .endWait
-    bra.s .return
+    bra.w .return
 .stock:
     moveq #0,d0
     move.b routine_secondary(a0),d0
@@ -89,35 +84,48 @@ HTZFirstLiftDispatch:
     andi.b #standing_mask,d0
     bne.s .done
 .startReturn:
-    cmpi.w #$A0,objoff_34(a0)
-    bhs.s .reset
+    moveq #0,d0
+    move.b subtype(a0),d0
+    lsl.w #3,d0
+    cmp.w objoff_34(a0),d0
+    bls.s .reset
     move.b #6,routine_secondary(a0)
     move.w #-$200,x_vel(a0)
+    btst #status.npc.x_flip,status(a0)
+    beq.s .returnY
+    neg.w x_vel(a0)
+.returnY:
     move.w #-$100,y_vel(a0)
     rts
 .return:
     jsr (JmpTo4_ObjectMove).l
     addq.w #1,objoff_34(a0)
-    cmpi.w #$A0,objoff_34(a0)
-    blo.s .done
+    moveq #0,d0
+    move.b subtype(a0),d0
+    lsl.w #3,d0
+    cmp.w objoff_34(a0),d0
+    bhi.s .done
 .reset:
-    move.l #$01A00000,x_pos(a0)
-    move.l #$03BE0000,y_pos(a0)
+    move.w objoff_30(a0),x_pos(a0)
+    clr.w x_pos+2(a0)
+    move.w objoff_32(a0),y_pos(a0)
+    clr.w y_pos+2(a0)
     clr.l x_vel(a0)
     clr.b routine_secondary(a0)
     clr.b mapping_frame(a0)
-    move.w #$A0,objoff_34(a0)
+    move.w d0,objoff_34(a0)
     rts
 
-HTZFirstLiftKeep:
-    bsr.w HTZFirstLiftTest
+HTZReusableLiftKeep:
+    bsr.w HTZReusableLiftTest
     bne.s .stock
     move.b status(a0),d0
     andi.b #standing_mask,d0
     bne.s .show
-    ; Retain the single lift while its original sector is loaded.
+    ; All 14 placements have the dynamic-slot and respawn flags set.
+    ; Retain each lift while its original sector is loaded.
     lea (Player_1_loaded_object_blocks).w,a1
-    moveq #1,d0
+    move.b objoff_30(a0),d0 ; high byte of original X = sector
     moveq #5,d1
 .sectors:
     cmp.b (a1)+,d0
@@ -129,5 +137,5 @@ HTZFirstLiftKeep:
     jmp (DisplaySprite).l
 
     if *>$3EE600
-        error "HTZ first lift exception exceeds reserved ROM"
+        error "HTZ reusable lift exceeds reserved ROM"
     endif

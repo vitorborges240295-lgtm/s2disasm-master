@@ -117004,30 +117004,26 @@ EHZ2P_FPSDraw:
 	jmp ($314C7C).l
 
 
-	; Keep the capsule and results sequence but spread out the decorative animals.
+	; Use the Emerald Hill animal count and cadence in all cooperative capsules.
 	!org $046550
-	jsr (EHZBudgetCapsuleFan).l
+	jsr (CoopCapsuleAnimalFan).l
 	!org $0466BA
-	jsr (EHZBudgetCapsulePulse).l
+	jsr (CoopCapsuleAnimalPulse).l
 	nop
 	!org $3E5140
-EHZBudgetCapsuleFan:
+CoopCapsuleAnimalFan:
 	moveq #7,d6
-	tst.w (Two_player_mode).w
+	tst.w (Two_player_mode_copy).w
 	beq.s .ready
-	cmpi.w #emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	bne.s .ready
 	moveq #3,d6
 .ready:
 	move.w #$9A,d5
 	rts
 	!org $3E5160
-EHZBudgetCapsulePulse:
+CoopCapsuleAnimalPulse:
 	move.b (Vint_runcount+3).w,d0
-	tst.w (Two_player_mode).w
+	tst.w (Two_player_mode_copy).w
 	beq.s .stock
-	cmpi.w #emerald_hill_zone_act_2,(Current_ZoneAndAct).w
-	bne.s .stock
 	andi.b #31,d0
 	rts
 .stock:
@@ -117798,6 +117794,7 @@ Objects_CNZ2_2P: BINCLUDE "level/objects/CNZ_2_2P.bin"
 
     ; HTZ: restored original smashable ground records without shifting fixed-address code.
     include "coop20s/htz_smashable_ground.asm"
+    include "coop20s/mcz_2p.asm"
     !org $3FF700
     ObjectLayoutBoundary
 Objects_HTZ1_2P: BINCLUDE "level/objects/HTZ_1_2P.bin"
