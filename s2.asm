@@ -117940,6 +117940,7 @@ Objects_CNZ2_2P: BINCLUDE "level/objects/CNZ_2_2P.bin"
     ; HTZ: restored original smashable ground records without shifting fixed-address code.
     include "coop20s/htz_smashable_ground.asm"
     include "coop20s/mcz_2p.asm"
+    include "coop20s/ooz_2p.asm"
     !org $3FF700
     ObjectLayoutBoundary
 Objects_HTZ1_2P: BINCLUDE "level/objects/HTZ_1_2P.bin"
