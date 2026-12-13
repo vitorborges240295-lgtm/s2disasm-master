@@ -105450,7 +105450,7 @@ ARZBossEvent416VO:
     cmpi.b #1,(ARZBossCapsuleState16VO).w
     bne.s .readyCapsule
     lea (Plc_Buffer).w,a1
-    move.l #ARZBossCapsuleArt16VO,(a1)+
+    move.l #CoopCapsuleArt2P,(a1)+
     move.w #$D000,(a1)+
     clr.l (a1)
     move.b #2,(ARZBossCapsuleState16VO).w
@@ -105780,15 +105780,10 @@ ARZBossExplosionUpdate16VO:
     movem.l (sp)+,d0-d3/a1
     rts
 ARZBossCapsuleMap16VO:
-    jsr (Adjust2PArtPointer2).l
-    tst.w (Two_player_mode).w
-    beq.s .done
-    cmpi.w #aquatic_ruin_zone_act_2,(Current_ZoneAndAct).w
-    bne.s .done
-    move.l #Map_ARZCapsule16VO,mappings(a1)
-    andi.w #$E000,art_tile(a1)
-.done:
-    rts
+    jmp (CoopCapsuleMap2P).l
+    rept 15
+    nop
+    endm
     even
     include "mappings/sprite/ARZ_Boss_2P_16VO_a.asm"
     include "mappings/sprite/ARZ_Boss_2P_16VO_b.asm"
@@ -111838,7 +111833,8 @@ MTZPlatformRange17E:
 ; Append helpers at end of used ROM. Keep all old ROM addresses intact.
 PLCAppend17F:
     movem.l a1-a2,-(sp)
-    lea (ArtLoadCues).l,a1
+    jmp (CoopCapsulePLCSelect2P).l
+CoopCapsulePLCStock2P:
     add.w d0,d0
     move.w (a1,d0.w),d0
     lea (a1,d0.w),a1
@@ -117029,6 +117025,46 @@ CoopCapsuleAnimalPulse:
 .stock:
 	andi.b #7,d0
 	rts
+
+; Shared capsule 2P graphics only. The existing boss/animal/camera routines stay intact.
+    !org $3E5200
+CoopCapsuleMap2P:
+    jsr (Adjust2PArtPointer2).l
+    tst.w (Two_player_mode).w
+    beq.s .done
+    move.l #Map_CoopCapsule2P,mappings(a1)
+    cmpi.w #metropolis_zone_act_3,(Current_ZoneAndAct).w
+    bne.s .done
+    ; MTZ3 already streams its own release atlas, starting at VRAM $0040.
+    move.w #$2001,art_tile(a1)
+.done:
+    rts
+CoopCapsulePLCSelect2P:
+    tst.w (Two_player_mode).w
+    beq.s .stock
+    cmpi.w #PLCID_Capsule,d0
+    beq.s .capsule
+    cmpi.w #70,d0 ; CNZ2 capsule-only PLC
+    bne.s .stock
+.capsule:
+    lea (CoopCapsulePLC2P+2).l,a1
+    moveq #0,d0
+    jmp (PLCBounded17F).l
+.stock:
+    lea (ArtLoadCues).l,a1
+    jmp (CoopCapsulePLCStock2P).l
+CoopCapsulePLC2P:
+    dc.w 0
+    dc.l CoopCapsuleArt2P
+    dc.w $D000
+    include "mappings/sprite/Coop_Capsule_2P.asm"
+    even
+CoopCapsuleArt2P:
+    BINCLUDE "art/nemesis/Coop_Capsule_2P.nem"
+    even
+    if *>$3E6000
+        error "Shared capsule exceeds reserved ROM space"
+    endif
 
 ; EHZ 2P reuse of the 20M full-plane horizontal scroll path. The top
 ; and bottom views keep distinct foreground X offsets, with one smooth
