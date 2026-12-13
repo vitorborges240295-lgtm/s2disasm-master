@@ -6,7 +6,10 @@
     !org ARZSelectP2.stock
     jmp (CNZSpriteSelectP2).l
 
-CNZSpriteWalker macro camera,viewport,lower,signRender,finish
+CNZSpriteWalker macro camera,viewport,lower,signRender,finish,groundDedup
+    if groundDedup
+        clr.w -(sp) ; last intact ground drawn in this viewport
+    endif
     lea (camera).w,a6
 .priority:
     move.w (a4),d6
@@ -86,6 +89,10 @@ CNZSpriteWalker macro camera,viewport,lower,signRender,finish
     bne.s .draw
     move.b mapping_frame(a0),d1
     move.b id(a0),d0
+    if groundDedup
+        cmpi.b #ObjID_SmashableGround,d0
+        beq.w .htzGround
+    endif
     cmpi.b #ObjID_TailsSS,d0
     bls.s .specialMapping
     cmpi.b #ObjID_BossExplosion,d0
@@ -136,6 +143,9 @@ CNZSpriteWalker macro camera,viewport,lower,signRender,finish
 .nextPriority:
     lea object_display_list_size(a4),a4
     dbf d7,.priority
+    if groundDedup
+        addq.l #2,sp
+    endif
     jmp (finish+8).l
 
 ; ObjDC's eight stock ring mappings each contain one piece at Y=-8.
@@ -262,6 +272,44 @@ CNZSpriteWalker macro camera,viewport,lower,signRender,finish
 .finishMulti:
     movem.l (sp)+,a4-a6
     bra.w .nextObject
+    if groundDedup
+; Intact Obj2F even mappings are nested suffixes. Skip a suffix only
+; if the larger intact object already passed culling in this viewport.
+; Keep every object's visibility flag, collision and break logic.
+.htzGround:
+    cmpi.b #2,routine(a0)
+    bne.w .ordinaryMapping
+    cmpi.b #8,d1
+    bhi.w .ordinaryMapping
+    btst #0,d1
+    bne.w .ordinaryMapping
+    cmpa.l #Obj2F_MapUnc_236FA,a1
+    bne.w .ordinaryMapping
+    move.b d4,d0
+    andi.b #3,d0
+    bne.w .ordinaryMapping
+    tst.w (sp)
+    beq.s .groundFull
+    movea.w (sp),a3
+    move.w x_pos(a0),d0
+    cmp.w x_pos(a3),d0
+    bne.s .groundFull
+    move.w art_tile(a0),d0
+    cmp.w art_tile(a3),d0
+    bne.s .groundFull
+    moveq #0,d0
+    move.b mapping_frame(a3),d0
+    cmp.w d1,d0
+    bhs.s .groundFull
+    sub.w d1,d0
+    lsl.w #2,d0
+    add.w y_pos(a0),d0
+    cmp.w y_pos(a3),d0
+    beq.w .mark
+.groundFull:
+    move.w a0,(sp)
+    bra.w .ordinaryMapping
+    endif
     endm
 
     !org $3EC500
@@ -275,7 +323,7 @@ CNZSpriteSelectP1:
 .stock:
     jmp (BuildSprites_P1_LevelLoop).l
 CNZSpriteTop:
-    CNZSpriteWalker Camera_X_pos,0,0,CoopSignRenderP1_19F,BuildSprites_P1_NextLevel
+    CNZSpriteWalker Camera_X_pos,0,0,CoopSignRenderP1_19F,BuildSprites_P1_NextLevel,0
 
 CNZSpriteSelectP2:
     cmpi.b #casino_night_zone,(Current_Zone).w
@@ -287,7 +335,7 @@ CNZSpriteSelectP2:
 .stock:
     jmp (BuildSprites_P2_LevelLoop).l
 CNZSpriteBottom:
-    CNZSpriteWalker Camera_X_pos_P2,screen_height,1,CoopSignRenderP2_19F,BuildSprites_P2_NextLevel
+    CNZSpriteWalker Camera_X_pos_P2,screen_height,1,CoopSignRenderP2_19F,BuildSprites_P2_NextLevel,0
 
     if *>$3ECB00
         error "Casino sprite walkers exceed reserved ROM"

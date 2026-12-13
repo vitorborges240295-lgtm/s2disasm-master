@@ -39688,7 +39688,8 @@ Objects_CNZ2_2P:	BINCLUDE	"level/objects/CNZ_2_2P (REV00).bin"
     else
     ; 4 Crawl badniks were slightly moved, placing them closer/farther away from ledges
     ; 2 flippers were moved away from a wall to keep players from getting stuck behind them
-Objects_CNZ2_2P:	BINCLUDE	"level/objects/CNZ_2_2P.bin"
+; Keep old layout bytes to preserve fixed ROM addresses.
+Objects_CNZ2_2P_Legacy:	BINCLUDE	"level/objects/CNZ_2_2P_legacy.bin"
     endif
 
 	ObjectLayoutBoundary
@@ -102666,9 +102667,9 @@ Objects_EHZ1_2P:
 	ObjectLayoutBoundary
 Objects_MCZ1_2P:	BINCLUDE	"level/objects/MCZ_1_2P.bin"
 	ObjectLayoutBoundary
-Objects_HTZ1_2P:	BINCLUDE	"level/objects/HTZ_1_2P.bin"
+Objects_HTZ1_2P_Legacy:	BINCLUDE	"level/objects/HTZ_1_2P_legacy.bin"
 	ObjectLayoutBoundary
-Objects_HTZ2_2P:	BINCLUDE	"level/objects/HTZ_2_2P.bin"
+Objects_HTZ2_2P_Legacy:	BINCLUDE	"level/objects/HTZ_2_2P_legacy.bin"
 	ObjectLayoutBoundary
 Objects_SCZ1_2P:	BINCLUDE	"level/objects/SCZ_1_2P.bin"
 	ObjectLayoutBoundary
@@ -117781,6 +117782,31 @@ EHZSpriteSizes:
     include "coop20s/cpz2_wet_pilot.asm"
     include "coop20s/cpz2_early_sat.asm"
     include "coop20s/arz_optional_includes.asm"
+
+    if gameRevision<>0
+        if *>$3FF000
+            error "CNZ2 restored layout reserve overlaps previous data"
+        endif
+        !org $3FF000
+        ObjectLayoutBoundary
+Objects_CNZ2_2P: BINCLUDE "level/objects/CNZ_2_2P.bin"
+        ObjectLayoutBoundary
+        if *>$3FF400
+            error "CNZ2 restored layout exceeds reserve"
+        endif
+    endif
+
+    ; HTZ: restored original smashable ground records without shifting fixed-address code.
+    include "coop20s/htz_smashable_ground.asm"
+    !org $3FF700
+    ObjectLayoutBoundary
+Objects_HTZ1_2P: BINCLUDE "level/objects/HTZ_1_2P.bin"
+    ObjectLayoutBoundary
+Objects_HTZ2_2P: BINCLUDE "level/objects/HTZ_2_2P.bin"
+    ObjectLayoutBoundary
+    if *>$400000
+        error "HTZ restored layouts exceed ROM reserve"
+    endif
 
 	!org $400000
 EndOfRom:

@@ -64,7 +64,7 @@ CNZBeginBottom:
     beq.s .native
     cmpi.b #GameModeID_Level,(Game_Mode).w
     bne.s .native
-    bsr.s CNZTryArm
+    bsr.w CNZTryArm
 .native:
     jmp (SatBottomBackStock17M).l
 
@@ -94,7 +94,14 @@ CNZCommitTop:
     bne.s .paired
     move.b #CNZTopOnly,(CNZEarlyState).w
     not.b (SatPage17M).w
+    cmpi.b #hill_top_zone,(Current_Zone).w
+    bne.s .fullUpload
+    ; Reuse the front-page transfer from the normal 20M lag path.
+    jsr ($3151FC).l
+    bra.s .uploadDone
+.fullUpload:
     jsr (SatTopFront17M).l
+.uploadDone:
     not.b (SatPage17M).w
     rts
 .paired:
@@ -103,6 +110,7 @@ CNZCommitTop:
     jmp (ARZEarlyCommitTop).l
 
 CNZTryArm:
+.tracePRE:
     btst #6,(Graphics_Flags).w
     bne.w .done
     tst.w (Two_player_mode).w
@@ -125,10 +133,24 @@ CNZTryArm:
     bne.w .done
     tst.w (Level_Inactive_flag).w
     bne.w .done
+    cmpi.b #hill_top_zone,(Current_Zone).w
+    bne.s .normalPlayers
+    cmpi.b #2,(MainCharacter+routine).w
+    beq.s .secondPlayer
+    cmpi.b #4,(MainCharacter+routine).w
+    bne.w .done
+.secondPlayer:
+    cmpi.b #2,(Sidekick+routine).w
+    beq.s .playersReady
+    cmpi.b #4,(Sidekick+routine).w
+    bne.w .done
+    bra.s .playersReady
+.normalPlayers:
     cmpi.b #2,(MainCharacter+routine).w
     bne.w .done
     cmpi.b #2,(Sidekick+routine).w
     bne.w .done
+.playersReady:
     btst #button_start,(Ctrl_1_Press).w
     bne.w .done
     btst #button_start,(Ctrl_2_Press).w
@@ -146,12 +168,14 @@ CNZTryArm:
     move.w sr,-(sp)
     ori.w #$700,sr
     movem.l d0-d4/a0-a2,-(sp)
+.traceBEAM:
     move.b (VDP_control_port+4).l,d0
     ror.b #1,d0
     cmpi.b #164,d0
     blo.w .restore
     cmpi.b #221,d0
     bhi.w .restore
+.traceDMA:
     ; There are no Plane B bank transfers in Casino Night.
     movea.l (VDP_Command_Buffer_Slot).w,a1
     cmpa.w #VDP_Command_Buffer+6*14,a1
@@ -178,10 +202,12 @@ CNZTryArm:
     lea 14(a0),a0
     bra.s .queue
 .world:
+.traceWORLD:
     move.w (Ring_end_addr_P2).w,d0
     sub.w (Ring_start_addr_P2).w,d0
     cmpi.w #48*6,d0
     bhi.s .restore
+.traceLIST:
     lea (Object_Display_Lists).w,a0
     moveq #total_object_display_lists-1,d4
     moveq #0,d2
@@ -209,12 +235,19 @@ CNZTryArm:
 .nextList:
     lea object_display_list_size(a0),a0
     dbf d4,.list
+.traceFINAL:
     move.b (VDP_control_port+4).l,d0
     ror.b #1,d0
     cmpi.b #223,d0
+    bls.s .lineInTime
+    cmpi.b #hill_top_zone,(Current_Zone).w
+    bne.s .restore
+    cmpi.b #229,d0
     bhi.s .restore
+.lineInTime:
     cmpi.b #164,d0
     blo.s .restore
+.traceARM:
     move.l (Ctrl_1).w,(CNZOldPads).w
     move.b #CNZArmed,(CNZEarlyState).w
     move.b #VintID_Level,(Vint_routine).w
@@ -228,3 +261,18 @@ CNZTryArm:
     if *>$3E9400
         error "CNZ early VBlank code exceeds reserved ROM"
     endif
+
+HTZTracePRE equ CNZTryArm.tracePRE
+    shared HTZTracePRE
+HTZTraceBEAM equ CNZTryArm.traceBEAM
+    shared HTZTraceBEAM
+HTZTraceDMA equ CNZTryArm.traceDMA
+    shared HTZTraceDMA
+HTZTraceWORLD equ CNZTryArm.traceWORLD
+    shared HTZTraceWORLD
+HTZTraceLIST equ CNZTryArm.traceLIST
+    shared HTZTraceLIST
+HTZTraceFINAL equ CNZTryArm.traceFINAL
+    shared HTZTraceFINAL
+HTZTraceARM equ CNZTryArm.traceARM
+    shared HTZTraceARM
