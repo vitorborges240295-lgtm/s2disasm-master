@@ -1,0 +1,147 @@
+LIMPEZA DO PROJETO SONIC 2 COOP
+Base: s2disasm-master(20261213-045819).rar
+
+ROM recompilada via texlua build.lua sem erros; comparada byte a byte com a ROM original e com a compilacao da base. Identica, 4 MiB.
+SHA256: d68d488bad999411fe821fdfb9b06bf3052771c20776b82b558e089babf0eb08
+
+Removidos backups, historico Git local, patches anteriores, testes antigos, cache do SonLVL, listagem e ROM anterior geradas, recursos antigos sem referencias encontradas na compilacao ou nas definicoes dos editores. Ferramentas de compilacao multiplataforma, fontes dos editores, recursos referenciados e geradores de tabelas foram preservados. Nenhum codigo ou recurso ativo foi alterado.
+
+Limite: nao executei o SonLVL no Windows nem fiz testes de gameplay; a igualdade binaria confirma que o jogo nao mudou. Recursos de uso opcional incerto foram mantidos por precaucao. Use a pasta limpa separadamente, sem mesclar com a antiga.
+
+Arquivos removidos (exceto objetos internos do .git e caches):
+art/misc/MTZBoss_16XR.asm
+art/uncompressed/OOZ_2P_OilGapA_16PU.bin
+art/uncompressed/WFZ_2P_16YF_Stream.bin
+art/uncompressed/OOZ_2P_OilGapB_16PU.bin
+art/uncompressed/WFZ_2P_16YE_Stream.bin
+art/uncompressed/WFZ_2P_16YC_Extra.bin
+art/uncompressed/WFZ_2P_16YB_Extra.bin
+art/uncompressed/Coop Special Score Font 16B.bin
+art/uncompressed/Coop Arena Tails Face.bin
+art/uncompressed/WFZ_2P_16YF_Extra.bin
+art/uncompressed/Coop2P EndTitle.bin
+art/uncompressed/Coop Arena Names.bin
+art/uncompressed/Coop Arena HUD 15I.bin
+art/uncompressed/HTZ1_2P_reloco_tiles_16GN.bin
+art/uncompressed/Coop Arena HUD 15J.bin
+art/uncompressed/HTZ1_2P_bg_static_16GO.bin
+art/uncompressed/WFZ_2P_16YE_Extra.bin
+art/uncompressed/2P SCORE label.bin
+art/uncompressed/CPZ2P_BossBank_B_16JA.bin
+art/uncompressed/Coop Special Score Font 16C.bin
+art/nemesis/MCZ boss coop 16DY bank0.nem
+art/nemesis/MCZ boss coop 16DY bank2.nem
+art/nemesis/CNZ boss 2P last5.nem
+art/nemesis/MCZ boss coop 16DY bank1.nem
+art/nemesis/MCZ boss coop 16DY bank5.nem
+art/nemesis/MCZ boss coop 16DY bank4.nem
+art/nemesis/MCZ boss coop 16DY bank3.nem
+art/kosinski/WFZ_2P_16YF_Extra.kos
+art/kosinski/CPZ_DEZ_2P_16FY.kos
+art/kosinski/WFZ_2P_16YF_SonLVL.kos
+art/kosinski/WFZ_2P_16YE_SonLVL.kos
+art/kosinski/MTZ_2P_Act3_16XH.kos
+art/kosinski/ARZ_2P_Atlas_SonLVL16WM.kos
+art/kosinski/CPZ_DEZ_2P_16GJ.kos
+art/kosinski/WFZ_2P_16YF.kos
+art/kosinski/MTZ_2P_Act1_16XH.kos
+art/kosinski/WFZ_2P_16YH_Extra.kos
+art/kosinski/MTZ_2P_Act2_16XJ.kos
+art/kosinski/WFZ_2P_16YC.kos
+art/kosinski/MTZ_2P_Act2_16XH.kos
+art/kosinski/WFZ_2P_16YB_Extra.kos
+art/kosinski/WFZ_2P_16YE_Extra.kos
+art/kosinski/OOZ_2P_generated.kos
+art/kosinski/MTZ_2P_Act2_16XM.kos
+art/kosinski/CPZ_DEZ_2P_16FZ.kos
+art/kosinski/ARZ_2P_Atlas_SonLVL16WI.kos
+art/kosinski/WFZ_2P_16YC_Extra.kos
+art/kosinski/WFZ_2P_16YB.kos
+art/kosinski/WFZ_2P_16XU.kos
+art/kosinski/ARZ_2P_Act1_16RT.kos
+art/kosinski/MTZ_2P_Act3_16XJ.kos
+art/kosinski/WFZ_2P_16YE.kos
+art/kosinski/ARZ_2P_Act1_16RR.kos
+mappings/sprite/obj93_2p_16FJ.asm
+mappings/sprite/CPZ_Spiny_2P_16GL.asm
+mappings/sprite/ARZ_2P_Pillars_Platforms_16UC.asm
+mappings/sprite/obj0B_2P_16GI.asm
+mappings/sprite/obj57_coop2p_16DY.asm
+mappings/sprite/obj0F-ANTIGO.asm
+mappings/sprite/CPZ_Grabber_2P_16GL.asm
+mappings/sprite/WFZ_2P_16XU.asm
+mappings/128x128/CPZ_DEZ_2P_16FY.kos
+mappings/16x16/ARZ_2P_TunnelEditor16WM.kos
+mappings/16x16/CPZ_DEZ_2P_16FY.kos
+mappings/16x16/WFZ_2P_16YF_SonLVL.kos
+mappings/16x16/WFZ_2P_16YE_SonLVL.kos
+mappings/16x16/MTZ_2P_Act3_16XH.kos
+mappings/16x16/CPZ_DEZ_2P_16GJ.kos
+mappings/16x16/WFZ_2P_16YF.kos
+mappings/16x16/MTZ_2P_Act1_16XH.kos
+mappings/16x16/MTZ_2P_Act2_16XJ.kos
+mappings/16x16/MTZ_2P_Act1_16XI.kos
+mappings/16x16/WFZ_2P_16YC.kos
+mappings/16x16/MTZ_2P_Act2_16XH.kos
+mappings/16x16/MTZ_2P_Act3_16XK.kos
+mappings/16x16/MTZ_2P_Act2_16XM.kos
+mappings/16x16/CPZ_DEZ_2P_16FZ.kos
+mappings/16x16/MTZ_2P_Act2_16XK.kos
+mappings/16x16/MTZ_2P_Act2_16XI.kos
+mappings/16x16/WFZ_2P_16YB.kos
+mappings/16x16/WFZ_2P_16XU.kos
+mappings/16x16/MTZ_2P_Act3_16XI.kos
+mappings/16x16/MTZ_2P_Act3_16XJ.kos
+mappings/16x16/WFZ_2P_16YE.kos
+mappings/16x16/ARZ_2P_Act1_16RR.kos
+mappings/16x16/MTZ_2P_Act3_16XN.kos
+level/objects/Coop Special Score Font 16B.bin
+level/objects/Coop Arena Tails Face 15K.bin
+level/layout/ARZ_1_2P_16RR.kos
+level/layout/ARZ_2_2P_16RR.kos
+misc/WFZ_2P_16YF_Stream.asm
+misc/WFZ_2P_16YE_Stream.asm
+misc/SCZ_2P_Act2_16YQ.asm
+coop20s/validacao_20U.json
+coop20s/validacao_20V.json
+coop20s/manifesto.json
+coop20s/validacao_20T.json
+_BACKUP_MAPAS_HTZ_ANTES_16GV/EHZ_HTZ_128x128.kos
+_BACKUP_MAPAS_HTZ_ANTES_16GV/EHZ_16x16.kos
+_BACKUP_MAPAS_HTZ_ANTES_16GV/HTZ_16x16.kos
+Utility Project Files/Legacy Utility Project Files.zip
+Utility Project Files/README.md
+Utility Project Files/Fixed Files/Fixed Files.txt
+Utility Project Files/Fixed Files/level/objects/EHZ_2.bin
+Utility Project Files/Fixed Files/level/objects/CPZ_2.bin
+Utility Project Files/Fixed Files/level/objects/MTZ_3.bin
+Utility Project Files/Fixed Files/level/objects/OOZ_2.bin
+Utility Project Files/Fixed Files/level/objects/CPZ_1.bin
+Utility Project Files/Fixed Files/level/objects/DEZ_1.bin
+Utility Project Files/Fixed Files/level/objects/HTZ_1.bin
+Utility Project Files/Fixed Files/level/objects/ARZ_2.bin
+Utility Project Files/Fixed Files/level/objects/WFZ_1.bin
+Utility Project Files/Fixed Files/level/rings/MCZ_2.bin
+Utility Project Files/Fixed Files/level/rings/MTZ_2.bin
+Utility Project Files/Fixed Files/level/rings/OOZ_2.bin
+Utility Project Files/Fixed Files/level/rings/CNZ_2.bin
+Utility Project Files/Fixed Files/level/rings/ARZ_2.bin
+Sonic2_Coop_16RW_para_16RX_Audio_Parallax.ips
+Sonic2_Coop_16RV_para_16RW_ARZ1_Parallax.ips
+Sonic2_Coop_16RV_para_16RX_Audio_Parallax.ips
+Sonic2_Coop_16RX_para_16RY_BG_Grama.ips
+Sonic2_Coop_20X_para_21H.ips
+alteracoes_16GC_para_16GF.patch
+alteracoes_16GF_para_16GG.patch
+alteracoes.patch
+alteracoes_16GQ_para_16GR.patch
+LIMPAR_TEMPORARIOS_SEM_APAGAR_LEVELS.cmd
+LIMPAR_HTZ_EXPERIMENTAL.cmd
+LIMPAR_RESTOS_HTZ_ANTIGA_OPCIONAL.cmd
+BACKUP_MAPEAMENTOS_ANTES_SONLVL.cmd
+s2-ANTIGO.asm
+coop20s.rar
+WFZ_2P_16YC_Extra.bin
+SonLVL INI Files/SonLVL.log
+s2built.prev.bin
+s2.lst
