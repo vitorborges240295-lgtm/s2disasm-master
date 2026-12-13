@@ -4726,10 +4726,13 @@ TitleScreen_Loop:
 	; At this point, the start button has been pressed and it's time to
 	; enter one player mode, two player mode, or the options menu.
 
-	move.b	#GameModeID_Level,(Game_Mode).w ; => Level (Zone play mode)
+	jsr	(CoopMenuTitleStart).l ; direct 2P selects NORMAL
+CoopMenuSharedStart:
 
-	move.b	#3,(Life_count).w
-	move.b	#3,(Life_count_2P).w
+	jsr	(CoopRulesInitialLives).l
+	nop
+	nop
+	nop
 
 	moveq	#0,d0
 	move.w	d0,(Ring_count).w
@@ -12061,7 +12064,7 @@ CoopApplyActBonuses:
 	move.l	(sp)+,d0	; soma exata dos dois bonus deste encerramento
 	; Um Continue compartilhado por ato se soma >= 12.000 pontos.
 	; Nunca conceder por SCORE anterior ou pelo Special Stage.
-	cmpi.l	#12000,d0
+	jsr	(CoopRulesContinue).l
 	blo.s	.noContinue16BT
 	cmpi.b	#$FF,(Continue_count).w
 	beq.s	.noContinue16BT
@@ -13270,10 +13273,10 @@ OptionScreen_Select:
 OptionScreen_Select_Not1P:
 	subq.b	#1,d0
 	bne.s	OptionScreen_Select_Other
-	; Start a 2P VS game
-	moveq	#1,d0
-	move.w	d0,(Two_player_mode).w
-	move.w	d0,(Two_player_mode_copy).w
+	; Start coop from the difficulty row (same rules for both choices).
+	jmp	(CoopMenuStart).l
+	nop
+	nop
     if fixBugs
 	; The game forgets to reset these variables here, making it possible
 	; for the player to play two player mode with all emeralds collected,
@@ -13399,8 +13402,7 @@ OptionScreen_DrawSelected:
 	lea	(a3,d1.w),a3
 	move.w	#palette_line_3,d0
 	lea	(Chunk_Table+$30).l,a2
-	movea.l	(a3)+,a1
-	bsr.w	MenuScreenTextToRAM
+	jsr	(CoopMenuDrawHeader).l
 	lea	(Chunk_Table+$B6).l,a2
 	moveq	#0,d1
 	cmpi.b	#2,(Options_menu_box).w
@@ -13436,8 +13438,7 @@ OptionScreen_DrawUnselected:
 	lea	(a3,d1.w),a3
 	moveq	#palette_line_0,d0
 	lea	(Chunk_Table+$190).l,a2
-	movea.l	(a3)+,a1
-	bsr.w	MenuScreenTextToRAM
+	jsr	(CoopMenuDrawHeader).l
 	lea	(Chunk_Table+$216).l,a2
 	moveq	#0,d1
 	cmpi.b	#2,(Options_menu_box).w
@@ -13514,9 +13515,9 @@ boxData macro txtlabel,vramAddr
 	dc.l txtlabel, vdpComm(vramAddr,VRAM,WRITE)
     endm
 
-	boxData	TextOptScr_PlayerSelect,VRAM_Plane_A_Name_Table+planeLoc(64,9,3)
-	boxData	TextOptScr_VsModeItems,VRAM_Plane_A_Name_Table+planeLoc(64,9,11)
-	boxData	TextOptScr_SoundTest,VRAM_Plane_A_Name_Table+planeLoc(64,9,19)
+	boxData	CoopMenuPlayerHeader,VRAM_Plane_A_Name_Table+planeLoc(64,9,3)
+	boxData	CoopMenuDifficultyHeader,VRAM_Plane_A_Name_Table+planeLoc(64,9,11)
+	boxData	CoopMenuSoundHeader,VRAM_Plane_A_Name_Table+planeLoc(64,9,19)
 
 off_92D2:
 	dc.l TextOptScr_SonicAndMiles
@@ -14094,8 +14095,8 @@ TextOptScr_SonicAlone:		menutxt	"SONIC ALONE    "	; byte_97FC:
 TextOptScr_MilesAlone:		menutxt	"MILES ALONE    "	; byte_980C:
 TextOptScr_TailsAlone:		menutxt	"TAILS ALONE    "	; byte_981C:
 TextOptScr_VsModeItems:		menutxt	"* VS MODE ITEMS *"	; byte_982C:
-TextOptScr_AllKindsItems:	menutxt	"ALL KINDS ITEMS"	; byte_983E:
-TextOptScr_TeleportOnly:	menutxt	"TELEPORT ONLY  "	; byte_984E:
+TextOptScr_AllKindsItems:	menutxt	"    NORMAL     "	; byte_983E:
+TextOptScr_TeleportOnly:	menutxt	"     HARD      "	; byte_984E:
 TextOptScr_SoundTest:		menutxt	"*  SOUND TEST   *"	; byte_985E:
 TextOptScr_0:			menutxt	"      00       "	; byte_9870:
 
@@ -69580,7 +69581,7 @@ Obj5D_Init:
 	move.w	#$4B0,y_pos(a0)
 	move.b	#3,priority(a0)
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,collision_property(a0)
+	jsr	(CoopRulesBossSingle).l
 	addq.b	#2,routine(a0)	; => Obj5D_Main
 	move.w	x_pos(a0),Obj5D_x_pos_next(a0)
 	move.w	y_pos(a0),Obj5D_y_pos_next(a0)
@@ -71399,7 +71400,7 @@ Obj56_Init:
 	move.b	#$14,y_radius(a0)
 	move.b	#4,priority(a0)
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,collision_property(a0)	; hitcount
+	jsr	(CoopRulesBossSingle).l	; hitcount
 	addq.b	#2,routine(a0)
 	move.w	x_pos(a0),objoff_30(a0)
 	move.w	y_pos(a0),objoff_38(a0)
@@ -72397,7 +72398,7 @@ Obj52_Init:
 	addq.b	#2,boss_subtype(a0)
 	bset	#render_flags.multi_sprite,render_flags(a0)
 	move.b	#$32,collision_flags(a0)
-	move.b	#8,boss_hitcount2(a0)
+	jsr	(CoopRulesBossMulti).l
 	move.w	#-$E0,(Boss_Y_vel).w
 	move.w	x_pos(a0),(Boss_X_pos).w
 	move.w	y_pos(a0),(Boss_Y_pos).w
@@ -73090,7 +73091,7 @@ Obj89_Init_RaisePillars:
 	bset	#render_flags.multi_sprite,render_flags(a0)
 	move.b	#3,mainspr_childsprites(a0)
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,boss_hitcount2(a0)
+	jsr	(CoopRulesBossMulti).l
 	move.b	#8,mainspr_mapframe(a0)
 	move.w	#-$380,obj89_hammer_y_vel(a0)
 	clr.b	(Boss_CollisionRoutine).w	; disable special collisions
@@ -74147,7 +74148,7 @@ Obj57_Init:
 	bset	#render_flags.multi_sprite,render_flags(a0)	; use subobjects for rendering
 	move.b	#4,mainspr_childsprites(a0)
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,boss_hitcount2(a0)
+	jsr	(CoopRulesBossMulti).l
 	move.w	x_pos(a0),(Boss_X_pos).w
 	move.w	y_pos(a0),(Boss_Y_pos).w
 	move.w	#$C0,(Boss_Y_vel).w	; move down
@@ -75162,7 +75163,7 @@ Obj51_Init:
 	bset	#render_flags.multi_sprite,render_flags(a0)
 	move.b	#4,mainspr_childsprites(a0)
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,boss_hitcount2(a0)
+	jsr	(CoopRulesBossMulti).l
 	move.w	x_pos(a0),(Boss_X_pos).w
 	move.w	y_pos(a0),(Boss_Y_pos).w
 	move.w	x_pos(a0),sub2_x_pos(a0)
@@ -75977,7 +75978,7 @@ Obj54_Init:
 	bset	#render_flags.multi_sprite,render_flags(a0)
 	move.b	#2,mainspr_childsprites(a0)
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,boss_hitcount2(a0)
+	jsr	(CoopRulesBossMulti).l
 	move.b	#7,objoff_3E(a0)
 	move.w	x_pos(a0),(Boss_X_pos).w
 	move.w	y_pos(a0),(Boss_Y_pos).w
@@ -77128,7 +77129,7 @@ Obj55_Init:
 	move.b	#0,mainspr_childsprites(a0)
 	addq.b	#2,boss_subtype(a0)	; => Obj55_Main
 	move.b	#$F,collision_flags(a0)
-	move.b	#8,boss_hitcount2(a0)
+	jsr	(CoopRulesBossMulti).l
 	move.b	#$40,mainspr_width(a0)
 	rts
 ; ===========================================================================
@@ -86643,7 +86644,7 @@ ObjAF_Init:
 	move.b	#$1B,y_radius(a0)
 	move.b	#$10,x_radius(a0)
 	move.b	#0,collision_flags(a0)
-	move.b	#8,collision_property(a0)
+	jsr	(CoopRulesBossSingle).l
 	lea	(ChildObject_39DC2).l,a2
 	bsr.w	LoadChildObject
 	move.b	#$E,routine(a1)
@@ -90470,7 +90471,7 @@ ObjC5_CaseIndex:offsetTable
 ObjC5_CaseBoundary:
 	addq.b	#2,routine_secondary(a0)
 	move.b	#0,collision_flags(a0)
-	move.b	#8,collision_property(a0)	; Hit points
+	jsr	(CoopRulesBossSingle).l	; Hit points
 	move.w	#$442,d0
 	move.w	d0,(Camera_Max_Y_pos).w
 	move.w	d0,(Camera_Max_Y_pos_target).w
@@ -91854,7 +91855,7 @@ loc_3D5EA:
 	clr.w	y_vel(a0)
 	move.b	#$1F,anim_frame_duration(a0)
 	move.b	#$16,collision_flags(a0)
-	move.b	#$C,collision_property(a0)
+	jsr	(CoopRulesDeathEggRobot).l
 	bsr.w	ObjC7_InitCollision
 	movea.w	objoff_38(a0),a1 ; a1=object
 	move.b	#6,routine_secondary(a1)
@@ -116876,7 +116877,115 @@ CoopPLCQuotaSafe:
 	jmp	(ProcessDPLC_Main).l
 .done:
 	rts
-	even
+
+; Coop difficulty: reuse the obsolete VS item choice (0 NORMAL / 1 HARD).
+CoopMenuTitleStart:
+    cmpi.b #1,(Title_screen_option).w
+    bne.s CoopMenuTitleStartMode
+    clr.w (Two_player_items).w
+CoopMenuTitleStartMode:
+    move.b #GameModeID_Level,(Game_Mode).w
+    rts
+
+CoopMenuDrawHeader:
+    movea.l (a3)+,a1
+    subq.l #2,a2
+    jmp (MenuScreenTextToRAM).l
+
+; Identical 19-tile width for all headers clears the shared box buffer.
+CoopMenuPlayerHeader:
+    dc.b $12,$1A,$00,$00,$2D,$29,$1E,$36,$22,$2F,$00,$30,$22,$29,$22,$20,$31,$00,$00,$1A
+CoopMenuDifficultyHeader:
+    dc.b $12,$1A,$00,$20,$2C,$2C,$2D,$00,$21,$26,$23,$23,$26,$20,$32,$29,$31,$36,$00,$1A
+CoopMenuSoundHeader:
+    dc.b $12,$1A,$00,$00,$00,$30,$2C,$32,$2B,$21,$00,$31,$22,$30,$31,$00,$00,$00,$00,$1A
+    even
+
+CoopMenuStart:
+    ; Use the exact title-screen path, not a duplicate game initializer.
+    ; No debug shortcuts are accepted when starting from OPTIONS.
+    move.b #1,(Title_screen_option).w
+    clr.b (Ctrl_1_Held).w
+    clr.b (Ctrl_2_Held).w
+    clr.w (Demo_mode_flag).w
+    move.b #GameModeID_Level,(Game_Mode).w
+    jmp (CoopMenuSharedStart).l
+    even
+
+; Coop rules: same reserved ROM area and fixed-size hooks as the approved menu.
+; Called only at the shared fresh-start path. Direct title starts have
+; already cleared Two_player_items; options starts retain their choice.
+    if *>$3DF900
+        error "Menu overlaps conveyor helper"
+    endif
+    !org $3DFA00
+CoopRulesInitialLives:
+    cmpi.b #1,(Title_screen_option).w
+    bne.s CoopRulesLivesNormal
+    cmpi.w #1,(Two_player_items).w
+    bne.s CoopRulesLivesNormal
+    move.b #2,(Life_count).w
+    move.b #2,(Life_count_2P).w
+    rts
+CoopRulesLivesNormal:
+    move.b #3,(Life_count).w
+    move.b #3,(Life_count_2P).w
+    rts
+
+; Z=1 exclusively for HARD in the coop campaign. Death Egg is played
+; in native 1P mode, with the separate campaign flag set by WFZ.
+CoopRulesIsHard:
+    cmpi.w #1,(Two_player_items).w
+    bne.s CoopRulesHardReturn
+    tst.w (Two_player_mode).w
+    bne.s CoopRulesHardYes
+    tst.w (Two_player_mode_copy).w
+    bne.s CoopRulesHardYes
+    cmpi.b #1,(DEZCoopState16YO).w
+CoopRulesHardReturn:
+    rts
+CoopRulesHardYes:
+    cmpi.w #1,(Two_player_items).w
+    rts
+
+CoopRulesBossMulti:
+    bsr.s CoopRulesIsHard
+    bne.s CoopRulesBossMultiNormal
+    move.b #12,boss_hitcount2(a0)
+    rts
+CoopRulesBossMultiNormal:
+    move.b #8,boss_hitcount2(a0)
+    rts
+
+CoopRulesBossSingle:
+    bsr.s CoopRulesIsHard
+    bne.s CoopRulesBossSingleNormal
+    move.b #12,collision_property(a0)
+    rts
+CoopRulesBossSingleNormal:
+    move.b #8,collision_property(a0)
+    rts
+
+CoopRulesDeathEggRobot:
+    bsr.s CoopRulesIsHard
+    bne.s CoopRulesDeathEggNormal
+    move.b #15,collision_property(a0)
+    rts
+CoopRulesDeathEggNormal:
+    move.b #12,collision_property(a0)
+    rts
+
+; Only the cooperative end-of-act bonus calculation calls this helper.
+; Keep d0 and return the unsigned comparison flags to the original BLO.
+CoopRulesContinue:
+    cmpi.w #1,(Two_player_items).w
+    bne.s CoopRulesContinueNormal
+    cmpi.l #15000,d0
+    rts
+CoopRulesContinueNormal:
+    cmpi.l #12000,d0
+    rts
+    even
 	if *>$3E0000
 		error "PLC helper exceeds reserved space"
 	endif
