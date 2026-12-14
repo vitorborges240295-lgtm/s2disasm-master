@@ -4752,7 +4752,9 @@ CoopMenuSharedStart:
 	; HTZ 16EZ: A+B+C+START = Hill Top Act 1 no cooperativo.
 	; FF95 sinaliza um bonus unico aplicado DEPOIS do reset de aneis do level.
 	clr.b	($FFFFFF95).w
-	jsr (ArenaTitleTripleGate17N).l
+	; Disable cooperative debug entry, including on 1P title.
+	bra.w	.normalTitleStart16E
+	nop
 	beq.w	.normalTitleStart16E
 	btst	#button_B,(Ctrl_1_Held).w
 	beq.w	.normalTitleStart16E
@@ -4832,7 +4834,9 @@ TitleScreen_CheckIfChose2P:
 	clr.b	($FFFFFF95).w	; 16EZ: nao transmitir bonus do HTZ para outros jogos
 
 	; 16YK: exact WFZ test combination must precede the legacy B+C mask.
-	jsr (OOZLifeTestGate18Q).l
+	; Disable all held-button debug starts; keep the fixed ROM layout.
+	bra.w	.normalCoopTitle16EQ
+	nop
 	nop
 	nop
 	nop
@@ -4870,7 +4874,9 @@ TitleScreen_CheckIfChose2P:
 	clr.b	(Current_Zone_2P).w
 	clr.b	(Current_Act_2P).w
 	; TESTE 16AI: selecao de atalhos de chefe sem expandir o codigo do titulo.
-	jsr	(ARZTestTitle19L).l
+	; Normal start only: retain the test-flag reset, not the dispatcher.
+	clr.b	(CoopContinueTestFlag19D).w
+	nop
 .noBossShortcut15G:
 	clr.b	(Last_star_pole_hit).w
 	clr.b	(Last_star_pole_hit_2P).w
@@ -95567,7 +95573,7 @@ AniArt_Load:
 	; only the dedicated OOZ 2P oil patterns at $6400/$6740.
 	cmpi.b	#oil_ocean_zone,(Current_Zone).w
 	bne.s	.animNormal16GB
-	jmp	(OOZ2P_AnimateOil16PW).l
+	jmp	(OOZLightClock).l
 .animNormal16GB:
 	moveq	#0,d0
 	move.b	(Current_Zone).w,d0
@@ -117948,6 +117954,57 @@ Objects_CNZ2_2P: BINCLUDE "level/objects/CNZ_2_2P.bin"
     include "coop20s/arz_fps.asm"
     include "coop20s/htz_vs_clouds.asm"
     include "coop20s/ooz_sprites.asm"
+    ; OOZ 2P lights only. Count video intervals between logic updates.
+    ; +4 = last VInt, +5 = valid flag. Ignore long gaps (pause/loading).
+    !org $3FEC00
+OOZLightClock:
+    move.b (Vint_runcount+3).w,d0
+    move.b d0,d1
+    sub.b (Anim_Counters+4).w,d1
+    move.b d0,(Anim_Counters+4).w
+    tst.b (Anim_Counters+5).w
+    bne.s .elapsed
+    move.b #1,(Anim_Counters+5).w
+    bra.s .normal
+.elapsed:
+    subq.b #1,d1
+    cmpi.b #3,d1
+    bhi.s .normal
+    tst.b d1
+    beq.s .normal
+    ; The existing routine counts one tick and queues at most one
+    ; transfer per feature. Carry excess ticks into the next duration.
+    lea (Anim_Counters).w,a0
+    bsr.s .advance
+    move.w d0,-(sp)
+    addq.l #2,a0
+    bsr.s .advance
+    move.w d0,-(sp)
+    jsr (OOZ2P_AnimateOil16PW).l
+    lea (Anim_Counters+2).w,a0
+    move.w (sp)+,d0
+    bsr.s .carry
+    subq.l #2,a0
+    move.w (sp)+,d0
+.carry:
+    sub.b d0,(a0)
+    bcc.s .done
+    clr.b (a0) ; queue full: retry on the next update
+.done:
+    rts
+.advance:
+    moveq #0,d0
+    sub.b d1,(a0)
+    bcc.s .done
+    move.b (a0),d0
+    neg.b d0
+    clr.b (a0)
+    rts
+.normal:
+    jmp (OOZ2P_AnimateOil16PW).l
+    if *>$3FED00
+        error "OOZ light clock overflow"
+    endif
     !org $3FF700
     ObjectLayoutBoundary
 Objects_HTZ1_2P: BINCLUDE "level/objects/HTZ_1_2P.bin"

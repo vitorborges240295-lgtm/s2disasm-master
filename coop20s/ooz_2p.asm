@@ -60,6 +60,110 @@ OilCommit:
     if *>$3E8000
         error "Oil scheduler dispatch overflow"
     endif
+
+; OOZ 2P burner lifecycle: stock lid motion and flame animation are retained.
+; A missing child can be retried; a stale child must not follow a recycled slot.
+    !org $3E7E40
+Oil33Checked:
+    cmpi.b #2,routine(a0)
+    beq.s .lid
+    cmpi.b #4,routine(a0)
+    beq.w Oil33Child
+    jmp (Obj33).l
+.lid:
+    bsr.s Oil33EnsureFlame
+    jmp (Oil33).l
+
+Oil33EnsureFlame:
+    move.l objoff_3C(a0),d0
+    beq.s .missing
+    movea.l d0,a1
+    cmpa.w #Dynamic_Object_RAM,a1
+    blo.s .invalid
+    cmpa.w #Dynamic_Object_RAM_End,a1
+    bhs.s .invalid
+    cmpi.b #$33,id(a1)
+    bne.s .invalid
+    cmpi.b #4,routine(a1)
+    bne.s .invalid
+    cmpa.l objoff_3C(a1),a0
+    beq.w .done
+.invalid:
+    clr.l objoff_3C(a0)
+.missing:
+    subq.b #1,objoff_38(a0)
+    bpl.w .done
+    move.b #7,objoff_38(a0)
+    ; Adopt an existing child (including a stock initializer or old state).
+    lea (Dynamic_Object_RAM).w,a1
+    moveq #((Dynamic_Object_RAM_End-Dynamic_Object_RAM)/object_size)-1,d0
+.scan:
+    cmpi.b #$33,id(a1)
+    bne.s .next
+    cmpi.b #4,routine(a1)
+    bne.s .next
+    cmpa.l objoff_3C(a1),a0
+    beq.s .link
+.next:
+    lea next_object(a1),a1
+    dbf d0,.scan
+    jsr (AllocateObjectAfterCurrent).l
+    beq.s .create
+    ; Use the native general allocator when there are no later slots.
+    jsr (AllocateObject).l
+    bne.s .done
+.create:
+    ; Match the original flame setup, anchored to the lid's resting height.
+    move.b #$33,id(a1)
+    move.b #4,routine(a1)
+    move.w x_pos(a0),x_pos(a1)
+    move.w objoff_30(a0),d0
+    subi.w #$10,d0
+    move.w d0,y_pos(a1)
+    move.l #Map_obj33_b_2P16OW,mappings(a1)
+    move.w #make_art_tile($2D0,3,0),art_tile(a1)
+    jsr (Adjust2PArtPointer2).l
+    move.b #1<<render_flags.level_fg,render_flags(a1)
+    move.b #4,priority(a1)
+    move.b #$10,width_pixels(a1)
+    move.l a0,objoff_3C(a1)
+.link:
+    move.l a1,objoff_3C(a0)
+.done:
+    rts
+
+Oil33Child:
+    movea.l objoff_3C(a0),a1
+    cmpa.w #Dynamic_Object_RAM,a1
+    blo.s .delete
+    cmpa.w #Dynamic_Object_RAM_End,a1
+    bhs.s .delete
+    cmpi.b #$33,id(a1)
+    bne.s .delete
+    cmpi.b #2,routine(a1)
+    bne.s .delete
+    move.w x_pos(a0),d0
+    cmp.w x_pos(a1),d0
+    bne.s .delete
+    move.w objoff_30(a1),d0
+    subi.w #$10,d0
+    cmp.w y_pos(a0),d0
+    bne.s .delete
+    tst.l objoff_3C(a1)
+    beq.s .adopt
+    cmpa.l objoff_3C(a1),a0
+    bne.s .delete
+    bra.s .flame
+.adopt:
+    move.l a0,objoff_3C(a1)
+.flame:
+    jmp (Obj33_Flame).l
+.delete:
+    jmp (DeleteObject).l
+    if *>$3E8000
+        error "Oil burner recovery exceeds reserve"
+    endif
+
     !org $3E73A0
 OilRun:
     cmpi.b #GameModeID_Level,(Game_Mode).w
@@ -100,7 +204,7 @@ OilIndex:
     dc.l Oil19,Obj1A,Obj1B,Oil1C,Obj1D,Obj1E,OilPlatform,Obj20 ; $19
     dc.l Obj21,Obj22,Obj23,Obj24,Obj25,MCZMonitor,Obj27,Obj28 ; $21
     dc.l Obj29,Obj2A,Obj2B,Obj2C,Obj2D,Obj2E,Obj2F,Obj30 ; $29
-    dc.l Obj31,Obj32,Oil33,Obj34,Obj35,MCZSpikes,Obj37,Obj38 ; $31
+    dc.l Obj31,Obj32,Oil33Checked,Obj34,Obj35,MCZSpikes,Obj37,Obj38 ; $31
     dc.l Obj39,Obj3A,Obj3B,Obj3C,Oil3D,Obj3E,Oil3F,Obj40 ; $39
     dc.l MCZSpring,Obj42,Obj43,Obj44,Oil45,Obj46,Obj47,Oil48 ; $41
     dc.l Obj49,Oil4A,Obj4B,ObjNull,ObjNull,ObjNull,ObjNull,Oil50 ; $49
