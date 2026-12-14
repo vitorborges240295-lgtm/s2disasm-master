@@ -117944,6 +117944,10 @@ Objects_CNZ2_2P: BINCLUDE "level/objects/CNZ_2_2P.bin"
     include "coop20s/wfz_scz2.asm"
     include "coop20s/mtz_2p.asm"
     include "coop20s/htz2_objects.asm"
+    include "coop20s/arz_vs_bg.asm"
+    include "coop20s/arz_fps.asm"
+    include "coop20s/htz_vs_clouds.asm"
+    include "coop20s/ooz_sprites.asm"
     !org $3FF700
     ObjectLayoutBoundary
 Objects_HTZ1_2P: BINCLUDE "level/objects/HTZ_1_2P.bin"
