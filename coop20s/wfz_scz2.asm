@@ -15,7 +15,7 @@ WingRoute macro site,slot,compareTo,match,miss,chosen,previous
     jmp (WingPos).l
     endif
     !org WingPos
-WingBranch := WingPos+40
+WingBranch := WingPos+46
     if (slot=5)|(slot=6)
 WingBranch := WingBranch+10
     endif
@@ -27,7 +27,11 @@ WingBranch := WingBranch+6
     cmpi.b #oil_ocean_zone,(Current_Zone).w
     beq.s WingBranch+6
     cmpi.w #wing_fortress_zone_act_1,(Current_ZoneAndAct).w
-    beq.w WingBranch+12
+    ; The split MTZ acts ($400/$401/$500) share these bounded 2P
+    ; services with the flight. Each service retains its 1P fallback.
+    bhi.s *+10
+    cmpi.w #metropolis_zone_act_1,(Current_ZoneAndAct).w
+    bhs.s WingBranch+12
     if slot=7
     cmpi.w #compareTo,(Current_ZoneAndAct).w
     else
@@ -69,7 +73,7 @@ WingPos := *
     WingRoute $47DA0,5,hill_top_zone,HTZHUDTopNumbers+10,$47DA8,HTZHUDTopNumbers+10,HTZHUDTopNumbers+10
     WingRoute $47F0E,6,hill_top_zone,HTZHUDBottomNumbers+10,$47F16,HTZHUDBottomNumbers+10,HTZHUDBottomNumbers+10
     WingRoute $3D7840,7,$D00,CPZ1RingSAT+10,$3D7846,CPZ1RingSAT+10,CPZ1RingSAT+10
-    WingRoute CoopSelectMainLoop.stock,8,hill_top_zone,HTZEnterLevel+8,CNZEnterLevel,CNZEnterLevel+8,MCZEnter
+    WingRoute CoopSelectMainLoop.stock,8,hill_top_zone,HTZEnterLevel+8,CNZEnterLevel,MetroEntry,MCZEnter
     WingRoute Level_MainLoop,9,hill_top_zone,HTZStartTick+8,CNZStartTick,MCZStart,MCZStart
     WingRoute SatFinish17M,11,hill_top_zone,HTZFinishBottom+8,CNZFinishBottom,HTZFinishBottom+8,HTZFinishBottom+8
     WingRoute $868,14,hill_top_zone,HTZCommitTop+8,CNZCommitTop,OilCommit,MCZCommit+8
@@ -588,7 +592,7 @@ WingRun:
     cmpi.w #SCZ2CamX16YQ,(Camera_X_pos_P2).w
     beq.s .init
 .normal:
-    jmp (RunObject).l
+    jmp (MetroChoose).l
 .mcz:
     jmp (MCZRun).l
 .oil:
