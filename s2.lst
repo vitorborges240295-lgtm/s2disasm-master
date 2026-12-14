@@ -1,4 +1,4 @@
- AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 1 - 12/14/2026 15:5:37
+ AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 1 - 12/14/2026 15:56:23
 
 
        1/       0 :                     ; Sonic the Hedgehog 2 disassembled binary
@@ -61,7 +61,7 @@
 (1)    2/       0 :                     	padding off		; we don't want AS padding out dc.b instructions
 (1)    3/       0 :                     	;listing off		; We don't need to generate anything for a listing file
 (1)    4/       0 :                     	;listing on		; Want full listing file
- AS V1.42 Beta [Bld 313] - Source File s2.asm(s2.macrosetup.asm) - Page 2 - 12/14/2026 15:5:37
+ AS V1.42 Beta [Bld 313] - Source File s2.asm(s2.macrosetup.asm) - Page 2 - 12/14/2026 15:56:23
 
 
 (1)    5/       0 :                     	;listing noskipped	; Want listing file, but only the non-skipped part of conditional assembly
@@ -383152,7 +383152,7 @@
    118068/  400000 :                    	shared TouchScan17J
    118069/  400000 :                    
    118070/  400000 :                    	END
- AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 3 - 12/14/2026 15:5:38
+ AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 3 - 12/14/2026 15:56:24
 
 
   Symbol Table (* = unused):
@@ -400998,7 +400998,7 @@
  MapRUnc_Sonic.frame145_Begin :                                       7A958 C |
  PalPtr_ARZ :                  2A4C C |  CalcRoomOverHead :           236CA C |
  ArtTile_HUD_Minutes :          6F2 - |  ColArrayVertical :           4AED8 C |
-*TIME :                   "15:5:36" - |  BossCollision_MCZ :          46F18 C |
+*TIME :                  "15:56:22" - |  BossCollision_MCZ :          46F18 C |
  word_3926E_End :             4001E C |  CPZ1PauseWithLatch :        3EF780 C |
  Map_obj51_014E_Begin :       387E8 C |  CoopAwardThresholds16BR :    489B2 C |
  zUpdateFadeIn.fadenotdone :    C05 C |  Sound66_MegaMackDrop_PSG3 : 23FDB5 C |
@@ -402726,7 +402726,7 @@
   31711 symbols
    1603 unused symbols
 
- AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 4 - 12/14/2026 15:5:38
+ AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 4 - 12/14/2026 15:56:24
 
 
   Defined Macros:
@@ -402832,7 +402832,7 @@ zoneanimend                           | zoneanimstart
 
     194 macros
 
- AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 5 - 12/14/2026 15:5:38
+ AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 5 - 12/14/2026 15:56:24
 
 
   Defined Structures/Unions:
@@ -402909,7 +402909,7 @@ zVar
  16          MusicBankNumber
  17          IsPalFlag
 4 structures
- AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 6 - 12/14/2026 15:5:38
+ AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 6 - 12/14/2026 15:56:24
 
 
   Defined Functions:
@@ -402945,7 +402945,7 @@ signmask                              | bit
 extractJmpToName                      | chkop                                
 notZ80                                |
 
- AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 7 - 12/14/2026 15:5:38
+ AS V1.42 Beta [Bld 313] - Source File s2.asm - Page 7 - 12/14/2026 15:56:24
 
 
   Code Pages:
@@ -402955,7 +402955,7 @@ STANDARD (0 changed characters)
 
 1 code page
 
-2.28 seconds assembly time
+2.29 seconds assembly time
 
  212734 lines source file
  522112 lines incl. macro expansions
